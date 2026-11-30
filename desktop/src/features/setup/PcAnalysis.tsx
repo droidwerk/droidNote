@@ -1,5 +1,6 @@
 import type { SetupPlan } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
+import { IS_MAC } from "../../shared/lib/platform";
 import { Icon } from "../../shared/ui/Icon";
 
 interface PcAnalysisProps {
@@ -16,7 +17,8 @@ export function PcAnalysis({ plan, noteLabel, whisperLabel }: PcAnalysisProps) {
   const vram = plan.vram_gb ?? 0;
   const gpu = plan.gpu_name?.trim() ?? "";
   const tier = ramTier(plan.ram_gb);
-  const whisperWhy = vram >= 6 ? t("pc.whyTurbo") : gpu ? t("pc.whySmallGpu") : t("pc.whySmallCpu");
+  // No Mac o Whisper roda só na CPU; o vram_gb do Apple Silicon é memória unificada, usada pelo Ollama.
+  const whisperWhy = IS_MAC ? t("pc.whySmallCpu") : vram >= 6 ? t("pc.whyTurbo") : gpu ? t("pc.whySmallGpu") : t("pc.whySmallCpu");
   return (
     <section className="pc-analysis" aria-label={t("pc.title")}>
       <header>

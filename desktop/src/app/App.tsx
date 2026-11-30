@@ -21,6 +21,7 @@ import type { CaptureMode, CaptureState, ChatFocus, Device, IdleAlertKind, Monit
 import { isCaptureLanguage, isUiLanguage, useI18n, type CaptureLanguage } from "../shared/i18n";
 import { idleKind, openMiniPanel, requestAttention, setTrayHint } from "../shared/lib/miniWindow";
 import { mergeSegmentLists } from "../shared/lib/segments";
+import { MOD_KEY } from "../shared/lib/platform";
 import { useFlag } from "../shared/lib/useFlag";
 import { useUpdateNotice } from "../shared/lib/useUpdateNotice";
 import { decideOnboarding, LAST_VERSION_KEY, readStored, WELCOME_KEY, writeStored } from "../shared/lib/whatsNew";
@@ -843,7 +844,7 @@ export function App() {
             type="button"
             className="sidebar-toggle"
             onClick={toggleNav}
-            title={`${navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")} (Ctrl B)`}
+            title={`${navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")} (${MOD_KEY} B)`}
             aria-label={navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
             aria-expanded={!navCollapsed}
           >

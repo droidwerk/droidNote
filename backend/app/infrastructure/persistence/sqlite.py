@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from collections.abc import Sequence
@@ -10,7 +11,8 @@ from uuid import uuid4
 
 import aiosqlite
 
-from app.core.secrets import DPAPI_PREFIX, SECRET_SETTING_KEYS, protect_setting, unprotect_setting
+from app.core.logging import get_logger
+from app.core.secrets import SECRET_SETTING_KEYS, is_protected, protect_setting, unprotect_setting
 from app.domain.models import (
     ChatImage,
     ActionItem,
@@ -29,6 +31,8 @@ from app.domain.models import (
     TranscriptSegment,
     UserNote,
 )
+
+log = get_logger("sqlite")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -580,13 +584,22 @@ class SqliteStore:
             cur = await db.execute("SELECT value FROM settings WHERE key = ?", (key,))
             row = await cur.fetchone()
             stored = str(row[0]) if row else None
-        if stored and key in SECRET_SETTING_KEYS and not stored.startswith(DPAPI_PREFIX):
-            await self.set_setting(key, stored)
+        if key not in SECRET_SETTING_KEYS:
             return stored
-        return unprotect_setting(key, stored)
+        if stored and not is_protected(stored):
+            try:
+                await self.set_setting(key, stored)
+            except OSError as exc:
+                # Cofre trancado ou negado: o app abre com a chave e tenta migrar na próxima leitura.
+                log.warning("secret migration failed key=%s error=%s", key, exc)
+            return stored
+        # O Keychain pode esperar o usuário responder um aviso: fora do event loop.
+        return await asyncio.to_thread(unprotect_setting, key, stored)
 
     async def set_setting(self, key: str, value: str) -> None:
-        stored = protect_setting(key, value)
+        stored = value
+        if key in SECRET_SETTING_KEYS:
+            stored = await asyncio.to_thread(protect_setting, key, value, scope=str(self._path))
         async with aiosqlite.connect(self._path) as db:
             await db.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

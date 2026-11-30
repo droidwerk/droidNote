@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import ssl
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +16,7 @@ def test_bundle_joins_certifi_and_system_certificates(
 ) -> None:
     for key in net_tls.ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(net_tls.sys, "platform", "win32")
     fake = ssl.DER_cert_to_PEM_cert(b"\x30\x03corporate-ca")
     monkeypatch.setattr(net_tls, "_certifi_pem", lambda: ["-----BEGIN CERTIFICATE-----\npublic\n"])
     monkeypatch.setattr(net_tls, "_system_certificates", lambda: [fake])
@@ -36,6 +39,20 @@ def test_user_bundle_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("SSL_CERT_FILE", str(own))
 
     assert net_tls.install_system_trust(tmp_path) == own
+    assert not (tmp_path / "certs").exists()
+
+
+def test_mac_delegates_trust_to_the_keychain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in net_tls.ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    injected: list[bool] = []
+    monkeypatch.setattr(net_tls.sys, "platform", "darwin")
+    monkeypatch.setitem(
+        sys.modules, "truststore", SimpleNamespace(inject_into_ssl=lambda: injected.append(True))
+    )
+
+    assert net_tls.install_system_trust(tmp_path) is None
+    assert injected == [True]
     assert not (tmp_path / "certs").exists()
 
 

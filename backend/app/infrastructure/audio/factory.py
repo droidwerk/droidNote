@@ -1,19 +1,22 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 
 from app.domain.ports import AudioCallback, AudioCapturePort
 
 
-def build_audio_capture(sample_rate: int) -> AudioCapturePort:
+def build_audio_capture(
+    sample_rate: int, locale: Callable[[], str] = lambda: "pt"
+) -> AudioCapturePort:
     if sys.platform == "win32":
         from app.infrastructure.audio.windows_wasapi import WindowsWasapiCapture
 
         return WindowsWasapiCapture(sample_rate=sample_rate)
     if sys.platform == "darwin":
-        from app.infrastructure.audio.macos_stub import MacOsAudioCapture
+        from app.infrastructure.audio.macos_capture import MacOsAudioCapture
 
-        return MacOsAudioCapture(sample_rate=sample_rate)
+        return MacOsAudioCapture(sample_rate=sample_rate, locale=locale)
     return UnsupportedAudioCapture(sample_rate, sys.platform)
 
 

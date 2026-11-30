@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "DroidNote records the microphone to transcribe conversations and recognize who is speaking. If you use OpenAI, the audio is sent to it, outside Brazil.";
+"NSAudioCaptureUsageDescription" = "DroidNote records all sound your Mac plays while you are recording, including from other apps. With OpenAI, that audio is sent to it.";

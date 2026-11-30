@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -764,7 +765,7 @@ def _friendly_download_error(exc: BaseException, *, kind: str) -> str:
     if "espaço" in text.lower() or "disk" in text.lower() or "GB livres" in text:
         return text
     lowered = text.lower()
-    # Certificado assinado por CA que não está no repositório do Windows:
+    # Certificado assinado por CA que não está no repositório do sistema:
     # proxy corporativo ou antivírus com inspeção de HTTPS no meio do caminho.
     tls_tokens = (
         "certificate_verify_failed",
@@ -779,8 +780,12 @@ def _friendly_download_error(exc: BaseException, *, kind: str) -> str:
             severe=True,
             app_will="O DroidNote não baixou o modelo por um canal que não pôde verificar.",
             user_can=(
-                "Instale o certificado da sua rede no Windows (Autoridades de Certificação Raiz Confiáveis) "
-                "e toque em Tentar de novo. Em rede corporativa, peça isso ao TI. "
+                (
+                    "Instale o certificado da sua rede no Mac (app Acesso às Chaves, marcado como Sempre Confiar) "
+                    if sys.platform == "darwin"
+                    else "Instale o certificado da sua rede no Windows (Autoridades de Certificação Raiz Confiáveis) "
+                )
+                + "e toque em Tentar de novo. Em rede corporativa, peça isso ao TI. "
                 "Numa rede sem inspeção, como um celular por tethering, o download também funciona."
             ),
         )

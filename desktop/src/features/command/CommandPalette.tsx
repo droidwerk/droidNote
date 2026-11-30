@@ -5,6 +5,7 @@ import { api } from "../../shared/api/client";
 import type { SearchResult, Session } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock, formatDate, highlight, titleHasDate } from "../../shared/lib/format";
+import { MOD_KEY } from "../../shared/lib/platform";
 import { requestTour } from "../onboarding/tourScript";
 import { Icon, type IconName } from "../../shared/ui/Icon";
 
@@ -99,7 +100,7 @@ export function CommandPalette({
         group: "actions",
         icon: recording ? "pause" : "console",
         title: recording ? t("palette.stopCapture") : t("palette.startCapture"),
-        meta: "Ctrl Shift R",
+        meta: `${MOD_KEY} Shift R`,
         run: onToggleCapture,
       },
       { key: "live", group: "actions", icon: "console", title: t("palette.openLive"), run: onOpenLive },

@@ -5,6 +5,7 @@ import type { Person, Segment } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import type { TranslateFn } from "../../shared/i18n/I18nProvider";
 import { copyToClipboard, formatClock, highlight } from "../../shared/lib/format";
+import { digitKey, IS_MAC } from "../../shared/lib/platform";
 import { formatPlain, splitScene, groupTurns } from "../../shared/lib/segments";
 import { useTheme } from "../../shared/lib/theme";
 import { speakerName, voiceToken } from "../../shared/lib/voices";
@@ -143,8 +144,9 @@ export function TranscriptList({
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (!selectedId || !onPatchSegment) return;
-      if (event.key >= "1" && event.key <= "9") {
-        const person = people[Number(event.key) - 1];
+      const digit = digitKey(event, IS_MAC);
+      if (digit) {
+        const person = people[digit - 1];
         if (!person) return;
         event.preventDefault();
         rememberSpeaker(person.id);

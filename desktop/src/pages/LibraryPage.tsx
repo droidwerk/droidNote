@@ -5,6 +5,7 @@ import type { Session, SessionBulkAction, Tag } from "../shared/api/types";
 import { pluralForm, useI18n } from "../shared/i18n";
 import { bcp47 } from "../shared/i18n/locales";
 import { formatClock, withoutTrailingDate } from "../shared/lib/format";
+import { IS_MAC } from "../shared/lib/platform";
 import { useFlag } from "../shared/lib/useFlag";
 import { InfoTip } from "../shared/ui/InfoTip";
 import { useConfirm } from "../shared/ui/ConfirmDialog";
@@ -202,7 +203,7 @@ export function LibraryPage({ sessions, folders, liveSessionId, onOpenSession, o
     const focused = visible.find((session) => session.id === rowId);
     if (!focused) return;
     const ids = selected.size ? [...selected] : [focused.id];
-    if (filter === "trash" && event.key === "Delete") {
+    if (filter === "trash" && (event.key === "Delete" || (IS_MAC && event.key === "Backspace"))) {
       event.preventDefault();
       void act(ids, "purge");
       return;

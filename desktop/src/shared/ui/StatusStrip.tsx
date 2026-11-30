@@ -1,4 +1,5 @@
 import { useT } from "../i18n";
+import { MOD_KEY } from "../lib/platform";
 import { Icon } from "./Icon";
 
 interface StatusStripProps {
@@ -47,7 +48,7 @@ export function StatusStrip({
       <button data-tour="search" type="button" className="strip-search" onClick={onOpenPalette}>
         <Icon name="search" size={14} />
         <span>{t("palette.open")}</span>
-        <kbd>Ctrl K</kbd>
+        <kbd>{MOD_KEY} K</kbd>
       </button>
     </div>
   );

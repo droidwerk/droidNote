@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import ctypes
 import os
+import platform
+import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from app.core.logging import get_logger
@@ -11,7 +14,8 @@ from app.core.logging import get_logger
 log = get_logger("hardware")
 
 DISK_MARGIN = 1.2
-OLLAMA_INSTALLER_GB = 1.5
+# Mac: zip de 0,2 GB + app extraído de 0,6 GB (Ollama 0.33.3). Windows: o instalador.
+OLLAMA_INSTALLER_GB = 0.8 if sys.platform == "darwin" else 1.5
 WHISPER_DOWNLOAD_GB: dict[str, float] = {
     "tiny": 0.08,
     "base": 0.15,
@@ -43,6 +47,8 @@ def total_ram_gb() -> float:
 
 def available_ram_gb() -> float:
     """RAM livre agora. Zero quando não é possível descobrir."""
+    if sys.platform == "darwin":
+        return _mac_available_ram_gb()
     return _windows_ram_gb(available=True) if os.name == "nt" else _posix_ram_gb()
 
 
@@ -53,6 +59,29 @@ def _posix_ram_gb() -> float:
     except (ValueError, OSError):
         return 0.0
     return pages * page_size / 1024**3
+
+
+def _mac_output(command: list[str]) -> str:
+    try:
+        completed = subprocess.run(command, check=False, capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return completed.stdout.strip() if completed.returncode == 0 else ""
+
+
+def _mac_available_ram_gb() -> float:
+    """Páginas que o macOS entrega sem swap: livres, inativas e especulativas."""
+    text = _mac_output(["/usr/bin/vm_stat"])
+    page = re.search(r"page size of (\d+) bytes", text)
+    if page is None:
+        return 0.0
+    counts = dict(re.findall(r"^Pages ([a-z]+):\s+(\d+)\.", text, re.MULTILINE))
+    pages = sum(int(counts.get(name, 0)) for name in ("free", "inactive", "speculative"))
+    return pages * int(page.group(1)) / 1024**3
+
+
+def _apple_silicon() -> bool:
+    return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
 def _windows_ram_gb(*, available: bool) -> float:
@@ -106,7 +135,9 @@ def _windows_free_disk_gb(path: Path) -> float:
 
 
 def gpu_name() -> str:
-    """Nome da primeira GPU NVIDIA ("NVIDIA GeForce RTX 4060"). Vazio sem nvidia-smi."""
+    """Nome da GPU: o chip no Apple Silicon, senão a primeira NVIDIA. Vazio sem nenhuma."""
+    if _apple_silicon():
+        return _mac_output(["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"])
     creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     try:
         completed = subprocess.run(
@@ -126,7 +157,12 @@ def gpu_name() -> str:
 
 
 def vram_gb() -> float:
-    """VRAM da primeira GPU NVIDIA, em GB. Zero se não houver nvidia-smi."""
+    """Memória que a GPU usa, em GB: fatia da memória unificada no Apple Silicon, senão a
+    VRAM da primeira NVIDIA. Zero sem GPU (Mac Intel: o Ollama roda na CPU)."""
+    if _apple_silicon():
+        # Limite padrão do Metal (o mesmo que o Ollama respeita): 2/3 da RAM, 3/4 acima de 36 GB.
+        total = total_ram_gb()
+        return total * (0.75 if total > 36 else 2 / 3)
     creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     try:
         completed = subprocess.run(

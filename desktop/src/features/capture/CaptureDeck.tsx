@@ -4,6 +4,7 @@ import type { ChannelLevel, MonitorFrame, Person } from "../../shared/api/types"
 import { useT } from "../../shared/i18n";
 import type { TranslateFn } from "../../shared/i18n/I18nProvider";
 import { clusterToken, voiceName } from "../../shared/lib/voices";
+import { MOD_KEY } from "../../shared/lib/platform";
 import { Icon } from "../../shared/ui/Icon";
 import { VoicePrint } from "../voices/VoicePrint";
 import { ChannelScope, toLevel } from "./ChannelScope";
@@ -69,7 +70,7 @@ export function CaptureDeck({
           onClick={onToggle}
           aria-pressed={recording}
           aria-label={label}
-          title={`${label} (Ctrl Shift R)`}
+          title={`${label} (${MOD_KEY} Shift R)`}
         >
           <span className="reactor-orbit" aria-hidden />
           <span className="reactor-ring" aria-hidden />

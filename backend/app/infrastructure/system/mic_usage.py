@@ -1,4 +1,6 @@
-"""Quais apps estão usando o microfone agora, pelo próprio Windows.
+"""Quais apps estão usando o microfone agora, pelo próprio sistema.
+
+No macOS vem do Core Audio, pelo helper `droidnote-audiotap mic-users`.
 
 O Windows registra cada uso do microfone em
 HKCU\\...\\CapabilityAccessManager\\ConsentStore\\microphone: apps da Store
@@ -11,6 +13,11 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
+
+from app.core.logging import get_logger
+from app.infrastructure.audio.macos_capture import run_helper
+
+log = get_logger("system.mic")
 
 CONSENT_KEY = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
 
@@ -105,3 +112,62 @@ class WindowsMicUsage:
 
         read(CONSENT_KEY)
         return users
+
+
+# Prefixo do bundle id (minúsculo) -> nome. Prefixo cobre os processos "helper".
+MAC_MEETING_APPS: tuple[tuple[str, str], ...] = (
+    ("us.zoom.", "Zoom"),
+    ("com.microsoft.teams", "Microsoft Teams"),
+    ("com.cisco.webex", "Webex"),
+    ("cisco-systems.spark", "Webex"),
+    ("com.webex.", "Webex"),
+    ("com.tinyspeck.slackmacgap", "Slack"),
+    ("com.hnc.discord", "Discord"),
+    ("net.whatsapp.", "WhatsApp"),
+    ("com.skype.", "Skype"),
+    ("ru.keepcoder.telegram", "Telegram"),
+    ("org.telegram.", "Telegram"),
+    ("com.logmein.gotomeeting", "GoTo Meeting"),
+    ("com.ringcentral.", "RingCentral"),
+    ("com.apple.facetime", "FaceTime"),
+    ("com.apple.avconferenced", "FaceTime"),
+    ("com.google.chrome", "Google Chrome"),
+    ("com.microsoft.edgemac", "Microsoft Edge"),
+    ("org.mozilla.", "Firefox"),
+    ("com.brave.browser", "Brave"),
+    ("com.operasoftware.opera", "Opera"),
+    ("com.vivaldi.vivaldi", "Vivaldi"),
+    ("company.thebrowser.", "Arc"),
+    ("com.apple.safari", "Safari"),
+    ("com.apple.webkit.gpu", "Safari"),
+)
+
+
+def mac_meeting_app_label(bundle_id: str) -> str | None:
+    lowered = bundle_id.lower()
+    return next((label for prefix, label in MAC_MEETING_APPS if lowered.startswith(prefix)), None)
+
+
+class MacMicUsage:
+    def available(self) -> bool:
+        return True
+
+    def snapshot(self) -> list[MicUser]:
+        try:
+            processes = run_helper("mic-users")
+        except Exception as exc:
+            log.warning("mic usage unavailable: %s", exc)
+            return []
+        users: list[MicUser] = []
+        for item in processes:
+            bundle = str(item.get("bundle", ""))
+            label = mac_meeting_app_label(bundle)
+            if label is None:
+                continue
+            browser = label in BROWSERS or label == "Safari"
+            users.append(MicUser(bundle, label, bool(item.get("input")), browser))
+        return users
+
+
+def build_mic_usage() -> WindowsMicUsage | MacMicUsage:
+    return MacMicUsage() if sys.platform == "darwin" else WindowsMicUsage()

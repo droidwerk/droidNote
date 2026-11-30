@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -14,7 +15,14 @@ from pathlib import Path
 import httpx
 
 from app.application.prompts import SYSTEM_PROMPT
-from app.core.distribution import OLLAMA_SETUP_SHA256, OLLAMA_SETUP_URL, OLLAMA_SETUP_VERSION
+from app.core.distribution import (
+    OLLAMA_MAC_SHA256,
+    OLLAMA_MAC_TEAM_ID,
+    OLLAMA_MAC_URL,
+    OLLAMA_SETUP_SHA256,
+    OLLAMA_SETUP_URL,
+    OLLAMA_SETUP_VERSION,
+)
 from app.core.logging import get_logger
 from app.core.net_tls import ssl_verify
 from app.core.user_errors import explain
@@ -128,10 +136,18 @@ class OllamaManager:
         found = shutil.which("ollama")
         if found:
             return found
-        candidates = [
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
-            Path(os.environ.get("ProgramFiles", "C:\\Program Files")) / "Ollama" / "ollama.exe",
-        ]
+        if sys.platform == "darwin":
+            # App aberto pelo Finder tem PATH mínimo: nem o Homebrew aparece no which.
+            candidates = [
+                *(root / "Ollama.app" / "Contents" / "Resources" / "ollama" for root in _mac_app_dirs()),
+                Path("/usr/local/bin/ollama"),
+                Path("/opt/homebrew/bin/ollama"),
+            ]
+        else:
+            candidates = [
+                Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+                Path(os.environ.get("ProgramFiles", "C:\\Program Files")) / "Ollama" / "ollama.exe",
+            ]
         for path in candidates:
             if path.is_file():
                 return str(path)
@@ -177,7 +193,7 @@ class OllamaManager:
         binary = self.find_binary()
         if binary is None:
             report(5, "Baixando o instalador do Ollama")
-            await asyncio.to_thread(self._install_windows)
+            await asyncio.to_thread(self._install_mac if sys.platform == "darwin" else self._install_windows)
             binary = self.find_binary()
             if binary is None:
                 self.component = SetupComponentStatus(
@@ -208,7 +224,11 @@ class OllamaManager:
                     "O Ollama está instalado, mas o servidor local não respondeu.",
                     severe=True,
                     app_will="O DroidNote não gera notas até o servidor subir.",
-                    user_can="Abra o Ollama pelo menu Iniciar ou toque em Tentar de novo. Se um antivírus bloqueou a porta, permita o ollama.exe.",
+                    user_can=(
+                        "Abra o app Ollama na pasta Aplicativos ou toque em Tentar de novo. Se um firewall ou antivírus bloqueou a porta, permita o Ollama."
+                        if sys.platform == "darwin"
+                        else "Abra o Ollama pelo menu Iniciar ou toque em Tentar de novo. Se um antivírus bloqueou a porta, permita o ollama.exe."
+                    ),
                 ),
             )
             raise RuntimeError(self.component.message)
@@ -333,7 +353,8 @@ class OllamaManager:
         )
         installer: Path | None = None
         try:
-            installer = _download_installer()
+            installer = Path(tempfile.gettempdir()) / f"DroidNote-OllamaSetup-{OLLAMA_SETUP_VERSION}.exe"
+            _download(OLLAMA_SETUP_URL, installer)
             verify_sha256(installer, OLLAMA_SETUP_SHA256)
             self.component = SetupComponentStatus(
                 status="installing",
@@ -378,11 +399,62 @@ class OllamaManager:
             if installer is not None:
                 installer.unlink(missing_ok=True)
 
+    def _install_mac(self) -> None:
+        self.component = SetupComponentStatus(status="downloading", progress=10, message="Baixando o Ollama")
+        failed = explain(
+            "A instalação automática do Ollama falhou.",
+            severe=True,
+            app_will="Nenhum motor de notas extra foi ligado.",
+            user_can="Baixe em https://ollama.com/download, arraste para Aplicativos e toque em Tentar de novo.",
+        )
+        try:
+            # Pasta nova e só deste usuário: ninguém troca o arquivo entre a conferência e o uso.
+            with tempfile.TemporaryDirectory(prefix="DroidNote-Ollama-") as work:
+                archive = Path(work) / "Ollama-darwin.zip"
+                _download(OLLAMA_MAC_URL, archive)
+                verify_sha256(archive, OLLAMA_MAC_SHA256)
+                self.component = SetupComponentStatus(
+                    status="installing", progress=25, message="Instalando o Ollama"
+                )
+                unpacked = Path(work) / "app"
+                # ditto preserva os links simbólicos e atributos que a assinatura cobre.
+                subprocess.run(
+                    ["/usr/bin/ditto", "-x", "-k", str(archive), str(unpacked)],
+                    check=True, capture_output=True, timeout=600,
+                )
+                app = unpacked / "Ollama.app"
+                verify_mac_signature(app)
+                _move_to_applications(app)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(failed) from exc
+        except (subprocess.CalledProcessError, OSError) as exc:
+            log.error("ollama mac install failed error=%s", exc)
+            raise RuntimeError(failed) from exc
+        except httpx.HTTPError as exc:
+            raise RuntimeError(
+                explain(
+                    "Não deu para baixar o Ollama (rede, proxy ou GitHub bloqueado).",
+                    severe=True,
+                    app_will="Nada foi instalado.",
+                    user_can="Verifique VPN/firewall ou baixe em https://ollama.com/download.",
+                )
+            ) from exc
+
     def _serve(self, binary: str) -> None:
+        if sys.platform == "darwin":
+            # /usr/local/bin/ollama costuma ser um link para dentro do app: vale o destino, e é
+            # ele que roda. App adulterado depois de instalado não é executado.
+            resolved = Path(binary).resolve()
+            app = next((item for item in resolved.parents if item.name.lower() == "ollama.app"), None)
+            if app is not None:
+                verify_mac_signature(app)
+                binary = str(resolved)
         subprocess.Popen(
             [binary, "serve"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            # Mac: fora do grupo do backend, como no Windows o servidor sobrevive ao app.
+            start_new_session=sys.platform == "darwin",
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
 
@@ -566,16 +638,49 @@ def verify_sha256(path: Path, expected: str) -> None:
         )
 
 
-def _download_installer() -> Path:
-    dest = Path(tempfile.gettempdir()) / f"DroidNote-OllamaSetup-{OLLAMA_SETUP_VERSION}.exe"
+def _mac_app_dirs() -> tuple[Path, Path]:
+    return Path("/Applications"), Path.home() / "Applications"
+
+
+def verify_mac_signature(app: Path) -> None:
+    """Assinatura íntegra e emitida pela Apple para o time do Ollama, não por qualquer um."""
+    requirement = f'=anchor apple generic and certificate leaf[subject.OU] = "{OLLAMA_MAC_TEAM_ID}"'
+    completed = subprocess.run(
+        ["/usr/bin/codesign", "--verify", "--deep", "--strict", "-R", requirement, str(app)],
+        check=False, capture_output=True, timeout=300,
+    )
+    if completed.returncode != 0:
+        log.error("ollama signature rejected code=%s", completed.returncode)
+        raise RuntimeError(
+            explain(
+                "O arquivo do Ollama veio corrompido ou adulterado.",
+                severe=True,
+                app_will="O DroidNote não instalou nem executou o aplicativo.",
+                user_can="Tente de novo. Se repetir, baixe em ollama.com e volte ao aplicativo.",
+            )
+        )
+
+
+def _move_to_applications(app: Path) -> Path:
+    """/Applications, ou ~/Applications sem permissão de administrador. Nunca sobrescreve."""
+    system, personal = _mac_app_dirs()
+    personal.mkdir(parents=True, exist_ok=True)
+    for root in (system, personal):
+        target = root / app.name
+        if os.access(root, os.W_OK) and not target.exists():
+            shutil.move(str(app), str(target))
+            return target
+    raise OSError("sem pasta de Aplicativos livre para o Ollama")
+
+
+def _download(url: str, dest: Path) -> None:
     timeout = httpx.Timeout(30.0, read=600.0)
     with httpx.Client(timeout=timeout, follow_redirects=True, verify=ssl_verify()) as client:
-        with client.stream("GET", OLLAMA_SETUP_URL) as response:
+        with client.stream("GET", url) as response:
             response.raise_for_status()
             with dest.open("wb") as handle:
                 for chunk in response.iter_bytes(1024 * 1024):
                     handle.write(chunk)
-    return dest
 
 
 def _format_bytes(size: int) -> str:

@@ -50,7 +50,7 @@ from app.infrastructure.llm.openai_chat import OpenAIChatEngine
 from app.infrastructure.llm.router import LlmRouter
 from app.infrastructure.persistence.sqlite import SqliteStore
 from app.infrastructure.voice.embedder import OnnxVoiceEmbedder
-from app.infrastructure.system.mic_usage import WindowsMicUsage
+from app.infrastructure.system.mic_usage import build_mic_usage
 
 log = get_logger("main")
 
@@ -137,7 +137,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 resolved.ui_language = normalize_ui_language(seeded)
         if saved_recordings:
             resolved.recordings_dir = Path(saved_recordings)
-        audio = build_audio_capture(resolved.sample_rate)
+        audio = build_audio_capture(resolved.sample_rate, locale=lambda: resolved.ui_language)
         local = WhisperEngine(
             resolved.whisper_model,
             resolved.models_dir,
@@ -237,7 +237,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 asyncio.create_task(finish_session(container, session_id))
 
         meetings = MeetingWatcher(
-            WindowsMicUsage(),
+            build_mic_usage(),
             bus,
             get_mode=_meeting_mode,
             is_recording=capture.is_recording,

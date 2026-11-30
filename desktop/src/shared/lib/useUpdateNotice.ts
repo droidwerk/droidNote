@@ -6,6 +6,7 @@ import { useToast } from "../ui/Toast";
 import { findAppUpdate, rememberSkippedUpdate, UPDATE_COMMAND } from "./appUpdate";
 import { copyToClipboard } from "./format";
 import { openExternal } from "./openExternal";
+import { IS_MAC } from "./platform";
 
 /** Mostra o aviso de nova versão. Devolve true quando o aviso já foi resolvido (ou não havia),
  *  para que outro diálogo (boas-vindas, novidades) nunca abra por cima dele. */
@@ -33,7 +34,8 @@ export function useUpdateNotice(enabled: boolean): boolean {
         description: t("update.body", { latest: notice.version, current: notice.current }),
         confirmLabel: t("update.download"),
         cancelLabel: t("update.later"),
-        extraAction: {
+        // O comando é PowerShell; no Mac o "Baixar" já entrega o .dmg.
+        extraAction: IS_MAC ? undefined : {
           label: t("update.copyCommand"),
           onClick: () => {
             void copyToClipboard(UPDATE_COMMAND).then((ok) =>

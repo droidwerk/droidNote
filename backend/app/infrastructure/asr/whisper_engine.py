@@ -362,7 +362,7 @@ class WhisperEngine:
             except Exception as exc:
                 if device == "cpu":
                     raise
-                log.warning("cuda whisper unavailable (%s); using cpu so any Windows PC can run", exc)
+                log.warning("cuda whisper unavailable (%s); using cpu so any PC can run", exc)
                 self._remember_cpu(str(exc)[:240])
                 self._model = self._create_model("cpu", "int8")
                 self._device = "cpu"
@@ -559,7 +559,7 @@ def _select_device(policy: str = "auto", force_cpu: bool = False) -> tuple[str, 
     if normalized == "cuda":
         if _cuda_usable():
             return "cuda", "float16"
-        log.warning("CUDA pedido, mas o runtime (cuBLAS) não está completo neste Windows; usando CPU")
+        log.warning("CUDA pedido, mas o runtime (cuBLAS) não está completo neste computador; usando CPU")
         return "cpu", "int8"
     if _cuda_usable():
         return "cuda", "float16"

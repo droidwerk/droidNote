@@ -304,3 +304,15 @@ def test_diarize_window_without_embeddings_returns_single_unlabeled_turn(monkeyp
     assert len(turns) == 1
     assert turns[0].text == "olá mundo"
     assert turns[0].cluster is None
+
+
+def test_voice_model_is_found_in_the_native_dir(tmp_path, monkeypatch) -> None:
+    from app.infrastructure.voice.embedder import OnnxVoiceEmbedder
+
+    monkeypatch.delenv("DROIDNOTE_VOICE_MODEL", raising=False)
+    monkeypatch.setenv("DROIDNOTE_NATIVE_DIR", str(tmp_path / "native"))
+    embedder = OnnxVoiceEmbedder(tmp_path / "models")
+    bundled = tmp_path / "native" / "voice" / embedder.model.filename
+    bundled.parent.mkdir(parents=True)
+    bundled.write_bytes(b"0" * 1_000_001)
+    assert embedder.model_path() == bundled

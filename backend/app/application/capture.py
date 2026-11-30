@@ -21,7 +21,6 @@ from app.infrastructure.asr.scene import annotate_transcript
 from app.infrastructure.asr.vad import RMS_THRESHOLD, SpeechBuffer, chunk_monitor, has_speech, rms_level
 from app.infrastructure.asr.whisper_engine import join_words
 from app.infrastructure.audio.wav_writer import SessionWavWriter
-from app.infrastructure.audio.windows_wasapi import WindowsWasapiCapture
 from app.infrastructure.persistence.sqlite import new_id
 from app.infrastructure.audio.agc import AutoGain
 from app.infrastructure.voice.echo import EchoGate
@@ -280,9 +279,6 @@ class CaptureService:
             await asyncio.to_thread(self._asr.load)
             warning = getattr(self._audio, "warning", None)
             loopback_name = getattr(self._audio, "loopback_label", None)
-            if isinstance(self._audio, WindowsWasapiCapture):
-                warning = self._audio.warning
-                loopback_name = self._audio.loopback_label
             if not mic_only and not loopback_name and not warning:
                 warning = "Saída da máquina não entrou. Escolha o fone em 'Áudio do sistema'."
             self.state = CaptureState(
@@ -399,9 +395,17 @@ class CaptureService:
         while True:
             await asyncio.sleep(IDLE_TICK_S)
             try:
+                await self._publish_audio_warning()
                 await self.idle_tick()
             except Exception:
                 log.exception("idle alert tick failed")
+
+    async def _publish_audio_warning(self) -> None:
+        """Aviso que só aparece com a gravação em andamento (ex.: permissão negada)."""
+        warning = getattr(self._audio, "live_warning", None)
+        if self.state.recording and isinstance(warning, str) and warning != self.state.warning:
+            self.state = replace(self.state, warning=warning)
+            await self._bus.publish(_capture_event(self.state))
 
     async def idle_tick(self) -> None:
         if not self.state.recording:

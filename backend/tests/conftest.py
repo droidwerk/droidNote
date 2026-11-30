@@ -27,6 +27,16 @@ from tests.fakes import FakeAsr, FakeAudioCapture, FakeLlm
 TOKEN = "test-token-droidnote"
 
 
+@pytest.fixture(autouse=True)
+def fake_keychain(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
+    """No Mac, nenhum teste grava no Keychain de verdade (test_secrets chama o real à parte)."""
+    items: dict[str, bytes] = {}
+    monkeypatch.setattr("app.core.secrets._keychain_set", items.__setitem__)
+    monkeypatch.setattr("app.core.secrets._keychain_get", items.get)
+    monkeypatch.setattr("app.core.secrets._keychain_delete", lambda account: items.pop(account, None))
+    return items
+
+
 @pytest.fixture
 def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.setenv("DROIDNOTE_TOKEN", TOKEN)

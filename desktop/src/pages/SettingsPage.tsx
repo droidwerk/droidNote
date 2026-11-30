@@ -3,6 +3,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { api } from "../shared/api/client";
 import type { ModelOption, ModelsCatalog, Person, Settings } from "../shared/api/types";
 import { bcp47, CaptureLanguagePicker, isCaptureLanguage, LanguagePicker, pluralForm, useI18n } from "../shared/i18n";
+import { IS_MAC } from "../shared/lib/platform";
 import { openExternal } from "../shared/lib/openExternal";
 import type { TranslateFn } from "../shared/i18n/I18nProvider";
 import { AboutPage } from "./AboutPage";
@@ -86,13 +87,18 @@ export function SettingsPage({
       source: "whisper",
       detail: t("settings.deviceCpuDetail"),
     },
-    {
-      id: "cuda",
-      label: t("settings.deviceCuda"),
-      installed: true,
-      source: "whisper",
-      detail: t("settings.deviceCudaDetail"),
-    },
+    // Mac não tem CUDA.
+    ...(IS_MAC
+      ? []
+      : [
+          {
+            id: "cuda",
+            label: t("settings.deviceCuda"),
+            installed: true,
+            source: "whisper" as const,
+            detail: t("settings.deviceCudaDetail"),
+          },
+        ]),
   ];
   const themeChoices: { id: Theme; label: string; blurb: string }[] = [
     { id: "dark", label: t("settings.themeDark"), blurb: t("settings.themeDarkBlurb") },

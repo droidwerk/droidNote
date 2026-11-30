@@ -15,7 +15,7 @@ SELFCHECK_MODULES = (
     "langchain_community.document_loaders.word_document",
     "langchain_community.document_loaders.csv_loader",
     "langchain_community.document_loaders.text",
-)
+) + (("truststore",) if sys.platform == "darwin" else ())
 
 
 def selfcheck() -> int:

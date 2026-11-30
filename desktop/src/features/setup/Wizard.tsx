@@ -5,6 +5,7 @@ import type { ModelOption, SetupPlan, SetupStatus } from "../../shared/api/types
 import { LanguagePicker, useI18n } from "../../shared/i18n";
 import type { TranslateFn } from "../../shared/i18n/I18nProvider";
 import { openExternal } from "../../shared/lib/openExternal";
+import { IS_MAC } from "../../shared/lib/platform";
 import { AppVersion, BrandLockup, SiteCredit } from "../../shared/ui/Brand";
 import { PrivacyPolicy } from "../../shared/ui/PrivacyPolicy";
 import { Button, Card, ProgressBar } from "../../shared/ui/primitives";
@@ -502,7 +503,7 @@ function InstallBill({
         <span>{t("wizard.billApp")}</span>
       </li>
       <li>
-        <strong>WebView2</strong>
+        <strong>{IS_MAC ? "WebKit" : "WebView2"}</strong>
         <span>{t("wizard.billWebview")}</span>
       </li>
       {local ? (

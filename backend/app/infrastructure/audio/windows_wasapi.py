@@ -74,11 +74,6 @@ def open_input(device: object, preferred_hz: int, channels: int = 1) -> Iterator
             entered = True
             probe = min(512, max(64, rate // 32))
             stream.record(numframes=probe)
-            try:
-                yield stream, rate
-                return
-            finally:
-                recorder.__exit__(None, None, None)
         except Exception as exc:
             last_error = exc
             if recorder is not None and entered:
@@ -87,6 +82,11 @@ def open_input(device: object, preferred_hz: int, channels: int = 1) -> Iterator
                 except Exception:
                     pass
             continue
+        try:
+            yield stream, rate
+            return
+        finally:
+            recorder.__exit__(None, None, None)
     raise RuntimeError(f"Nenhuma taxa de áudio funcionou neste dispositivo ({last_error})")
 
 
@@ -183,6 +183,8 @@ class _LoopbackFifo:
 
 
 class WindowsWasapiCapture:
+    fail_message = "Falha na captura WASAPI. Tente escolher a saída do fone ou só o microfone."
+
     def __init__(self, sample_rate: int) -> None:
         self.sample_rate = sample_rate
         self._stop = threading.Event()
@@ -192,9 +194,18 @@ class WindowsWasapiCapture:
         self._error: str | None = None
         self._loopback_label: str | None = None
 
+    # O macOS herda mix, fila e reconexão e troca só estes dois métodos.
+    def _backend(self) -> object:
+        import soundcard
+
+        return soundcard
+
+    def _select_loopbacks(self, sc: object, loopback_id: str | None) -> list[object]:
+        return select_loopbacks(sc, loopback_id)
+
     def list_devices(self) -> list[dict[str, str]]:
         try:
-            import soundcard as sc
+            sc = self._backend()
         except Exception:
             return []
         default_speaker = sc.default_speaker()
@@ -218,7 +229,7 @@ class WindowsWasapiCapture:
 
     def probe(self) -> dict[str, bool | str]:
         try:
-            import soundcard as sc
+            sc = self._backend()
         except Exception as exc:
             return {
                 "microphone": False,
@@ -288,7 +299,7 @@ class WindowsWasapiCapture:
         mic_only: bool,
     ) -> None:
         try:
-            import soundcard as sc
+            sc = self._backend()
         except Exception:
             log.exception("soundcard import failed")
             self._error = "Biblioteca de áudio indisponível neste computador."
@@ -300,7 +311,7 @@ class WindowsWasapiCapture:
             log.error("no microphone available")
             return
 
-        loopbacks = [] if mic_only else select_loopbacks(sc, loopback_id)
+        loopbacks = [] if mic_only else self._select_loopbacks(sc, loopback_id)
         if not loopbacks and not mic_only:
             self._warning = "Nenhuma saída da máquina encontrada — só o microfone."
         readers = [_LoopbackFifo(item, self._stop, self.sample_rate) for item in loopbacks]
@@ -320,7 +331,7 @@ class WindowsWasapiCapture:
                     time.sleep(0.4)
         except Exception:
             log.exception("capture loop failed")
-            self._error = "Falha na captura WASAPI. Tente escolher a saída do fone ou só o microfone."
+            self._error = self.fail_message
             self._warning = self._error
         finally:
             for reader in readers:

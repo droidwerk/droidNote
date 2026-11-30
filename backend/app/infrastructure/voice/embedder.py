@@ -88,6 +88,9 @@ class OnnxVoiceEmbedder:
         if override:
             paths.append(Path(override))
         paths.append(self.target_path)
+        native = os.environ.get("DROIDNOTE_NATIVE_DIR")
+        if native:
+            paths.append(Path(native) / "voice" / self.model.filename)
         bundle = getattr(sys, "_MEIPASS", None)
         if bundle:
             paths.append(Path(bundle) / "voice" / self.model.filename)

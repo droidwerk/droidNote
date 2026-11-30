@@ -22,7 +22,8 @@ def _appdata_base() -> Path:
 
 
 def _is_packaged() -> bool:
-    return bool(getattr(sys, "frozen", False))
+    # macOS: sem PyInstaller (Python embutido), quem avisa é o shell pelo ambiente.
+    return bool(getattr(sys, "frozen", False)) or os.environ.get("DROIDNOTE_PACKAGED") == "1"
 
 
 def migrate_legacy_dev_data(base: Path | None = None) -> None:

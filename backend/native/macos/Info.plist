@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>app.droidnote.audiotap</string>
+  <key>CFBundleName</key><string>droidnote-audiotap</string>
+  <key>NSMicrophoneUsageDescription</key><string>O DroidNote grava o microfone para transcrever conversas e reconhecer quem fala. Se você usar a OpenAI, o áudio é enviado a ela, fora do Brasil.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>O DroidNote grava todo o som que o Mac reproduz enquanto você grava, inclusive de outros apps. Com a OpenAI, esse áudio é enviado a ela.</string>
+</dict>
+</plist>

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.core import hardware
 from app.core.hardware import (
     disk_has_room,
     estimate_download_gb,
@@ -75,3 +76,27 @@ def test_disk_has_room_when_unmeasurable(tmp_path) -> None:
 
 def test_this_machine_reports_free_disk(tmp_path) -> None:
     assert free_disk_gb(tmp_path) > 0
+
+
+def test_mac_free_ram_comes_from_vm_stat(monkeypatch) -> None:
+    report = (
+        "Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+        "Pages free:                               65536.\n"
+        "Pages active:                             99999.\n"
+        "Pages inactive:                           65536.\n"
+        "Pages speculative:                        65536."
+    )
+    monkeypatch.setattr(hardware.sys, "platform", "darwin")
+    monkeypatch.setattr(hardware, "_mac_output", lambda _command: report)
+    assert hardware.available_ram_gb() == 3.0
+
+
+def test_apple_silicon_shares_the_unified_memory(monkeypatch) -> None:
+    monkeypatch.setattr(hardware, "_apple_silicon", lambda: True)
+    monkeypatch.setattr(hardware, "total_ram_gb", lambda: 24.0)
+    monkeypatch.setattr(hardware, "_mac_output", lambda _command: "Apple M3")
+    assert hardware.vram_gb() == 16.0
+    assert hardware.gpu_name() == "Apple M3"
+    assert suggest_note_model(16) == "gemma4:12b"
+    monkeypatch.setattr(hardware, "total_ram_gb", lambda: 64.0)
+    assert hardware.vram_gb() == 48.0

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import ssl
+import sys
 from pathlib import Path
 
 from app.core.logging import get_logger
@@ -37,6 +38,15 @@ def install_system_trust(data_dir: Path) -> Path | None:
     if existing is not None:
         log.info("tls bundle from environment path=%s", existing)
         return existing
+
+    if sys.platform == "darwin":
+        # No Mac quem julga o certificado é o próprio Keychain (respeita o que o usuário
+        # marcou como confiável ou não): exportar tudo para um PEM ignoraria essa escolha.
+        import truststore
+
+        truststore.inject_into_ssl()
+        log.info("tls trust delegated to macos keychain")
+        return None
 
     system = _system_certificates()
     if not system:

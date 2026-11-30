@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
 from app import __version__
-from app.core.config import Settings
+from app.core.config import Settings, _is_packaged
 from app.core.hardware import available_ram_gb, cuda_usable, free_disk_gb, total_ram_gb, vram_gb
 
 _TOKEN = re.compile(r"(token|api[_-]?key)([\"'\s:=]+)([^\s\"']+)", re.IGNORECASE)
@@ -31,7 +30,7 @@ def write_diagnostic_zip(settings: Settings) -> Path:
         "whisper_model": settings.whisper_model,
         "ollama_model": settings.ollama_model,
         "host": settings.host,
-        "packaged": bool(getattr(sys, "frozen", False)),
+        "packaged": _is_packaged(),
     }
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("summary.json", json.dumps(summary, indent=2, ensure_ascii=False))

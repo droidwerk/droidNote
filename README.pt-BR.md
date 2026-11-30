@@ -94,19 +94,20 @@ Cole a linha do agente que você usa; ele roda o script oficial, confere o check
 
 | Agente | Comando |
 | --- | --- |
-| Claude Code | `claude "Install DroidNote on this Windows PC by following https://github.com/droidwerk/droidNote/blob/main/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
-| Codex CLI | `codex "Install DroidNote on this Windows PC by following https://github.com/droidwerk/droidNote/blob/main/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
-| Gemini CLI | `gemini -i "Install DroidNote on this Windows PC by following https://github.com/droidwerk/droidNote/blob/main/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
-| Copilot CLI | `copilot -p "Install DroidNote on this Windows PC by following https://github.com/droidwerk/droidNote/blob/main/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
-| Cursor CLI | `cursor-agent "Install DroidNote on this Windows PC by following https://github.com/droidwerk/droidNote/blob/main/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
-| Sem agente | `irm https://github.com/droidwerk/droidNote/releases/latest/download/install.ps1 \| iex` |
+| Claude Code | `claude "Install DroidNote on this computer (Windows or macOS) by following https://github.com/droidwerk/droidNote/blob/macos/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
+| Codex CLI | `codex "Install DroidNote on this computer (Windows or macOS) by following https://github.com/droidwerk/droidNote/blob/macos/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
+| Gemini CLI | `gemini -i "Install DroidNote on this computer (Windows or macOS) by following https://github.com/droidwerk/droidNote/blob/macos/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
+| Copilot CLI | `copilot -p "Install DroidNote on this computer (Windows or macOS) by following https://github.com/droidwerk/droidNote/blob/macos/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
+| Cursor CLI | `cursor-agent "Install DroidNote on this computer (Windows or macOS) by following https://github.com/droidwerk/droidNote/blob/macos/docs/INSTALL_WITH_AI.md and tell me when the app is open."` |
+| Sem agente, Windows | `irm https://github.com/droidwerk/droidNote/releases/latest/download/install.ps1 \| iex` |
+| Sem agente, macOS | `curl -fsSL https://raw.githubusercontent.com/droidwerk/droidNote/macos/install.sh \| bash` |
 
 ## Plataformas
 
 | Plataforma | Situação |
 | --- | --- |
 | Windows 10/11 x64 | ✅ Instalador em toda release |
-| macOS | 🗺️ No [roadmap](docs/ROADMAP.md) — a captura de áudio hoje é só Windows |
+| macOS 14.2+ (Intel e Apple Silicon) | 🧪 Prévia na [branch `macos`](https://github.com/droidwerk/droidNote/tree/macos): DMG universal, sem notarização |
 | Linux | 🗺️ No roadmap |
 
 Requisitos: Windows 64 bits, microfone (e, para o áudio do sistema, um dispositivo de loopback), espaço em disco para os modelos locais se você escolher esse caminho. Uma placa NVIDIA com 6 GB ou mais deixa a transcrição local bem mais rápida, mas não é obrigatória.

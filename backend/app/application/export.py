@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -16,6 +17,8 @@ from pathlib import Path
 from app.core.i18n import ui_message
 from app.domain.models import Person, Session, Summary, TranscriptSegment
 
+# Segoe UI não existe no Mac; o Word de lá cairia numa substituta qualquer.
+DOCX_FONT = "Arial" if sys.platform == "darwin" else "Segoe UI"
 ACCENT = "#FF4400"
 INK = "#0C0C0E"
 SOFT = "#34343A"
@@ -258,9 +261,9 @@ def export_docx(
         summary = None
     document = Document()
     normal = document.styles["Normal"]
-    normal.font.name = "Segoe UI"
+    normal.font.name = DOCX_FONT
     normal.font.size = Pt(10.5)
-    normal.element.rPr.rFonts.set(qn("w:eastAsia"), "Segoe UI")
+    normal.element.rPr.rFonts.set(qn("w:eastAsia"), DOCX_FONT)
     for section in document.sections:
         section.left_margin = section.right_margin = Pt(54)
         section.top_margin = section.bottom_margin = Pt(50)
@@ -514,9 +517,9 @@ def export_markdown_docx(title: str, markdown: str, *, subtitle: str = "", local
     accent, ink, soft, muted = RGBColor(0xFF, 0x44, 0x00), RGBColor(0x0C, 0x0C, 0x0E), RGBColor(0x34, 0x34, 0x3A), RGBColor(0x6B, 0x6B, 0x73)
     document = Document()
     normal = document.styles["Normal"]
-    normal.font.name = "Segoe UI"
+    normal.font.name = DOCX_FONT
     normal.font.size = Pt(10.5)
-    normal.element.rPr.rFonts.set(qn("w:eastAsia"), "Segoe UI")
+    normal.element.rPr.rFonts.set(qn("w:eastAsia"), DOCX_FONT)
     for section in document.sections:
         section.left_margin = section.right_margin = Pt(54)
         section.top_margin = section.bottom_margin = Pt(50)
@@ -597,16 +600,18 @@ def _escape(value: str) -> str:
 
 
 def _register_pdf_fonts() -> tuple[str, str, str]:
-    """(corpo, negrito, mono): fontes do Windows quando existem; senão as padrão do reportlab."""
+    """(corpo, negrito, mono): fontes do sistema quando existem; senão as padrão do reportlab."""
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
 
     registered = set(pdfmetrics.getRegisteredFontNames())
     windir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    # No Mac não há Segoe UI: Arial e Courier New (as reservas do Windows) mantêm o desenho.
+    mac = Path("/System/Library/Fonts/Supplemental")
     wanted = {
-        "DnBody": [windir / "segoeui.ttf", windir / "arial.ttf", Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")],
-        "DnBold": [windir / "segoeuib.ttf", windir / "arialbd.ttf", Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")],
-        "DnMono": [windir / "consola.ttf", windir / "cour.ttf", Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf")],
+        "DnBody": [windir / "segoeui.ttf", windir / "arial.ttf", mac / "Arial.ttf", Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")],
+        "DnBold": [windir / "segoeuib.ttf", windir / "arialbd.ttf", mac / "Arial Bold.ttf", Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")],
+        "DnMono": [windir / "consola.ttf", windir / "cour.ttf", mac / "Courier New.ttf", Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf")],
     }
     fallback = {"DnBody": "Helvetica", "DnBold": "Helvetica-Bold", "DnMono": "Courier"}
     out: list[str] = []

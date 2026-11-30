@@ -55,3 +55,35 @@ A hotfix is an ordinary push to `main` with a `fix:` commit. There are no releas
 ## Signing
 
 Installers are not Authenticode-signed yet; Windows shows the SmartScreen warning on first run. Signing is on the [roadmap](ROADMAP.md) and will not change this flow beyond one extra step in the build job.
+
+## macOS (branch `macos`)
+
+The macOS port lives on the `macos` branch and releases on its own, through [`release-macos.yml`](../.github/workflows/release-macos.yml). The `main` flow above is unchanged.
+
+| Push to `macos` | What happens |
+| --- | --- |
+| any commit | backend and app tests on Apple Silicon and Intel runners; no DMG is built |
+| head commit message contains `[release]` | the same, plus the universal DMG (workflow artifact for 7 days) and a **draft** release `macos-vX.Y.Z` with `DroidNote-universal.dmg` and `SHA256SUMS.txt` |
+
+Nothing is public until a person publishes the draft:
+
+1. Download the DMG from the draft (Releases page, write access needed).
+2. Install it and test on your own Mac: permissions, microphone and system audio recording.
+3. Approved: publish that same draft. Always pass `--latest=false`, or the Windows download breaks (in the web page, untick *Set as the latest release*):
+
+   ```bash
+   gh release edit macos-vX.Y.Z --draft=false --latest=false --repo droidwerk/droidNote
+   ```
+
+4. Rejected: delete the draft before building the next candidate (`gh release delete macos-vX.Y.Z --repo droidwerk/droidNote`).
+
+- The version is the one in the code, or one patch above the last `macos-v*` tag, whichever is higher. It is stamped at build time and never committed, so merging `main` into `macos` does not conflict on version files.
+- macOS releases are published with `--latest=false`: `releases/latest` stays on the Windows installer. The Mac app and `install.sh` look for the `macos-v*` tags instead.
+- A merge from `main` whose head commit carries `[skip ci]` does not run the workflow; push a commit on top.
+- The app is ad-hoc signed. Developer ID signing and notarization are supported by `installer/build-macos.sh` but not wired into the workflow.
+
+Before the first macOS release:
+
+- **Token.** The `GITHUB_TOKEN` cannot create a release for a commit whose workflow files differ from the ones on `main`. Either create the repository secret `MACOS_RELEASE_TOKEN` (fine-grained token, Contents and Workflows write), or add an identical `release-macos.yml` to `main` (it stays inert there) and keep `.github/workflows/` equal in both branches.
+- **Protect the branch.** `install.sh` and the agent guide are served straight from `macos`: add a ruleset that blocks force-push and deletion and requires pull requests, and protect the `macos-v*` tags.
+- Do not quote the release tag in square brackets in a commit message unless you want a draft release.

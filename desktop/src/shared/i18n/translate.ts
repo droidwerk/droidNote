@@ -1,3 +1,5 @@
+import { IS_MAC, macText } from "../lib/platform";
+import { mac } from "./catalogs/mac";
 import { pt } from "./catalogs/pt";
 import { en } from "./catalogs/en";
 import { es } from "./catalogs/es";
@@ -38,5 +40,6 @@ export function translate(
 ): string {
   const primary = lookup(catalogFor(locale), path) ?? lookup(pt, path);
   if (!primary) return path;
-  return interpolate(primary, vars);
+  const text = IS_MAC ? macText((mac[locale] as Record<string, string>)[path] ?? primary) : primary;
+  return interpolate(text, vars);
 }

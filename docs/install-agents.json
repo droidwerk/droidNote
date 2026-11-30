@@ -1,11 +1,13 @@
 {
   "$comment": "Single source for the 'install with your AI agent' buttons (README and droidwerk.com.br). Replace {prompt} in a command with the prompt below.",
   "product": "DroidNote",
-  "platform": "Windows 10/11 x64",
+  "platform": "Windows 10/11 x64 · macOS 14.2+ (Intel and Apple Silicon)",
   "install_script": "https://github.com/droidwerk/droidNote/releases/latest/download/install.ps1",
-  "guide": "https://github.com/droidwerk/droidNote/blob/main/docs/INSTALL_WITH_AI.md",
+  "install_script_macos": "https://raw.githubusercontent.com/droidwerk/droidNote/macos/install.sh",
+  "guide": "https://github.com/droidwerk/droidNote/blob/macos/docs/INSTALL_WITH_AI.md",
   "shell_command": "irm https://github.com/droidwerk/droidNote/releases/latest/download/install.ps1 | iex",
-  "prompt": "Install DroidNote on this Windows PC by following https://github.com/droidwerk/droidNote/blob/main/docs/INSTALL_WITH_AI.md and tell me when the app is open.",
+  "shell_command_macos": "curl -fsSL https://raw.githubusercontent.com/droidwerk/droidNote/macos/install.sh | bash",
+  "prompt": "Install DroidNote on this computer (Windows or macOS) by following https://github.com/droidwerk/droidNote/blob/macos/docs/INSTALL_WITH_AI.md and tell me when the app is open.",
   "agents": [
     {
       "id": "claude-code",
@@ -52,6 +54,14 @@
       "name": "No agent (PowerShell)",
       "vendor": "",
       "command": "irm https://github.com/droidwerk/droidNote/releases/latest/download/install.ps1 | iex",
+      "agent_env": "",
+      "get_it": ""
+    },
+    {
+      "id": "terminal-macos",
+      "name": "No agent (macOS Terminal)",
+      "vendor": "",
+      "command": "curl -fsSL https://raw.githubusercontent.com/droidwerk/droidNote/macos/install.sh | bash",
       "agent_env": "",
       "get_it": ""
     }

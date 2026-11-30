@@ -1,15 +1,14 @@
 import { useT } from "../i18n";
 import { openExternal } from "../lib/openExternal";
+import { IS_MAC, IS_WINDOWS } from "../lib/platform";
 import { SECRETS_SOURCE } from "../lib/whatsNew";
 import { Icon } from "./Icon";
-
-/** A cifra DPAPI só existe no Windows; fora dele o selo seria falso. */
-const ON_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
 /** Selo da chave da OpenAI: onde ela fica e para onde vai. Texto conferido com backend/app/core/secrets.py. */
 export function KeySeal() {
   const t = useT();
-  if (!ON_WINDOWS) return null;
+  // DPAPI no Windows, Keychain no Mac; fora deles o selo seria falso.
+  if (!IS_WINDOWS && !IS_MAC) return null;
   return (
     <div className="key-seal">
       <Icon name="shield" size={18} />

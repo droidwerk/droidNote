@@ -12,11 +12,13 @@ from pathlib import Path
 
 import pytest
 
+from app.core.config import _appdata_base
+
 BACKEND = Path(__file__).resolve().parents[1]
-VOICE = Path(os.environ.get("APPDATA", "")) / "DroidNote-dev" / "models" / "voice" / "wespeaker_resnet34_lm.onnx"
+VOICE = _appdata_base() / "DroidNote-dev" / "models" / "voice" / "wespeaker_resnet34_lm.onnx"
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="sidecar é Windows")
+@pytest.mark.skipif(sys.platform not in ("win32", "darwin"), reason="sidecar é Windows e macOS")
 def test_ready_line_only_after_port_accepts_connections(tmp_path) -> None:
     env = {
         **os.environ,

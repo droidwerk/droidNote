@@ -2,6 +2,7 @@ import { Fragment } from "react";
 
 import { useT } from "../shared/i18n";
 import { openExternal } from "../shared/lib/openExternal";
+import { ALT_KEY, MOD_KEY } from "../shared/lib/platform";
 import { ISSUES_PAGE } from "../shared/lib/whatsNew";
 import { KeySeal } from "../shared/ui/KeySeal";
 import { Button } from "../shared/ui/primitives";
@@ -11,15 +12,15 @@ const SECTIONS = ["start", "record", "minutes", "ask", "memory", "voices", "fold
 const FAQ = ["winWarning", "dataWhere", "internet", "openaiCost", "consent", "uninstall", "update"] as const;
 /** Atalhos lidos do código: App.tsx (Ctrl K, Ctrl Shift R, Ctrl B), TranscriptList (1-9, Alt, L, F, Ctrl Enter), ChatPage (Enter). */
 const SHORTCUTS: [string, string][] = [
-  ["Ctrl K", "palette"],
-  ["Ctrl Shift R", "record"],
-  ["Ctrl B", "sidebar"],
+  [`${MOD_KEY} K`, "palette"],
+  [`${MOD_KEY} Shift R`, "record"],
+  [`${MOD_KEY} B`, "sidebar"],
   ["Esc", "close"],
   ["Enter · Shift Enter", "send"],
   ["1 … 9", "speaker"],
-  ["Alt 1 … 9", "speakerOne"],
+  [`${ALT_KEY} 1 … 9`, "speakerOne"],
   ["L · F", "repeat"],
-  ["Ctrl Enter", "saveEdit"],
+  [`${MOD_KEY} Enter`, "saveEdit"],
 ];
 
 /** "Ctrl Shift R" vira uma tecla por <kbd>; "Enter · Shift Enter" mantém as alternativas. */

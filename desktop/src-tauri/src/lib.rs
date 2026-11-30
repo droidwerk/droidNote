@@ -13,10 +13,14 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-const BACKEND_READY_TIMEOUT: Duration = Duration::from_secs(45);
+// No macOS a primeira abertura inclui a verificação do Gatekeeper em centenas de binários.
+const BACKEND_READY_TIMEOUT: Duration =
+    Duration::from_secs(if cfg!(target_os = "macos") { 180 } else { 45 });
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(not(target_os = "macos"))]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(not(target_os = "macos"))]
 const RUN_VALUE: &str = "DroidNote";
 const AUTOSTART_ARG: &str = "--autostart";
 /// Cápsula parada (32 px) mais o padding de 8 px da caixa medida pela mini.
@@ -80,11 +84,13 @@ async fn save_export_file(
     .map_err(|err| err.to_string())?
 }
 
+#[cfg(not(target_os = "macos"))]
 /// Valor gravado em HKCU\...\Run: exe entre aspas + --autostart.
 fn run_value(exe: &std::path::Path) -> String {
     format!("\"{}\" {AUTOSTART_ARG}", exe.display())
 }
 
+#[cfg(not(target_os = "macos"))]
 fn reg(args: &[&str]) -> std::io::Result<std::process::ExitStatus> {
     // Caminho absoluto: um reg.exe plantado na pasta do app não é usado.
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
@@ -98,6 +104,7 @@ fn reg(args: &[&str]) -> std::io::Result<std::process::ExitStatus> {
     command.status()
 }
 
+#[cfg(not(target_os = "macos"))]
 fn autostart_registered() -> bool {
     reg(&["query", RUN_KEY, "/v", RUN_VALUE])
         .map(|status| status.success())
@@ -118,21 +125,86 @@ fn autostart_set(enabled: bool) -> Result<bool, String> {
     if cfg!(debug_assertions) {
         return Err("unsupported".into());
     }
+    write_autostart(enabled)?;
+    let now = autostart_registered();
+    if now == enabled {
+        Ok(now)
+    } else {
+        Err(if cfg!(target_os = "macos") {
+            "Não foi possível alterar a abertura ao iniciar a sessão".into()
+        } else {
+            "Não foi possível alterar a inicialização com o Windows".into()
+        })
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn write_autostart(enabled: bool) -> Result<(), String> {
     if enabled {
         let exe = std::env::current_exe().map_err(|err| err.to_string())?;
         let value = run_value(&exe);
         reg(&["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &value, "/f"])
             .map_err(|err| err.to_string())?;
     } else {
-        // Apagar valor inexistente falha no reg.exe; o query abaixo decide.
+        // Apagar valor inexistente falha no reg.exe; o query em autostart_set decide.
         let _ = reg(&["delete", RUN_KEY, "/v", RUN_VALUE, "/f"]);
     }
-    let now = autostart_registered();
-    if now == enabled {
-        Ok(now)
-    } else {
-        Err("Não foi possível alterar a inicialização com o Windows".into())
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn launch_agent_path() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| {
+        PathBuf::from(home).join("Library/LaunchAgents/com.droidwerk.droidnote.plist")
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn launch_agent_plist(exe: &std::path::Path) -> String {
+    let exe = exe
+        .display()
+        .to_string()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.droidwerk.droidnote</string>
+  <key>ProgramArguments</key><array><string>{exe}</string><string>{AUTOSTART_ARG}</string></array>
+  <key>AssociatedBundleIdentifiers</key><string>com.droidwerk.droidnote</string>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>
+"#
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn autostart_registered() -> bool {
+    launch_agent_path().is_some_and(|path| path.exists())
+}
+
+/// LaunchAgent do usuário: o launchd lê no próximo login, sem precisar de launchctl.
+#[cfg(target_os = "macos")]
+fn write_autostart(enabled: bool) -> Result<(), String> {
+    let path = launch_agent_path().ok_or("HOME não definido")?;
+    if !enabled {
+        let _ = std::fs::remove_file(path);
+        return Ok(());
     }
+    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    // Aberto do DMG ou em quarentena, o caminho some no próximo login.
+    if exe.starts_with("/Volumes") || exe.to_string_lossy().contains("/AppTranslocation/") {
+        return Err("Mova o DroidNote para a pasta Aplicativos e tente de novo".into());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+    }
+    std::fs::write(path, launch_agent_plist(&exe)).map_err(|err| err.to_string())
 }
 
 fn external_backend() -> Option<BackendInfo> {
@@ -153,10 +225,13 @@ fn data_folder() -> PathBuf {
     } else {
         "DroidNote"
     };
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(folder)
+    // Mesma base do backend (core/config.py).
+    #[cfg(target_os = "macos")]
+    let base = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join("Library/Application Support"));
+    #[cfg(not(target_os = "macos"))]
+    let base = std::env::var_os("APPDATA").map(PathBuf::from);
+    base.unwrap_or_else(|| PathBuf::from(".")).join(folder)
 }
 
 fn boot_error(msg: &str) {
@@ -188,12 +263,19 @@ fn sidecar_candidates(resource_dir: Option<PathBuf>, exe_dir: Option<PathBuf>) -
     }
     let mut paths = Vec::new();
     for root in roots {
-        paths.push(
-            root.join("droidnote-backend")
-                .join("droidnote-backend.exe"),
-        );
+        paths.push(root.join("droidnote-backend").join(sidecar_file()));
     }
     paths
+}
+
+/// Executável do motor, relativo à pasta droidnote-backend. No macOS não há PyInstaller:
+/// vai um Python por arquitetura, e cada fatia do binário universal escolhe o seu.
+fn sidecar_file() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::consts::ARCH).join("python/bin/python3.12")
+    } else {
+        PathBuf::from("droidnote-backend.exe")
+    }
 }
 
 fn kill_backend(pid: Option<u32>) {
@@ -208,12 +290,36 @@ fn kill_backend(pid: Option<u32>) {
             .creation_flags(CREATE_NO_WINDOW)
             .status();
     }
-    #[cfg(not(windows))]
+    // O motor lidera o próprio grupo (spawn_backend): o sinal leva junto os filhos dele.
+    #[cfg(unix)]
     {
-        let _ = Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
+        let _ = Command::new("/bin/kill")
+            .args(["-TERM", "--", &format!("-{pid}")])
             .status();
     }
+}
+
+/// Se o app travar ou for morto à força, nenhum código dele roda: este vigia encerra o
+/// grupo do motor (TERM e, 10 s depois, KILL) quando o processo do app some.
+#[cfg(unix)]
+fn watch_orphan(app_pid: u32, group: u32) -> std::io::Result<std::process::Child> {
+    use std::os::unix::process::CommandExt;
+    Command::new("/bin/sh")
+        .args([
+            "-c",
+            r#"while kill -0 "$1" 2>/dev/null; do sleep 2; done
+kill -TERM "-$2" 2>/dev/null || exit 0
+sleep 10
+kill -KILL "-$2" 2>/dev/null"#,
+            "sh",
+            &app_pid.to_string(),
+            &group.to_string(),
+        ])
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
 }
 
 fn parse_ready_line(line: &str) -> Option<BackendInfo> {
@@ -242,16 +348,32 @@ fn spawn_backend(resource_dir: Option<PathBuf>) -> Result<(BackendInfo, u32), St
         use std::os::windows::process::CommandExt;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|err| {
-        let msg = format!(
-            "Não foi possível iniciar o motor local ({err}). Se o Windows Defender bloqueou o DroidNote, permita o aplicativo e tente de novo."
-        );
+        let msg = if cfg!(target_os = "macos") {
+            format!("Não foi possível iniciar o motor local ({err}). Se o macOS bloqueou o DroidNote, libere em Ajustes do Sistema > Privacidade e Segurança e tente de novo.")
+        } else {
+            format!("Não foi possível iniciar o motor local ({err}). Se o Windows Defender bloqueou o DroidNote, permita o aplicativo e tente de novo.")
+        };
         boot_error(&msg);
         msg
     })?;
     let pid = child.id();
+    #[cfg(unix)]
+    match watch_orphan(std::process::id(), pid) {
+        Ok(mut watcher) => {
+            thread::spawn(move || {
+                let _ = watcher.wait();
+            });
+        }
+        Err(err) => append_backend_log(&format!("Vigia do motor não iniciou: {err}")),
+    }
     if let Some(stderr) = child.stderr.take() {
         thread::spawn(move || {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
@@ -304,16 +426,22 @@ fn spawn_backend(resource_dir: Option<PathBuf>) -> Result<(BackendInfo, u32), St
         Ok(Err(msg)) => {
             kill_backend(Some(pid));
             let _ = child.kill();
-            let friendly = format!(
-                "{msg}. Se o antivírus quarentenou um arquivo, restaure o DroidNote e tente de novo."
-            );
+            let friendly = if cfg!(target_os = "macos") {
+                format!("{msg}. Reinstale o DroidNote e tente de novo.")
+            } else {
+                format!("{msg}. Se o antivírus quarentenou um arquivo, restaure o DroidNote e tente de novo.")
+            };
             boot_error(&friendly);
             Err(friendly)
         }
         Err(_) => {
             kill_backend(Some(pid));
             let _ = child.kill();
-            let msg = "O DroidNote demorou demais para iniciar. Se o Windows bloqueou um componente, permita o DroidNote e o droidnote-backend no Defender e tente de novo.";
+            let msg = if cfg!(target_os = "macos") {
+                "O DroidNote demorou demais para iniciar. Feche o app e abra de novo; se o macOS bloqueou um componente, libere em Ajustes do Sistema > Privacidade e Segurança."
+            } else {
+                "O DroidNote demorou demais para iniciar. Se o Windows bloqueou um componente, permita o DroidNote e o droidnote-backend no Defender e tente de novo."
+            };
             boot_error(msg);
             Err(msg.into())
         }
@@ -323,16 +451,20 @@ fn spawn_backend(resource_dir: Option<PathBuf>) -> Result<(BackendInfo, u32), St
 fn backend_command(resource_dir: Option<PathBuf>) -> Result<Command, String> {
     if cfg!(debug_assertions) {
         let backend_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../backend");
-        let mut command = Command::new("python");
+        // No macOS não existe "python" no sistema: usa o .venv do uv.
+        let venv = backend_dir.join(".venv/bin/python");
+        let python = if cfg!(windows) {
+            PathBuf::from("python")
+        } else if venv.exists() {
+            venv
+        } else {
+            PathBuf::from("python3")
+        };
+        let mut command = Command::new(python);
         command.args(["-m", "app"]);
         command.current_dir(&backend_dir);
         command.env("PYTHONPATH", &backend_dir);
-        if let Some(appdata) = std::env::var_os("APPDATA") {
-            command.env(
-                "DROIDNOTE_DATA_DIR",
-                PathBuf::from(appdata).join("DroidNote-dev"),
-            );
-        }
+        command.env("DROIDNOTE_DATA_DIR", data_folder());
         return Ok(command);
     }
     let exe_dir = std::env::current_exe()
@@ -353,8 +485,15 @@ fn backend_command(resource_dir: Option<PathBuf>) -> Result<Command, String> {
         return Err(msg);
     };
     let mut command = Command::new(&sidecar);
-    if let Some(dir) = sidecar.parent() {
+    // pasta droidnote-backend = caminho do executável menos a parte relativa.
+    if let Some(dir) = sidecar.ancestors().nth(sidecar_file().components().count()) {
         command.current_dir(dir);
+        if cfg!(target_os = "macos") {
+            // -I ignora variáveis e cwd do usuário; -B não grava .pyc e não quebra a assinatura.
+            command.args(["-I", "-B", "-m", "app"]);
+            command.env("DROIDNOTE_PACKAGED", "1");
+            command.env("DROIDNOTE_NATIVE_DIR", dir);
+        }
     }
     Ok(command)
 }
@@ -394,8 +533,82 @@ fn set_main_state(app: &tauri::AppHandle, state: &'static str) {
 fn raise_bubble(bubble: &tauri::WebviewWindow) {
     let _ = bubble.unminimize();
     let _ = bubble.show();
-    let _ = bubble.set_always_on_top(false);
-    let _ = bubble.set_always_on_top(true);
+    // No macOS, set_always_on_top rebaixaria o nível do painel.
+    #[cfg(target_os = "macos")]
+    float_bubble(bubble);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = bubble.set_always_on_top(false);
+        let _ = bubble.set_always_on_top(true);
+    }
+}
+
+/// Só um NSPanel não ativável aparece sobre o app em tela cheia de outro (Zoom, Meet,
+/// Teams), e o tao só cria NSWindow: troca a classe da janela por esta. O ivar
+/// "focusable" repete o do TaoWindow, que o tao lê e grava pelo nome.
+#[cfg(target_os = "macos")]
+fn bubble_panel_class() -> &'static objc2::runtime::AnyClass {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+
+    extern "C-unwind" fn focusable(this: &AnyObject, _: Sel) -> Bool {
+        this.class()
+            .instance_variable(c"focusable")
+            // SAFETY: o ivar é declarado como Bool logo abaixo.
+            .map_or(Bool::NO, |ivar| unsafe { *ivar.load::<Bool>(this) })
+    }
+
+    static CLASS: std::sync::OnceLock<&'static AnyClass> = std::sync::OnceLock::new();
+    CLASS.get_or_init(|| {
+        let mut builder = ClassBuilder::new(c"DroidNoteBubblePanel", objc2::class!(NSPanel))
+            .expect("classe da bolha já registrada");
+        builder.add_ivar::<Bool>(c"focusable");
+        // SAFETY: assinatura de canBecomeKeyWindow/canBecomeMainWindow: () -> BOOL.
+        unsafe {
+            let method = focusable as extern "C-unwind" fn(_, _) -> _;
+            builder.add_method(objc2::sel!(canBecomeKeyWindow), method);
+            builder.add_method(objc2::sel!(canBecomeMainWindow), method);
+        }
+        builder.register()
+    })
+}
+
+/// Sobre tudo, em todas as Mesas e junto de apps em tela cheia, sem ativar o DroidNote.
+#[cfg(target_os = "macos")]
+fn float_bubble(bubble: &tauri::WebviewWindow) {
+    let window = bubble.clone();
+    let _ = bubble.run_on_main_thread(move || {
+        use objc2::msg_send;
+        use objc2::runtime::{AnyObject, Bool};
+        let Ok(pointer) = window.ns_window() else {
+            return;
+        };
+        // SAFETY: NSWindow viva da própria bolha, usada na thread principal.
+        let Some(ns_window) = (unsafe { pointer.cast::<AnyObject>().as_ref() }) else {
+            return;
+        };
+        let panel = bubble_panel_class();
+        // A troca só é segura se a classe nova couber no objeto já alocado.
+        if ns_window.class() != panel && panel.instance_size() <= ns_window.class().instance_size() {
+            // SAFETY: mesmo tamanho e mesmo ivar; NSPanel é subclasse de NSWindow.
+            unsafe { AnyObject::set_class(ns_window, panel) };
+        }
+        const NONACTIVATING_PANEL: usize = 1 << 7;
+        const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
+        const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+        const STATUS_WINDOW_LEVEL: isize = 25;
+        // SAFETY: seletores públicos de NSWindow com os tipos do AppKit.
+        unsafe {
+            let mask: usize = msg_send![ns_window, styleMask];
+            let _: () = msg_send![ns_window, setStyleMask: mask | NONACTIVATING_PANEL];
+            let _: () = msg_send![ns_window, setHidesOnDeactivate: Bool::NO];
+            let _: () = msg_send![ns_window, setCollectionBehavior: CAN_JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY];
+            let _: () = msg_send![ns_window, setLevel: STATUS_WINDOW_LEVEL];
+            let visible: Bool = msg_send![ns_window, isVisible];
+            if visible.as_bool() {
+                let _: () = msg_send![ns_window, orderFrontRegardless];
+            }
+        }
+    });
 }
 
 /// Pergunta pendente (silêncio, música, fim do evento): a bolha aparece mesmo com a principal aberta.
@@ -439,7 +652,8 @@ fn create_bubble(app: &tauri::App) -> tauri::Result<()> {
             .title("DroidNote")
             .inner_size(BUBBLE_WINDOW, BUBBLE_WINDOW)
             .visible(false)
-            .always_on_top(true)
+            // No macOS o nível vem de float_bubble.
+            .always_on_top(!cfg!(target_os = "macos"))
             .decorations(false)
             .skip_taskbar(true)
             .transparent(true)
@@ -448,7 +662,12 @@ fn create_bubble(app: &tauri::App) -> tauri::Result<()> {
             // Sem botão de minimizar: Win+Down/Win+M com a bolha focada sumiam com ela (sem barra de tarefas).
             .minimizable(false)
             .resizable(false);
+    // Clicável de primeira mesmo com outro app em foco.
+    #[cfg(target_os = "macos")]
+    let builder = builder.accept_first_mouse(true);
     let bubble = builder.build()?;
+    #[cfg(target_os = "macos")]
+    float_bubble(&bubble);
     // Em px físicos e pela borda externa: posição lógica converte pela escala do monitor
     // onde a janela nasceu, e a moldura invisível do Windows deixa a borda externa maior que 48.
     if let Some(monitor) = app.primary_monitor()? {
@@ -534,6 +753,10 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
+                    // Na barra de menus do Mac o clique abre o menu; focar a janela o fecharia.
+                    if cfg!(target_os = "macos") {
+                        return;
+                    }
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
@@ -547,7 +770,10 @@ pub fn run() {
             create_bubble(app)?;
             // Outra janela topmost (Teams, Meet, Zoom) cobre a bolha não ativável; reafirma a cada 4 s.
             // ponytail: polling; trocar por SetWinEventHook(EVENT_SYSTEM_FOREGROUND) se a CPU pesar.
+            // No macOS o nível flutuante se mantém sozinho.
+            #[cfg(not(target_os = "macos"))]
             let handle = app.handle().clone();
+            #[cfg(not(target_os = "macos"))]
             thread::spawn(move || loop {
                 thread::sleep(Duration::from_secs(4));
                 if let Some(bubble) = handle.get_webview_window("mini") {
@@ -557,6 +783,28 @@ pub fn run() {
                     }
                 }
             });
+            // O macOS não gera evento ao minimizar (nem Resized): consulta a janela.
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                thread::spawn(move || loop {
+                    thread::sleep(Duration::from_millis(500));
+                    let Some(main) = handle.get_webview_window("main") else {
+                        continue;
+                    };
+                    let was = handle
+                        .state::<AppState>()
+                        .main_state
+                        .lock()
+                        .is_ok_and(|state| *state == "minimized");
+                    let minimized = main.is_minimized().unwrap_or(false);
+                    if minimized && !was {
+                        set_main_state(&handle, "minimized");
+                    } else if !minimized && was && main.is_visible().unwrap_or(false) {
+                        set_main_state(&handle, "restored");
+                    }
+                });
+            }
             // A janela nasce oculta (tauri.conf.json) e aparece aqui, já pronta, sem flash.
             // Também no --autostart: iniciar com o Windows abre o app, não só a bandeja.
             focus_main_window(app.handle());
@@ -565,6 +813,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("erro ao iniciar DroidNote")
         .run(|app, event| {
+            // Clique no ícone do Dock com a janela fechada ou minimizada.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                focus_main_window(app);
+            }
             if let tauri::RunEvent::Exit = event {
                 let pid = app
                     .state::<AppState>()
@@ -579,18 +832,84 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_ready_line, run_value, sidecar_candidates};
+    use super::{parse_ready_line, sidecar_candidates};
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn run_value_quotes_exe_and_adds_flag() {
         let exe = PathBuf::from(r"C:\Program Files\DroidNote\DroidNote.exe");
         assert_eq!(
-            run_value(&exe),
+            super::run_value(&exe),
             r#""C:\Program Files\DroidNote\DroidNote.exe" --autostart"#
         );
     }
     use std::path::PathBuf;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn app_bundle_sidecar_follows_running_arch() {
+        let resources = PathBuf::from("/Applications/DroidNote.app/Contents/Resources");
+        let paths = sidecar_candidates(Some(resources.clone()), None);
+        assert_eq!(
+            paths[0],
+            resources
+                .join("droidnote-backend")
+                .join(std::env::consts::ARCH)
+                .join("python/bin/python3.12")
+        );
+        assert_eq!(
+            paths[0].ancestors().nth(super::sidecar_file().components().count()),
+            Some(resources.join("droidnote-backend").as_path())
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn launch_agent_escapes_path_and_adds_flag() {
+        let plist = super::launch_agent_plist(std::path::Path::new("/A & B/droidnote"));
+        assert!(plist.contains("<string>/A &amp; B/droidnote</string><string>--autostart</string>"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn orphan_watcher_kills_group_when_owner_is_gone() {
+        use std::os::unix::process::CommandExt;
+        let mut owner = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let mut engine = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut watcher = super::watch_orphan(owner.id(), engine.id()).unwrap();
+        owner.kill().unwrap();
+        owner.wait().unwrap();
+        assert!(!engine.wait().unwrap().success());
+        let _ = watcher.kill();
+        let _ = watcher.wait();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bubble_panel_fits_in_a_tao_window() {
+        // TaoWindow = NSWindow + um ivar Bool (alinhado em 8).
+        let window = objc2::class!(NSWindow).instance_size();
+        assert!(super::bubble_panel_class().instance_size() <= window + std::mem::size_of::<usize>());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kill_backend_signals_the_whole_group() {
+        use std::os::unix::process::CommandExt;
+        let mut engine = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        super::kill_backend(Some(engine.id()));
+        assert!(!engine.wait().unwrap().success());
+    }
+
+    #[cfg(windows)]
     #[test]
     fn nsis_layout_includes_resources_sidecar() {
         let install = PathBuf::from(r"C:\Users\tester\AppData\Local\DroidNote");

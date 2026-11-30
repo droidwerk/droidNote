@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "DroidNote nimmt das Mikrofon auf, um Gespräche zu transkribieren und Sprecher zu erkennen. Wenn du OpenAI nutzt, wird der Ton dorthin gesendet, außerhalb Brasiliens.";
+"NSAudioCaptureUsageDescription" = "DroidNote nimmt während deiner Aufnahme jeden Ton auf, den der Mac wiedergibt, auch von anderen Apps. Mit OpenAI wird dieser Ton dorthin gesendet.";
