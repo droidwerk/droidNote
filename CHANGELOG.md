@@ -11,6 +11,8 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+## [2.6.0] — 2026-12-04
+
 ### Added
 - A new start screen, "Today". The app opens on it and shows your upcoming meetings, your open tasks, the latest conversations and one "Record now" button. The arrow beside the button picks Meeting, Lecture or Dictation and opens "Prepare recording". When a calendar meeting starts within 15 minutes, the recording takes its name.
 - Tasks can tick themselves: when someone says in a call that an older task is already done, DroidNote marks it as done after the note is written. The Tasks page lists these under "Ticked by the meeting", with the sentence that was said and an Undo. A task you reopen is not ticked by a call again.
@@ -282,7 +284,8 @@ _No notes were written for this release._
 ### Added
 - First version of the DroidNote Windows app: capture, local transcription, minutes.
 
-[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/droidwerk/droidNote/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/droidwerk/droidNote/compare/v2.4.2...v2.5.0
 [2.4.2]: https://github.com/droidwerk/droidNote/compare/v2.4.1...v2.4.2
 [2.4.1]: https://github.com/droidwerk/droidNote/compare/v2.4.0...v2.4.1
