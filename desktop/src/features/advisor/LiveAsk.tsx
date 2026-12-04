@@ -6,7 +6,7 @@ import { useI18n } from "../../shared/i18n";
 import { AiThinking } from "../../shared/ui/AiThinking";
 import { Icon } from "../../shared/ui/Icon";
 import { Markdown } from "../../shared/ui/Markdown";
-import { AdvisorList } from "./AdvisorList";
+import { AdvisorList, type OpenSource } from "./AdvisorList";
 import { refusedAsk, type AdvisorMode } from "./advisorRules";
 
 const QUICK_ASKS = ["sofar", "decided", "missed", "suggest"] as const;
@@ -18,11 +18,14 @@ export function LiveAsk({
   sessionId,
   mode,
   listShown = false,
+  onOpenSource,
 }: {
   sessionId: string | null;
   mode: AdvisorMode;
   /** Outra lista de comentários já está à vista no mesmo painel (mostra o aviso "Podem errar."). */
   listShown?: boolean;
+  /** Só a janela principal passa: abre a reunião de origem de um comentário que cita outra reunião. */
+  onOpenSource?: OpenSource;
 }) {
   const { t, locale } = useI18n();
   const [question, setQuestion] = useState("");
@@ -100,7 +103,7 @@ export function LiveAsk({
       ) : null}
       {noted ? (
         noted.length ? (
-          <AdvisorList compact note={!listShown} comments={noted} />
+          <AdvisorList compact note={!listShown} comments={noted} onOpenSource={onOpenSource} />
         ) : (
           <p className="mini-empty" role="status">
             {t("advisor.nothingNow")}

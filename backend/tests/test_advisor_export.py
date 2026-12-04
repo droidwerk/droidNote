@@ -199,6 +199,33 @@ async def test_c57_json_detail_and_hello(client: AsyncClient, app) -> None:
     assert [c["kind"] for c in detail["advisor_comments"]] == ["question"]
 
 
+async def test_c57_quiet_mode_recall_never_exported(client: AsyncClient, app, tmp_path) -> None:
+    """C57: o mesmo vale quando o serviço grava o comentário no modo `quiet` (sem balão)."""
+    from tests.test_advisor_service import TITLE_A as KICKOFF, _events, _fire, _setup_recall
+
+    store = app.state.container.store
+    env = await _setup_recall(tmp_path, mode="quiet", store=store)
+    comment = await _fire(env, 15)
+    assert comment is not None and comment.kind == "recall"
+    assert [e["silent"] for e in _events(env.queue)] == [True]
+    assert [c.kind for c in await store.list_advisor_comments(env.b.id)] == ["recall"]
+
+    def clean(text: str) -> bool:
+        return "Entrega da proposta" not in text and KICKOFF not in text and "dia 15" not in text
+
+    session = await store.get_session(env.b.id)
+    segments = await store.list_segments(env.b.id)
+    comments = await store.list_advisor_comments(env.b.id)
+    for parts in ("all", "notes"):
+        md = await SessionService(store).export_markdown(env.b.id, "pt", parts=parts)
+        pdf = _pdf_text(export_pdf(session, segments, None, [], "pt", parts=parts, advisor=comments))
+        word = _docx_text(export_docx(session, segments, None, [], "pt", parts=parts, advisor=comments))
+        body = (await client.get(f"/sessions/{env.b.id}/export", headers=auth(),
+                                 params={"format": "json", "parts": parts})).json()
+        assert body["advisor_comments"] == []
+        assert clean(md) and clean(pdf) and clean(word) and clean(str(body))
+
+
 async def test_c57_route_segment_edit_drops_quote(client: AsyncClient, app) -> None:
     from app.domain.models import TranscriptSegment
 

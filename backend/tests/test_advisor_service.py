@@ -329,10 +329,11 @@ class ReadCountStore(CountingStore):
         return await super().list_tasks(session_id=session_id)
 
 
-async def _setup_recall(tmp_path, *, mode="auto", lines=((ASK, 5000, 10000, "pt"),), fail=False):
-    store = ReadCountStore(tmp_path / "db.sqlite")
-    store.reads = {}
-    await store.initialize()
+async def _setup_recall(tmp_path, *, mode="auto", lines=((ASK, 5000, 10000, "pt"),), fail=False, store=None):
+    if store is None:
+        store = ReadCountStore(tmp_path / "db.sqlite")
+        store.reads = {}
+        await store.initialize()
     past = datetime.now(tz=UTC) - timedelta(days=3)
     a = Session(id=new_id(), title=TITLE_A, started_at=past, ended_at=past, status="stopped")
     await store.create_session(a)
