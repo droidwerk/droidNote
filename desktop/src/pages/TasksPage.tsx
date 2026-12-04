@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../shared/api/client";
 import type { TaskItem } from "../shared/api/types";
@@ -124,8 +124,25 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
   const autoDone = blocks ? autoDoneBlock(items, Date.now(), query) : [];
   const groups = groupBySession(visible, t("tasks.loose"), t("upcoming.untitled"));
 
-  const patch = async (task: TaskItem, payload: Parameters<typeof api.updateTask>[1]) => {
+  // A linha clicada some dos blocos: o foco vai ao mesmo controle da linha seguinte, ou ao título da página.
+  const pageTitle = useRef<HTMLHeadingElement>(null);
+  const focusAfter = useRef<{ list: Element | null; index: number; selector: string } | null>(null);
+  const focusMoved = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const want = focusAfter.current;
+    if (!want) return;
+    focusAfter.current = null;
+    const rows = want.list?.isConnected ? want.list.children : [];
+    const target = rows[Math.min(want.index, rows.length - 1)]?.querySelector<HTMLElement>(want.selector) ?? pageTitle.current;
+    target?.focus();
+    focusMoved.current = target;
+  });
+
+  const patch = async (task: TaskItem, payload: Parameters<typeof api.updateTask>[1], from?: HTMLElement) => {
     const previous = items;
+    const row = from?.closest("li");
+    const focus = from && row ? { list: row.parentElement, index: [...(row.parentElement?.children ?? [])].indexOf(row), selector: `.${[...from.classList].join(".")}` } : null;
+    focusAfter.current = focus;
     setItems((current) => current.map((item) => (item.id === task.id ? { ...item, ...payload } : item)));
     try {
       const updated = await api.updateTask(task.id, payload);
@@ -133,6 +150,9 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
       onChanged?.();
     } catch {
       setItems(previous);
+      // A linha voltou: o foco volta a ela, se o usuário não saiu de onde o deixamos.
+      const active = document.activeElement;
+      if (!active || active === document.body || active === focusMoved.current) focusAfter.current = focus;
       toast.push({ tone: "error", title: t("settings.saveFail") });
     }
   };
@@ -169,7 +189,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
     <div className="page tasks-page">
       <header className="page-head">
         <div className="page-head-copy">
-          <h1>{t("tasks.title")}</h1>
+          <h1 ref={pageTitle} tabIndex={-1}>{t("tasks.title")}</h1>
           <p className="muted">{t("tasks.summary", { open: counts.open, done: counts.done })}</p>
         </div>
         <div className="page-actions">
@@ -248,7 +268,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
                   role="checkbox"
                   aria-checked={false}
                   aria-label={`${t("tasks.markDone")}: ${task.text}`}
-                  onClick={() => void patch(task, { done: true })}
+                  onClick={(event) => void patch(task, { done: true }, event.currentTarget)}
                 />
                 <div className="task-auto-copy">
                   <span className="task-text">{task.text}</span>
@@ -269,7 +289,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
                     type="button"
                     className="task-suggest-dismiss"
                     aria-label={`${t("tasks.suggestedDismiss")}: ${task.text}`}
-                    onClick={() => void patch(task, { done_suggested: false })}
+                    onClick={(event) => void patch(task, { done_suggested: false }, event.currentTarget)}
                   >
                     {t("tasks.suggestedDismiss")}
                   </button>
@@ -277,7 +297,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
                     type="button"
                     className="tool-btn task-auto-undo task-suggest-confirm"
                     aria-label={`${t("tasks.suggestedConfirm")}: ${task.text}`}
-                    onClick={() => void patch(task, { done: true })}
+                    onClick={(event) => void patch(task, { done: true }, event.currentTarget)}
                   >
                     {t("tasks.suggestedConfirm")}
                   </button>
@@ -303,7 +323,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
                   role="checkbox"
                   aria-checked
                   aria-label={`${t("tasks.reopen")}: ${task.text}`}
-                  onClick={() => void patch(task, { done: false })}
+                  onClick={(event) => void patch(task, { done: false }, event.currentTarget)}
                 >
                   <Icon name="check" size={13} />
                 </button>
@@ -322,7 +342,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
                   type="button"
                   className="tool-btn task-auto-undo"
                   aria-label={`${t("archive.undo")}: ${task.text}`}
-                  onClick={() => void patch(task, { done: false })}
+                  onClick={(event) => void patch(task, { done: false }, event.currentTarget)}
                 >
                   {t("archive.undo")}
                 </button>

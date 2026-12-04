@@ -311,10 +311,16 @@
   text-decoration: underline;
 }
 
-.tool-btn.task-suggest-confirm,
+/* Texto sobre laranja: --accent-fill, como o .button-primary (--accent dá 3.4:1). */
+.tool-btn.task-suggest-confirm {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+
 .tool-btn.task-suggest-confirm:hover {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--accent-fill-hi);
+  background: var(--accent-fill-hi);
   color: var(--accent-ink);
 }
 
