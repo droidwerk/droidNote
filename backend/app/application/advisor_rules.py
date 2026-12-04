@@ -57,7 +57,8 @@ SOURCE_RANK = ("decision", "task", "minutes", "segment")
 RECORD_LANGS = ("pt", "en", "es")
 ACRONYM_CHARS = 3
 WORD_CHARS = 4
-STEM_CHARS = 6  # forma flexionada só casa quando a mais curta (6+ letras) é começo da outra
+STEM_CHARS = 6  # palavra de 6+ letras casa com toda palavra que começa com ela
+SUFFIX_MAX = 2  # palavra de 4 ou 5 letras só casa com ela + até 2 letras ("custo" e "custos", não "corporativa")
 # Verbos comuns (pt/en/es, dobrados) que casam com quase toda ata: teste ao vivo de 2026-12-04, "possa" e
 # "passar" lembraram uma reunião sem relação. Só para recall e fact.
 _COMMON_VERBS = frozenset(
@@ -66,8 +67,7 @@ _COMMON_VERBS = frozenset(
     faz fez fazem feito tinha tinham temos tenho estar estao esteve estamos falar falou dizer disse diz
     achar acho achou vamos vai vem vir dar deu ver viu sabe saber sei acontece acontecer existe existir
     make made does doing going know think said says come came take took want seem seems
-    puede pueden poder hacer hace hizo tener tiene tengo estar estoy vamos decir dice dijo saber creo
-    pasar pasa paso
+    puede pueden hacer hace hizo tener tiene tengo estoy decir dice dijo creo pasar pasa paso
     """.split()  # noqa: SIM905 (mesmo formato de sessions._STOPWORDS)
 )
 
@@ -205,9 +205,22 @@ def _talk(inp: RuleInput) -> Candidate | None:
 # ------------------------------------------------------------------ S4: registros de outras conversas
 
 
+# Marca de tempo ("14:09", "(02:39)", "[00:06]") e versão ("2.0", "v3", "3.10.2") não são números de fato.
+# ponytail: "X.0" e três partes contam como versão; "2.5" e "1.500" continuam números.
+_TIME_MARK = re.compile(r"[\[(]?\b\d{1,2}:\d{2}(?::\d{2})?\b[\])]?")
+_VERSION = re.compile(r"\bv\d+(?:\.\d+)*\b|\b\d+(?:\.\d+){2,}\b|\b\d+\.0\b", re.IGNORECASE)
+
+
 def numbers(text: str) -> frozenset[str]:
-    """Cada sequência de dígitos, sem zero à esquerda: "15/12 às 09h" -> {"15", "12", "9"}."""
+    """Cada sequência de dígitos, sem zero à esquerda, fora marcas de tempo e versões:
+    "15/12 às 09h" -> {"15", "12", "9"}; "P 2.0 ... 14:09" -> {}."""
+    text = _VERSION.sub(" ", _TIME_MARK.sub(" ", text))
     return frozenset(str(int(run)) for run in re.findall(r"\d+", text))
+
+
+def _asks(text: str) -> bool:
+    """Linha que termina em pergunta, mesmo com marca de tempo depois: "...dedicada? 14:09"."""
+    return _TIME_MARK.sub(" ", text).rstrip().endswith("?")
 
 
 def _name_words(names: Sequence[str]) -> set[str]:
@@ -247,10 +260,15 @@ def minutes_records(session_id: str, started_at: datetime, markdown: str, decisi
 
 
 def _close(left: str, right: str) -> bool:
-    """Mesma palavra, ou a mais curta (STEM_CHARS+) é começo da outra: "contrato" e "contratos" casam,
-    "possa" e "possibilidade" não. Mais estreito que task_autodone._same: melhor perder que citar errado."""
+    """Mesma palavra, ou a mais curta é começo da outra e tem STEM_CHARS+ letras ou só perde até SUFFIX_MAX
+    letras: "custo" e "custos", "contrato" e "contratos" casam; "possa" e "possibilidade", "corpo" e
+    "corporativa" não. Mais estreito que task_autodone._same: melhor perder que citar errado."""
     short, long_ = sorted((left, right), key=len)
-    return short == long_ or (len(short) >= STEM_CHARS and long_.startswith(short))
+    if short == long_:
+        return True
+    if len(short) < WORD_CHARS or not long_.startswith(short):
+        return False
+    return len(short) >= STEM_CHARS or len(long_) - len(short) <= SUFFIX_MAX
 
 
 def _shared(wanted: set[str], record: Record, names: Sequence[str]) -> int:
@@ -270,10 +288,8 @@ def recall_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) 
         return None
     scored = []
     for record in records:
-        if record.kind == "segment" and (
-            _word_count(record.text) < SEGMENT_MIN_WORDS or record.text.rstrip().endswith("?")
-        ):
-            continue  # fala curta ou pergunta antiga não é resposta
+        if _asks(record.text) or (record.kind == "segment" and _word_count(record.text) < SEGMENT_MIN_WORDS):
+            continue  # pergunta antiga (ata ou fala) ou fala curta não é resposta
         shared = _shared(wanted, record, names)
         if shared >= RECALL_MIN_SHARED and shared >= RECALL_MIN_RATIO * len(wanted):
             scored.append((shared, record))
@@ -285,8 +301,8 @@ def fact_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) ->
     wanted, said = content_words(text, names), numbers(text)
     scored = []
     for record in records:
-        if record.kind == "segment":
-            continue  # fala antiga é conversa, não registro
+        if record.kind == "segment" or _asks(record.text):
+            continue  # fala antiga é conversa, pergunta não é fato escrito
         written = numbers(record.text)
         if not written or written & said:
             continue
@@ -494,6 +510,8 @@ def clean_plain(text: str, *, locale: str, names: Sequence[str]) -> str | None:
     """Uma linha de texto simples, ou None. Vale para a resposta simples e para a da web."""
     line = next((item for item in text.splitlines() if item.strip()), "")
     line = " ".join(re.sub(r"[\x00-\x1f\x7f*_#{}\"“”]", " ", line).split())
+    # '**digladiar**:' virou 'digladiar :'. O francês mantém o espaço antes de ; : ! ?
+    line = re.sub(r" +([.,…)\]])" if _lang(locale) == "fr" else r" +([.,;:!?…)\]])", r"\1", line)
     if not line:
         return None
     lowered = line.lower()

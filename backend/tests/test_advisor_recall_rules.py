@@ -239,3 +239,73 @@ def test_fact_for_skips_spoken_records() -> None:
     spoken = Record("segment", "A", "g", "Entrega da proposta ao cliente no dia 15", T0, raw="x")
     assert fact_for(LINE, [spoken]) is None
     assert fact_for(LINE, [DECISION]) is DECISION
+
+
+# ------------------------------------------------------------------ rodada 2 do teste ao vivo de 2026-12-04
+
+# Pares de csq-testes: a regra de 6 letras perdia plurais e verbos curtos.
+@pytest.mark.parametrize("pair", [("custo", "custos"), ("verba", "verbas"), ("custa", "custam"),
+                                  ("prazo", "prazos"), ("contrato", "contratos"), ("proposta", "propostas")])
+def test_close_short_inflections(pair) -> None:
+    left, right = pair
+    assert rules._close(left, right) and rules._close(right, left)
+
+
+@pytest.mark.parametrize("pair", [
+    ("possa", "possibilidade"), ("virtude", "virtual"), ("corpo", "corporativa"), ("desejo", "desempenho"),
+    ("realidade", "realocacao"), ("sentido", "sentenca"), ("politica", "policia"), ("comunicacao", "comunidade"),
+    ("inflacao", "inflacionado"), ("custo", "custodia"),
+])
+def test_close_live_negatives(pair) -> None:
+    left, right = pair
+    assert not rules._close(left, right) and not rules._close(right, left)
+
+
+def test_recall_short_plural_matches() -> None:
+    record = Record("decision", "A", None, "Verbas e custos do projeto aprovados pela diretoria", T0, raw="x")
+    assert recall_for("Qual foi a verba e o custo do projeto?", [record]) is record
+
+
+def test_common_verbs_no_duplicates() -> None:
+    import inspect
+
+    block = inspect.getsource(rules).split("_COMMON_VERBS = frozenset(")[1].split(".split()")[0]
+    words = block.strip().strip('("').split()
+    assert len(words) == len(set(words))
+
+
+AD = ("Com o Triplo Smart Mesh P 2.0 eu gerei um modelo pronto com topologia limpa em poucos minutos "
+      "para os projetos e já levei direto para o Roblox Studio.")
+ASKED = Record("minutes", "B", None, "Qual será o modelo de sustentação dos projetos concluídos e quando haverá uma "
+               "equipe de serviços dedicada? 14:09", T0, raw="x")
+
+
+def test_fact_live_ad_is_silent() -> None:
+    assert numbers(AD) == frozenset() and numbers(ASKED.text) == frozenset()
+    assert fact_for(AD, [ASKED]) is None
+    assert _found("fact", _inp([_seg(AD)], 25, records={"q1": [ASKED]})) == []
+    # Controle: a mesma linha escrita como fato, com número, avisa; como pergunta (com hora no fim), não.
+    said = "O modelo de sustentação dos projetos concluídos terá 40 pessoas"
+    fact = Record("minutes", "B", None, "O modelo de sustentação dos projetos concluídos terá equipe em 2027", T0,
+                  raw="x")
+    assert fact_for(said, [fact]) is fact
+    asks = Record("minutes", "B", None, "Qual o modelo de sustentação dos projetos concluídos em 2027? 14:09", T0,
+                  raw="x")
+    assert fact_for(said, [asks]) is None
+    assert recall_for("Qual o modelo de sustentação dos projetos concluídos?", [ASKED]) is None
+
+
+@pytest.mark.parametrize("text", ["às 14:09", "(02:39)", "[00:06]", "versão v3", "P 2.0", "build 3.10.2"])
+def test_numbers_skip_times_and_versions(text) -> None:
+    assert numbers(text) == frozenset()
+
+
+def test_numbers_keep_real_values() -> None:
+    assert numbers("R$ 1.500 e 2.5 milhões até 15/12") == {"1", "500", "2", "5", "15", "12"}
+
+
+def test_fact_quote_fits_text_max() -> None:
+    for lang in UI_LANGUAGES:
+        for key in ("advisor_fact_record", "advisor_recall_decision", "advisor_recall_minutes",
+                    "advisor_recall_task", "advisor_recall_segment"):
+            assert len(ui_message(lang, key).replace("{quote}", "")) + rules.QUOTE_MAX <= rules.TEXT_MAX, (lang, key)
