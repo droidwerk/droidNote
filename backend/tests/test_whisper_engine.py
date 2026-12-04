@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
+
 from app.infrastructure.asr.whisper_engine import (
+    WhisperEngine,
+    _drop_loop_words,
     _is_cuda_runtime_error,
+    _segment_is_speech,
     _select_device,
     _whisper_importable,
     build_asr_prompt,
@@ -56,6 +62,64 @@ def test_filter_drops_prompt_echo() -> None:
     assert filter_transcript("Olá pessoal", "pt") == "Olá pessoal"
     mixed = filter_transcript("contexto: ######. A aula começa agora.")
     assert mixed == "A aula começa agora."
+
+
+def test_filter_collapses_live_phrase_loop() -> None:
+    line = "de um tipo de espinoso" + ", de espinoso" * 22 + "."
+    assert filter_transcript(line, "pt") == "de um tipo de espinoso."
+
+
+def test_filter_collapses_two_and_three_word_loops() -> None:
+    assert filter_transcript("ele disse vai lá vai lá vai lá vai lá e saiu") == "ele disse vai lá e saiu"
+    three = "Então a gente vai, a gente vai, a gente vai, a gente vai fazer isso"
+    assert filter_transcript(three) == "Então a gente vai fazer isso"
+
+
+def test_filter_drops_text_that_is_only_a_loop() -> None:
+    assert filter_transcript("de espinoso, de espinoso, de espinoso, de espinoso") == ""
+    assert filter_transcript("obrigado obrigado obrigado obrigado obrigado") == ""
+
+
+def test_filter_keeps_intentional_short_repeat() -> None:
+    assert filter_transcript("Ficou muito, muito bom.", "pt") == "Ficou muito, muito bom."
+    assert filter_transcript("não, não, não. Vamos de novo.") == "não, não, não. Vamos de novo."
+
+
+def test_word_mode_keeps_first_copy_and_its_timestamps() -> None:
+    tokens = [" de", " um", " tipo", " de", " espinoso,"] + [" de", " espinoso,"] * 5 + [" fim."]
+    items = [SimpleNamespace(word=w, start=float(i), end=i + 0.5) for i, w in enumerate(tokens)]
+    kept = _drop_loop_words(items)
+    assert [i.word for i in kept] == [" de", " um", " tipo", " de", " espinoso,", " fim."]
+    assert [i.start for i in kept] == [0.0, 1.0, 2.0, 3.0, 4.0, 15.0]
+
+
+def test_filter_keeps_number_runs() -> None:
+    assert filter_transcript("o IP é 10.10.10.10", "pt") == "o IP é 10.10.10.10"
+    assert filter_transcript("1 2 1 2 1 2 1 2", "pt") == "1 2 1 2 1 2 1 2"
+
+
+def test_window_with_real_speech_and_a_loop_keeps_the_speech() -> None:
+    # faster-whisper 1.2.1 copia o compression_ratio da janela de 20 s para
+    # todo segmento: a fala real chega com o mesmo 3.1 do laço.
+    loop_text = "de um tipo de espinoso" + ", de espinoso" * 22 + "."
+    texts = ["Bom dia a todos.", "Hoje vamos falar de plantas.", loop_text]
+    segments = [
+        SimpleNamespace(
+            text=t, start=float(i), end=i + 1.0, words=None,
+            no_speech_prob=0.1, avg_logprob=-0.3, compression_ratio=3.1,
+        )
+        for i, t in enumerate(texts)
+    ]
+    model = SimpleNamespace(transcribe=lambda *a, **k: (iter(segments), SimpleNamespace(language="pt")))
+    engine = WhisperEngine("small", Path("."))
+    engine._model = model
+    out, _ = engine._decode(object(), language="pt", words=False)
+    assert [text for _, _, text in out] == [
+        "Bom dia a todos.",
+        "Hoje vamos falar de plantas.",
+        "de um tipo de espinoso.",
+    ]
+    assert _segment_is_speech(segments[0]) is True
 
 
 def test_prompt_is_empty_so_whisper_cannot_echo_instructions() -> None:
