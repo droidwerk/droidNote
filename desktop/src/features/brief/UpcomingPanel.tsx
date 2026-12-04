@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../../shared/api/client";
 import type { CalendarEvent, Upcoming } from "../../shared/api/types";
@@ -17,22 +17,29 @@ interface UpcomingPanelProps {
   onOpenSession: (sessionId: string) => void;
   onConnect: () => void;
   onTasksChanged?: () => void;
+  /** Chamado a cada carga com a lista de 36 h; lista vazia quando a carga falha. */
+  onEvents?: (events: CalendarEvent[]) => void;
 }
 
 /** Próximas reuniões do calendário (ICS); a linha com pendências abre a lista do que ficou em aberto. */
-export function UpcomingPanel({ disabled, onRecord, onOpenSession, onConnect, onTasksChanged }: UpcomingPanelProps) {
+export function UpcomingPanel({ disabled, onRecord, onOpenSession, onConnect, onTasksChanged, onEvents }: UpcomingPanelProps) {
   const { t, locale } = useI18n();
   const [data, setData] = useState<Upcoming | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [later, setLater] = useState<CalendarEvent | null>(null);
   const [folded, toggleFolded] = useFlag("droidnote.upcomingCollapsed");
 
+  const onEventsRef = useRef(onEvents);
+  onEventsRef.current = onEvents;
+
   const load = useCallback(async () => {
     try {
       const next = await api.upcoming(36);
       setData(next);
+      onEventsRef.current?.(next.events);
     } catch {
       setData(null);
+      onEventsRef.current?.([]);
     }
   }, []);
 

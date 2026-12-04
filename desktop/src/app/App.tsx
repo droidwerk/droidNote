@@ -836,6 +836,13 @@ export function App() {
     void toggle({ mode: "meeting", title: event.title || undefined, planned_end: event.end || undefined });
   };
 
+  /** Tipo de gravação: ditado usa só o microfone. O mesmo em Hoje e em Preparar gravação. */
+  const changeCaptureMode = (mode: CaptureMode) => {
+    setCaptureMode(mode);
+    if (mode === "dictation") setMicOnly(true);
+    if (mode === "lecture" || mode === "meeting") setMicOnly(false);
+  };
+
   const groups = groupByDay(recentSessions, t);
 
   const renameSidebarSession = async (sessionId: string, title: string) => {
@@ -1043,6 +1050,11 @@ export function App() {
               capture={capture}
               busy={busy}
               pending={pending}
+              captureMode={captureMode}
+              onCaptureModeChange={changeCaptureMode}
+              onStart={(args) => void toggle(args)}
+              onPrepare={() => setView("live")}
+              onOpenLive={() => setView("live")}
               sessions={sessions}
               liveSessionId={capture.recording ? capture.session_id : null}
               tasksRevision={tasksRevision}
@@ -1104,11 +1116,7 @@ export function App() {
               onOpenSettings={() => openSettings("transcription")}
               onRecordEvent={recordEvent}
               engineProvider={asrProvider}
-              onCaptureModeChange={(mode) => {
-                setCaptureMode(mode);
-                if (mode === "dictation") setMicOnly(true);
-                if (mode === "lecture" || mode === "meeting") setMicOnly(false);
-              }}
+              onCaptureModeChange={changeCaptureMode}
               onCaptureLanguageChange={(id) => {
                 setLanguage(id);
                 void api.saveSettings({ language: id }).catch(() => {

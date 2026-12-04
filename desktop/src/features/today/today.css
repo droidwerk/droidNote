@@ -4,6 +4,51 @@
   text-transform: uppercase;
 }
 
+/* "Gravar agora": botão e seta formam um controle só; a linha de dica fica embaixo. */
+.record-control {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.record-split {
+  display: inline-flex;
+}
+
+.record-split > .button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.record-split > .record-caret {
+  width: 36px;
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  /* Divisor entre as duas metades, na cor do texto do botão. */
+  border-left: 1px solid color-mix(in srgb, var(--accent-ink) 35%, transparent);
+}
+
+.record-split > .button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.record-hint {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-control .nav-rec {
+  margin-left: 0;
+}
+
 /* A regra de colunas olha a largura da área principal, não a da janela (a barra lateral abre e fecha).
    container-type fica aqui, não no <main>: contenção de layout viraria o bloco de quem é position: fixed. */
 .today-wrap {

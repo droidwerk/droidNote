@@ -1,10 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { UpcomingPanel } from "../features/brief/UpcomingPanel";
-import { lastConversations, todayPanels, todayTasks } from "../features/today/todayRules.ts";
+import { RecordButton } from "../features/today/RecordButton";
+import { lastConversations, recordStart, soonEvent, todayPanels, todayTasks } from "../features/today/todayRules.ts";
 import { useMicName } from "../features/tasks/useMicName";
 import { api } from "../shared/api/client";
-import type { CalendarEvent, CaptureState, Session, TaskItem } from "../shared/api/types";
+import type { CalendarEvent, CaptureMode, CaptureState, Session, TaskItem } from "../shared/api/types";
 import { bcp47, useI18n } from "../shared/i18n";
 import { formatClock, formatDate, withoutTrailingDate } from "../shared/lib/format";
 import { Icon } from "../shared/ui/Icon";
@@ -16,6 +17,12 @@ interface TodayPageProps {
   capture: CaptureState;
   busy: boolean;
   pending: "start" | "stop" | null;
+  captureMode: CaptureMode;
+  onCaptureModeChange: (mode: CaptureMode) => void;
+  /** O `toggle` do App: começa a gravar e abre a tela da gravação. */
+  onStart: (args: { mode: CaptureMode; title?: string; planned_end?: string }) => void;
+  onPrepare: () => void;
+  onOpenLive: () => void;
   /** Lista ativa, da mais nova para a mais antiga. */
   sessions: Session[];
   /** Sessão sendo gravada agora: fica fora de "Últimas conversas". */
@@ -34,6 +41,11 @@ export function TodayPage({
   capture,
   busy,
   pending,
+  captureMode,
+  onCaptureModeChange,
+  onStart,
+  onPrepare,
+  onOpenLive,
   sessions,
   liveSessionId,
   tasksRevision,
@@ -59,6 +71,19 @@ export function TodayPage({
   const tasksPanel = useRef<HTMLElement>(null);
   /** Posição da linha que acabou de sair: o foco vai para quem ocupa o lugar dela. */
   const focusAfter = useRef<number | null>(null);
+  // Agenda de 36 h que o painel de reuniões já carregou: "Gravar agora" lê daqui, sem um segundo pedido.
+  const events = useRef<CalendarEvent[]>([]);
+  // Relógio da linha sob o botão. Sem timer: renova ao montar, a cada carga da agenda e quando a janela volta ao foco.
+  const [now, setNow] = useState(() => Date.now());
+  const onEvents = useCallback((list: CalendarEvent[]) => {
+    events.current = list;
+    setNow(Date.now());
+  }, []);
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -107,6 +132,8 @@ export function TodayPage({
   };
 
   const today = new Date().toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" });
+  const hinted = recordStart(captureMode, soonEvent(events.current, now)).title;
+  const hint = hinted ? `${t(`live.${captureMode}`)} · ${t("today.startsAs", { title: hinted })}` : t(`live.${captureMode}`);
 
   return (
     <div className="page today-page">
@@ -114,6 +141,20 @@ export function TodayPage({
         <div className="page-head-copy">
           <h1>{t("nav.today")}</h1>
           <p className="muted today-date">{today}</p>
+        </div>
+        <div className="page-actions">
+          <RecordButton
+            recording={capture.recording}
+            busy={busy}
+            pending={pending}
+            mode={captureMode}
+            hint={hint}
+            onModeChange={onCaptureModeChange}
+            // A reunião é escolhida no clique, com o relógio do clique; a linha de dica pode estar até 5 min atrás.
+            onStart={() => onStart(recordStart(captureMode, soonEvent(events.current, Date.now())))}
+            onPrepare={onPrepare}
+            onOpenLive={onOpenLive}
+          />
         </div>
       </header>
 
@@ -126,6 +167,7 @@ export function TodayPage({
               onOpenSession={onOpenSession}
               onConnect={onConnectCalendar}
               onTasksChanged={onTasksChanged}
+              onEvents={onEvents}
             />
           </div>
 
