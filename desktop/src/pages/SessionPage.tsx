@@ -590,7 +590,9 @@ export function SessionPage({
             onPatchSegment={async (segmentId, payload) => {
               const updated = await api.assignSegmentSpeaker(sessionId, segmentId, payload);
               const speakerChanged = payload.speaker_id !== undefined || Boolean(payload.name);
-              if (speakerChanged) {
+              // Texto mudou: o comentário que citava a fala saiu no servidor; relê para a aba e o bloco da ata.
+              const quoteMayGo = payload.text !== undefined && advisorComments.length > 0;
+              if (speakerChanged || quoteMayGo) {
                 await reload();
                 if (payload.name) await loadPeople();
                 return;

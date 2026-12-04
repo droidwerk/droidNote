@@ -1101,6 +1101,7 @@ export function App() {
             <button type="button" className="live-banner" onClick={() => setView("live")}>
               <span className="state-led" aria-hidden />
               {t("nav.activeTranscript")}
+              {advisorUnseen ? <span className="sr-only">. </span> : null}
               {advisorUnseen ? <span className="live-banner-note">{t("advisor.bannerCount", { count: advisorUnseen })}</span> : null}
               <Icon name="arrow" size={14} />
             </button>

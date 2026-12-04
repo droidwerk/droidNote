@@ -1,40 +1,51 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { AdvisorComment } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock } from "../../shared/lib/format";
 
 /** Lista dos comentários do Conselheiro. Texto puro sempre (nada de links nem HTML).
- *  `compact`: sem o botão de apagar. */
+ *  `compact`: sem o botão de apagar. `note`: false quando outra lista do mesmo painel já mostra o aviso. */
 export function AdvisorList({
   comments,
   compact = false,
+  note = true,
   onSeek,
   onDelete,
 }: {
   comments: AdvisorComment[];
   compact?: boolean;
+  note?: boolean;
   onSeek?: (ms: number) => void;
   onDelete?: (id: string) => Promise<void>;
 }) {
   const t = useT();
   const [failed, setFailed] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
 
   const remove = async (id: string) => {
     setFailed(false);
+    const index = comments.findIndex((item) => item.id === id);
+    const next = comments[index + 1] ?? comments[index - 1];
     try {
       await onDelete?.(id);
     } catch {
       setFailed(true);
+      return;
     }
+    // A linha some: o foco vai para a vizinha, ou para a lista. Lista vazia desmonta (a aba fecha).
+    requestAnimationFrame(() => {
+      const target = next ? root.current?.querySelector<HTMLElement>(`[data-id="${next.id}"] button`) : null;
+      (target ?? root.current)?.focus();
+    });
   };
 
   return (
-    <div className={compact ? "advisor-list is-compact" : "advisor-list"}>
-      <p className="advisor-may-err">{t("advisor.mayErr")}</p>
+    <div ref={root} tabIndex={-1} className={compact ? "advisor-list is-compact" : "advisor-list"}>
+      {note ? <p className="advisor-may-err">{t("advisor.mayErr")}</p> : null}
       <ul>
         {comments.map((item) => (
-          <li key={item.id}>
+          <li key={item.id} data-id={item.id}>
             <p className="advisor-meta">
               <span className="advisor-time">{formatClock(item.at_ms)}</span>
               <span>{t(`advisor.kind_${item.kind}`)}</span>

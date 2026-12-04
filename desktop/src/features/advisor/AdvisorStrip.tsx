@@ -74,7 +74,7 @@ export function AdvisorStrip({
       ) : null}
       {/* Fica montado quando fechado: a resposta não se perde ao recolher. */}
       <div id="advisor-ask" hidden={!open}>
-        <LiveAsk key={sessionId} sessionId={sessionId} mode={mode} />
+        <LiveAsk key={sessionId} sessionId={sessionId} mode={mode} listShown={Boolean(count) && listOpen} />
       </div>
     </div>
   );

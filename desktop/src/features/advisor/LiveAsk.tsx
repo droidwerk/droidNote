@@ -14,7 +14,16 @@ const QUICK_ASKS = ["sofar", "decided", "missed", "suggest"] as const;
 /** Perguntas sobre a gravação em andamento: bolha e tela da gravação.
  *  Só o envio do formulário e o clique num atalho perguntam; nada pergunta sozinho.
  *  Com o Conselheiro ligado, o primeiro atalho roda as regras dele agora (sem modelo). */
-export function LiveAsk({ sessionId, mode }: { sessionId: string | null; mode: AdvisorMode }) {
+export function LiveAsk({
+  sessionId,
+  mode,
+  listShown = false,
+}: {
+  sessionId: string | null;
+  mode: AdvisorMode;
+  /** Outra lista de comentários já está à vista no mesmo painel (mostra o aviso "Podem errar."). */
+  listShown?: boolean;
+}) {
   const { t, locale } = useI18n();
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
@@ -91,7 +100,7 @@ export function LiveAsk({ sessionId, mode }: { sessionId: string | null; mode: A
       ) : null}
       {noted ? (
         noted.length ? (
-          <AdvisorList compact comments={noted} />
+          <AdvisorList compact note={!listShown} comments={noted} />
         ) : (
           <p className="mini-empty" role="status">
             {t("advisor.nothingNow")}

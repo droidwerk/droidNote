@@ -571,7 +571,7 @@ export function MiniConsole() {
             {pane === "ask" ? (
               <>
                 {advisor.comments.length ? <AdvisorList compact comments={advisor.comments} /> : null}
-                <LiveAsk key={sessionId ?? "none"} sessionId={sessionId} mode={advisorShown} />
+                <LiveAsk key={sessionId ?? "none"} sessionId={sessionId} mode={advisorShown} listShown={advisor.comments.length > 0} />
                 <AdvisorLine mode={advisorShown} />
               </>
             ) : null}

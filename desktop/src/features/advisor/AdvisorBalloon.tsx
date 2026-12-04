@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import type { AdvisorComment } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock } from "../../shared/lib/format";
@@ -18,6 +20,7 @@ export function AdvisorBalloon({
   onOpen?: () => void;
 }) {
   const t = useT();
+  const textId = useId();
   return (
     <div className={`advisor-balloon is-${where}`} role="status" aria-live="polite">
       <p className="advisor-meta">
@@ -25,8 +28,15 @@ export function AdvisorBalloon({
         <span className="advisor-time">{formatClock(comment.at_ms)}</span>
       </p>
       {where === "capsule" ? (
-        <button type="button" className="advisor-balloon-text" title={t("advisor.seeComments")} onClick={onOpen}>
-          {comment.text}
+        <button
+          type="button"
+          className="advisor-balloon-text"
+          aria-label={t("advisor.seeComments")}
+          aria-describedby={textId}
+          title={t("advisor.seeComments")}
+          onClick={onOpen}
+        >
+          <span id={textId}>{comment.text}</span>
         </button>
       ) : (
         <p className="advisor-balloon-text">{comment.text}</p>
