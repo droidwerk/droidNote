@@ -193,6 +193,93 @@
   color: var(--faint);
 }
 
+/* Marcadas pela reunião: bloco acima dos grupos, com a frase que serviu de prova e "Desfazer". */
+.task-auto-head {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.task-auto-head h2 {
+  font-size: 13px;
+}
+
+.task-auto-head small {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.task-auto-row {
+  align-items: flex-start;
+  padding-block: 9px;
+}
+
+.task-auto-row .task-check {
+  margin-top: 2px;
+}
+
+.task-auto-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+}
+
+.task-auto-quote {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.task-auto-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 12px;
+  text-align: left;
+}
+
+.task-auto-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-auto-link:hover {
+  text-decoration: underline;
+}
+
+.task-auto-row .task-owner {
+  flex: none;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.task-auto-undo {
+  flex: none;
+  height: 28px;
+}
+
+.task-auto-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-hi);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
 .task-group-link {
   display: inline-flex;
   align-items: center;
@@ -713,6 +800,22 @@
   .task-filters .search-field {
     width: 100%;
     margin-left: 0;
+  }
+
+  .task-auto-row {
+    flex-wrap: wrap;
+  }
+
+  .task-auto-copy {
+    flex-basis: calc(100% - 30px);
+  }
+
+  .task-auto-row .task-owner {
+    margin-left: 30px;
+  }
+
+  .task-auto-undo {
+    margin-left: auto;
   }
 
   .upcoming-brief {

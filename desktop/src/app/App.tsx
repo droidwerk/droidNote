@@ -16,6 +16,7 @@ import { SettingsPage, type SettingsTab } from "../pages/SettingsPage";
 import { LibraryPage } from "../pages/LibraryPage";
 import { TasksPage } from "../pages/TasksPage";
 import { copyConsent } from "../features/consent/consent";
+import { autoDoneToastCount } from "../features/tasks/autoDone";
 import { api, openTranscriptSocket, setBackend } from "../shared/api/client";
 import type { CaptureMode, CaptureState, ChatFocus, Device, IdleAlertKind, MonitorFrame, NoteTemplate, Provider, Segment, Session, SessionBulkAction, Settings, Tag } from "../shared/api/types";
 import { isCaptureLanguage, isUiLanguage, useI18n, type CaptureLanguage } from "../shared/i18n";
@@ -535,6 +536,17 @@ export function App() {
         }
         if (event.type === "tasks") {
           setTasksRevision((value) => value + 1);
+          // A reunião marcou tarefas sozinha: avisa uma vez, com o caminho para conferir e desfazer.
+          const ticked = autoDoneToastCount(event);
+          if (ticked) {
+            toast.push({
+              tone: "info",
+              key: "tasks-auto-done",
+              title: t("tasks.autoDoneToast", { count: ticked }),
+              durationMs: 10_000,
+              action: { label: t("tasks.autoDoneSee"), onClick: () => setView("tasks") },
+            });
+          }
         }
         if (event.type === "summary") {
           onSummaryEvent.current(event);

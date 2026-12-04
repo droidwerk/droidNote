@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { api } from "../shared/api/client";
 import type { TaskItem } from "../shared/api/types";
@@ -7,6 +7,7 @@ import { formatDate } from "../shared/lib/format";
 import { Icon } from "../shared/ui/Icon";
 import { useToast } from "../shared/ui/Toast";
 import { TourButton } from "../features/onboarding/Tour";
+import { autoDoneBlock, matchesQuery } from "../features/tasks/autoDone";
 import { PERSON_ALL, PersonFilter, type PersonEntry } from "../features/tasks/PersonFilter.tsx";
 import { defaultPerson, isMine, splitOwners } from "../features/tasks/personFilter.ts";
 
@@ -35,6 +36,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
   const { locale, t } = useI18n();
   const lang = bcp47(locale);
   const toast = useToast();
+  const autoTitleId = useId();
   const [items, setItems] = useState<TaskItem[]>([]);
   const [filter, setFilter] = useState<Filter>("open");
   const [loaded, setLoaded] = useState(false);
@@ -114,10 +116,10 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
     if (filter === "done" && !item.done) return false;
     if (person === PERSON_SELF && !mine(item.owner)) return false;
     if (personName && !canon(item.owner).includes(personName)) return false;
-    const needle = query.trim().toLowerCase();
-    if (needle && !`${item.text} ${item.owner ?? ""} ${item.session_title ?? ""}`.toLowerCase().includes(needle)) return false;
-    return true;
+    return matchesQuery(item, query);
   });
+  // Marcadas pela reunião: fora do filtro de pessoa, para ninguém perder o "Desfazer".
+  const autoDone = filter === "open" && person !== null ? autoDoneBlock(items, Date.now(), query) : [];
   const groups = groupBySession(visible, t("tasks.loose"));
 
   const patch = async (task: TaskItem, payload: Partial<Pick<TaskItem, "text" | "owner" | "due" | "done">>) => {
@@ -229,6 +231,45 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
         </label>
       </div>
 
+      {autoDone.length ? (
+        <section className="task-group task-auto" aria-labelledby={autoTitleId}>
+          <header className="task-group-head task-auto-head">
+            <h2 id={autoTitleId}>{t("tasks.autoDoneTitle")}</h2>
+            <small>{t("tasks.autoDoneHint")}</small>
+          </header>
+          <ul className="task-list">
+            {autoDone.map((task) => (
+              <li key={task.id} className="task-row is-done task-auto-row">
+                <button
+                  type="button"
+                  className="task-check"
+                  role="checkbox"
+                  aria-checked
+                  aria-label={`${t("tasks.reopen")}: ${task.text}`}
+                  onClick={() => void patch(task, { done: false })}
+                >
+                  <Icon name="check" size={13} />
+                </button>
+                <div className="task-auto-copy">
+                  <span className="task-text">{task.text}</span>
+                  {task.done_quote ? <span className="task-auto-quote">“{task.done_quote}”</span> : null}
+                  {task.done_session_id && task.done_session_title ? (
+                    <button type="button" className="task-auto-link" onClick={() => onOpenSession(task.done_session_id as string)}>
+                      <span>{task.done_session_title}</span>
+                      <Icon name="arrow" size={12} />
+                    </button>
+                  ) : null}
+                </div>
+                {task.owner ? <span className="task-owner" title={task.owner}>{task.owner}</span> : null}
+                <button type="button" className="tool-btn task-auto-undo" onClick={() => void patch(task, { done: false })}>
+                  {t("archive.undo")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {person === null ? (
         // Sem piscar a lista inteira antes de o padrão "Você" entrar.
         <div data-tour="task-list" className="task-groups" aria-busy="true" />
@@ -297,6 +338,11 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
                         {task.text}
                       </span>
                     )}
+                    {task.done && task.done_auto ? (
+                      <span className="task-auto-badge" title={task.done_quote || t("tasks.autoDoneBadge")}>
+                        {t("tasks.autoDoneBadge")}
+                      </span>
+                    ) : null}
                     <span className="task-meta">
                       <span className="task-owner-cell">{task.owner ? <span className="task-owner" title={task.owner}>{task.owner}</span> : null}</span>
                       <span className="task-due-cell">
