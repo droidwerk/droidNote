@@ -1024,6 +1024,16 @@ export const it: Messages = {
     editHint: "Fai doppio clic o premi F2 per modificare",
     fromNote: "Dal verbale",
     edit: "Modifica attività",
+    person: "Persona",
+    everyone: "Tutti",
+    personSelf: "Tu · {name}",
+    personSearch: "Cerca persona",
+    personNone: "Nessuno con questo nome.",
+    autoDoneTitle: "Segnate dalla riunione",
+    autoDoneHint: "Qualcuno ha detto nella conversazione che queste attività sono già fatte. Non è così? Annulla.",
+    autoDoneBadge: "Segnata dalla riunione",
+    autoDoneToast: "Attività segnate come fatte dalla riunione: {count}",
+    autoDoneSee: "Vedi",
   },
   brief: {
     tab: "Contesto",
@@ -1037,6 +1047,7 @@ export const it: Messages = {
     reason_people: "stesse persone",
     reason_both: "titolo e persone insieme",
     reason_folder: "stessa cartella",
+    hasPrevious: "C'è il contesto della riunione precedente",
   },
   mindmap: {
     tab: "Mappa",
@@ -1354,7 +1365,7 @@ export const it: Messages = {
       tarefas: {
         title: "Attività",
         nova: { title: "Nuova attività", body: "Scrivi l’attività e, se vuoi, il responsabile. Fai clic su Aggiungi." },
-        filtros: { title: "Filtra", body: "Vedi aperte, fatte o tutte. Fai clic su un nome per vedere solo le attività di quella persona." },
+        filtros: { title: "Filtra", body: "Vedi aperte, fatte o tutte. Apri l'elenco delle persone per vedere solo le attività di una di loro." },
         lista: { title: "Segna come fatta", body: "Fai clic sulla casella quando hai finito. Il nome in cima al gruppo apre la conversazione di origine.", alt: "Le attività di ogni verbale compaiono qui da sole." },
       },
       chat: {

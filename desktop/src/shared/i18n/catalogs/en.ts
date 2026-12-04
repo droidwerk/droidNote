@@ -1024,6 +1024,16 @@ export const en: Messages = {
     editHint: "Double-click or press F2 to edit",
     fromNote: "From the meeting notes",
     edit: "Edit task",
+    person: "Person",
+    everyone: "Everyone",
+    personSelf: "You · {name}",
+    personSearch: "Search person",
+    personNone: "No one with that name.",
+    autoDoneTitle: "Ticked by the meeting",
+    autoDoneHint: "Someone said in the conversation that these tasks are already done. Not right? Undo it.",
+    autoDoneBadge: "Ticked by the meeting",
+    autoDoneToast: "Tasks ticked as done by the meeting: {count}",
+    autoDoneSee: "View",
   },
   brief: {
     tab: "Context",
@@ -1037,6 +1047,7 @@ export const en: Messages = {
     reason_people: "same people",
     reason_both: "title and people together",
     reason_folder: "same folder",
+    hasPrevious: "There is context from the previous meeting",
   },
   mindmap: {
     tab: "Map",
@@ -1354,7 +1365,7 @@ export const en: Messages = {
       tarefas: {
         title: "Tasks",
         nova: { title: "New task", body: "Write the task and, if you like, who owns it. Click Add." },
-        filtros: { title: "Filter", body: "See open, done or all. Click a name to see only that person's tasks." },
+        filtros: { title: "Filter", body: "See open, done or all. Open the list of people to see only one person's tasks." },
         lista: { title: "Mark as done", body: "Click the box when you finish. The name at the top of the group opens the source conversation.", alt: "Tasks from each set of minutes show up here on their own." },
       },
       chat: {

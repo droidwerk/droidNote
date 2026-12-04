@@ -1024,6 +1024,16 @@ export const es: Messages = {
     editHint: "Haz doble clic o pulsa F2 para editar",
     fromNote: "Viene del acta",
     edit: "Editar tarea",
+    person: "Persona",
+    everyone: "Todos",
+    personSelf: "Tú · {name}",
+    personSearch: "Buscar persona",
+    personNone: "Nadie con ese nombre.",
+    autoDoneTitle: "Marcadas por la reunión",
+    autoDoneHint: "Alguien dijo en la conversación que estas tareas ya están hechas. ¿No es así? Deshazlo.",
+    autoDoneBadge: "Marcada por la reunión",
+    autoDoneToast: "Tareas marcadas como hechas por la reunión: {count}",
+    autoDoneSee: "Ver",
   },
   brief: {
     tab: "Contexto",
@@ -1037,6 +1047,7 @@ export const es: Messages = {
     reason_people: "mismas personas",
     reason_both: "título y personas juntos",
     reason_folder: "misma carpeta",
+    hasPrevious: "Hay contexto de la reunión anterior",
   },
   mindmap: {
     tab: "Mapa",
@@ -1354,7 +1365,7 @@ export const es: Messages = {
       tarefas: {
         title: "Tareas",
         nova: { title: "Nueva tarea", body: "Escribe la tarea y, si quieres, el responsable. Haz clic en Añadir." },
-        filtros: { title: "Filtrar", body: "Mira abiertas, hechas o todas. Haz clic en un nombre para ver solo las tareas de esa persona." },
+        filtros: { title: "Filtrar", body: "Mira abiertas, hechas o todas. Abre la lista de personas para ver solo las tareas de una de ellas." },
         lista: { title: "Marcar como hecha", body: "Haz clic en la casilla al terminar. El nombre arriba del grupo abre la conversación de origen.", alt: "Las tareas de cada acta aparecen aquí solas." },
       },
       chat: {

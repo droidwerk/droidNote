@@ -69,6 +69,11 @@ export interface TaskItem {
   session_id: string | null;
   session_title: string | null;
   session_started_at: string | null;
+  /** Marcada sozinha pela reunião; opcionais para rodar com um backend sem essa parte. */
+  done_auto?: boolean;
+  done_session_id?: string | null;
+  done_session_title?: string | null;
+  done_quote?: string | null;
 }
 
 export type TaskStatus = "open" | "done" | "all";

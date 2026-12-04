@@ -1026,6 +1026,16 @@ export const pt = {
     editHint: "Clique duas vezes ou aperte F2 para editar",
     fromNote: "Veio da ata",
     edit: "Editar tarefa",
+    person: "Pessoa",
+    everyone: "Todos",
+    personSelf: "Você · {name}",
+    personSearch: "Buscar pessoa",
+    personNone: "Ninguém com esse nome.",
+    autoDoneTitle: "Marcadas pela reunião",
+    autoDoneHint: "Alguém disse na conversa que estas tarefas já foram feitas. Não é isso? Desfaça.",
+    autoDoneBadge: "Marcada pela reunião",
+    autoDoneToast: "Tarefas marcadas como feitas pela reunião: {count}",
+    autoDoneSee: "Ver",
   },
   brief: {
     tab: "Contexto",
@@ -1039,6 +1049,7 @@ export const pt = {
     reason_people: "mesmas pessoas",
     reason_both: "título e pessoas juntos",
     reason_folder: "mesma pasta",
+    hasPrevious: "Há contexto da reunião anterior",
   },
   mindmap: {
     tab: "Mapa",
@@ -1356,7 +1367,7 @@ export const pt = {
       tarefas: {
         title: "Tarefas",
         nova: { title: "Nova tarefa", body: "Escreva a tarefa e, se quiser, o responsável. Clique em Adicionar." },
-        filtros: { title: "Filtrar", body: "Veja abertas, feitas ou todas. Clique num nome para ver só as tarefas dessa pessoa." },
+        filtros: { title: "Filtrar", body: "Veja abertas, feitas ou todas. Abra a lista de pessoas para ver só as tarefas de uma delas." },
         lista: { title: "Marcar como feita", body: "Clique na caixa quando terminar. O nome no topo do grupo abre a conversa de origem.", alt: "As tarefas de cada ata aparecem aqui sozinhas." },
       },
       chat: {

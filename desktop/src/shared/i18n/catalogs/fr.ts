@@ -1024,6 +1024,16 @@ export const fr: Messages = {
     editHint: "Double-cliquez ou appuyez sur F2 pour modifier",
     fromNote: "Issue du compte rendu",
     edit: "Modifier la tâche",
+    person: "Personne",
+    everyone: "Tout le monde",
+    personSelf: "Vous · {name}",
+    personSearch: "Chercher une personne",
+    personNone: "Personne avec ce nom.",
+    autoDoneTitle: "Cochées par la réunion",
+    autoDoneHint: "Quelqu'un a dit dans la conversation que ces tâches sont déjà faites. Ce n'est pas le cas ? Annulez.",
+    autoDoneBadge: "Cochée par la réunion",
+    autoDoneToast: "Tâches cochées comme faites par la réunion : {count}",
+    autoDoneSee: "Voir",
   },
   brief: {
     tab: "Contexte",
@@ -1037,6 +1047,7 @@ export const fr: Messages = {
     reason_people: "mêmes personnes",
     reason_both: "titre et personnes ensemble",
     reason_folder: "même dossier",
+    hasPrevious: "Il y a du contexte de la réunion précédente",
   },
   mindmap: {
     tab: "Carte",
@@ -1354,7 +1365,7 @@ export const fr: Messages = {
       tarefas: {
         title: "Tâches",
         nova: { title: "Nouvelle tâche", body: "Écrivez la tâche et, si vous voulez, le responsable. Cliquez sur Ajouter." },
-        filtros: { title: "Filtrer", body: "Voyez les tâches ouvertes, faites ou toutes. Cliquez sur un nom pour ne voir que ses tâches." },
+        filtros: { title: "Filtrer", body: "Voyez les tâches ouvertes, faites ou toutes. Ouvrez la liste des personnes pour ne voir que les tâches de l'une d'elles." },
         lista: { title: "Marquer comme faite", body: "Cliquez sur la case une fois fini. Le nom en haut du groupe ouvre la conversation d’origine.", alt: "Les tâches de chaque compte rendu apparaissent ici toutes seules." },
       },
       chat: {

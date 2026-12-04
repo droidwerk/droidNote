@@ -1024,6 +1024,16 @@ export const de: Messages = {
     editHint: "Doppelklick oder F2 zum Bearbeiten",
     fromNote: "Aus dem Protokoll",
     edit: "Aufgabe bearbeiten",
+    person: "Person",
+    everyone: "Alle",
+    personSelf: "Sie · {name}",
+    personSearch: "Person suchen",
+    personNone: "Niemand mit diesem Namen.",
+    autoDoneTitle: "Vom Meeting abgehakt",
+    autoDoneHint: "Jemand hat im Gespräch gesagt, dass diese Aufgaben schon erledigt sind. Stimmt nicht? Rückgängig machen.",
+    autoDoneBadge: "Vom Meeting abgehakt",
+    autoDoneToast: "Vom Meeting als erledigt abgehakte Aufgaben: {count}",
+    autoDoneSee: "Ansehen",
   },
   brief: {
     tab: "Kontext",
@@ -1037,6 +1047,7 @@ export const de: Messages = {
     reason_people: "gleiche Personen",
     reason_both: "Titel und Personen zusammen",
     reason_folder: "gleicher Ordner",
+    hasPrevious: "Es gibt Kontext aus dem vorherigen Meeting",
   },
   mindmap: {
     tab: "Karte",
@@ -1354,7 +1365,7 @@ export const de: Messages = {
       tarefas: {
         title: "Aufgaben",
         nova: { title: "Neue Aufgabe", body: "Schreiben Sie die Aufgabe und, wenn Sie möchten, die verantwortliche Person. Klicken Sie auf Hinzufügen." },
-        filtros: { title: "Filtern", body: "Sehen Sie offene, erledigte oder alle. Klicken Sie auf einen Namen, um nur dessen Aufgaben zu sehen." },
+        filtros: { title: "Filtern", body: "Sehen Sie offene, erledigte oder alle. Öffnen Sie die Personenliste, um nur die Aufgaben einer Person zu sehen." },
         lista: { title: "Als erledigt markieren", body: "Klicken Sie auf das Kästchen, wenn Sie fertig sind. Der Name oben in der Gruppe öffnet das Ursprungsgespräch.", alt: "Die Aufgaben aus jedem Protokoll erscheinen hier von selbst." },
       },
       chat: {
