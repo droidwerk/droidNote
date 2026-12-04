@@ -35,9 +35,11 @@ import { useConfirm } from "../shared/ui/ConfirmDialog";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { StatusStrip } from "../shared/ui/StatusStrip";
 import { useToast } from "../shared/ui/Toast";
-import { navItems, viewAfterBoot, type View } from "./shellRules";
+import { collapseFlag, navItems, sidebarCollapsed, viewAfterBoot, type View } from "./shellRules";
 
 const RECENT_LIMIT = 14;
+/** Janela estreita: a barra lateral fica sempre na forma recolhida. */
+const NARROW_QUERY = "(max-width: 900px)";
 
 const idleCapture: CaptureState = {
   recording: false,
@@ -102,7 +104,23 @@ export function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("transcription");
   // Quem atualizou com agenda conectada recebe uma vez a oferta de gravar as reuniões sozinho.
   const [calendarOffer, setCalendarOffer] = useState(false);
-  const [navCollapsed, toggleNav] = useFlag("droidnote.navCollapsed");
+  // Barra lateral: em Conversas ela recolhe sozinha, a não ser que a pessoa a tenha aberto lá; nas outras telas vale a escolha salva.
+  const [navStored, toggleNavStored] = useFlag("droidnote.navCollapsed");
+  const [navLibraryOpen, toggleNavLibraryOpen] = useFlag("droidnote.navLibraryOpen");
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
+  useEffect(() => {
+    const media = window.matchMedia(NARROW_QUERY);
+    const onChange = () => setNarrow(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  const navCollapsed = sidebarCollapsed({ view, stored: navStored, libraryOpen: navLibraryOpen, narrow });
+  const toggleNav = useCallback(() => {
+    // Janela estreita: a barra fica sempre recolhida e o atalho não muda a escolha salva.
+    if (narrow) return;
+    if (collapseFlag(view) === "libraryOpen") toggleNavLibraryOpen();
+    else toggleNavStored();
+  }, [narrow, view, toggleNavLibraryOpen, toggleNavStored]);
   const [summaryBusy, setSummaryBusy] = useState<string | null>(null);
   const [summaryRevision, setSummaryRevision] = useState(0);
   const [memoryRevision, setMemoryRevision] = useState(0);
@@ -892,16 +910,18 @@ export function App() {
       <aside className="sidebar">
         <div className="sidebar-brand">
           <BrandLockup size="sidebar" />
-          <button
-            type="button"
-            className="sidebar-toggle"
-            onClick={toggleNav}
-            title={`${navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")} (Ctrl B)`}
-            aria-label={navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
-            aria-expanded={!navCollapsed}
-          >
-            <Icon name="rail" size={16} />
-          </button>
+          {narrow ? null : (
+            <button
+              type="button"
+              className="sidebar-toggle"
+              onClick={toggleNav}
+              title={`${navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")} (Ctrl B)`}
+              aria-label={navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+              aria-expanded={!navCollapsed}
+            >
+              <Icon name="rail" size={16} />
+            </button>
+          )}
         </div>
         <nav data-tour="nav" className="nav" aria-label={t("nav.primary")}>
           {navItems(capture.recording).map((id) => {
