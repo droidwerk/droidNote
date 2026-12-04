@@ -1170,7 +1170,7 @@ export const fr: Messages = {
   },
   advisor: {
     name: "Conseiller",
-    lead: "Commentaires courts sur la conversation, pendant l'enregistrement. Uniquement sur ce qui a été dit. Il n'évalue pas les personnes et ne lit ni les émotions ni le ton de voix.",
+    lead: "Commentaires courts sur la conversation, pendant l'enregistrement. Il rappelle ce qui a déjà été traité dans d'autres réunions et montre d'où cela vient. Il n'écrit rien sur les personnes ; il peut montrer un extrait de vos réunions tel qu'il a été enregistré. Il ne lit ni les émotions ni le ton de voix.",
     modeLabel: "Comment il travaille",
     mode_off: "Désactivé",
     mode_ask: "Seulement quand je l'appelle",
@@ -1178,7 +1178,7 @@ export const fr: Messages = {
     mode_quiet: "Note seulement",
     modeHint_off: "Ne suit pas la conversation et n'enregistre rien.",
     modeHint_ask: "Reste silencieux. Vous ouvrez le Conseiller et posez une question quand vous voulez.",
-    modeHint_auto: "Affiche un court message quand il y a une raison claire, comme une question sans réponse. Le message apparaît sur l'écran d'enregistrement et dans la bulle. Si DroidNote est derrière une autre fenêtre, réduisez-le pour le voir dans la bulle.",
+    modeHint_auto: "Affiche un court message quand il y a une raison claire, comme une question sans réponse. Le message apparaît sur l'écran d'enregistrement et dans la bulle. Si DroidNote est derrière une autre fenêtre, réduisez-le pour le voir dans la bulle. Si vous partagez votre écran, les autres peuvent voir le message, y compris des extraits d'autres réunions.",
     modeHint_quiet: "N'affiche aucun message. Note les commentaires, que vous lisez ensuite avec la réunion.",
     heavy: "Sur cet ordinateur, poser une question au Conseiller pendant l'enregistrement utilise le modèle d'IA local et peut ralentir la transcription.",
     noticeHint: "Avec le Conseiller activé, l'avis d'enregistrement reçoit cette phrase : « {line} »",
@@ -1194,6 +1194,9 @@ export const fr: Messages = {
     bannerCount: "Nouveaux commentaires : {count}",
     dismiss: "Ignorer",
     goTo: "Aller au passage",
+    openSource: "Ouvrir la réunion",
+    openSourceNamed: "Ouvrir la réunion {title}",
+    capsuleOther: "Une autre réunion contient une note à ce sujet.",
     checkNow: "Quelque chose à noter maintenant ?",
     nothingNow: "Rien à noter pour l’instant.",
     tab: "Conseiller",
@@ -1205,6 +1208,9 @@ export const fr: Messages = {
     kind_time: "Le temps presse",
     kind_question: "Question sans réponse",
     kind_talk_time: "Vous parlez depuis longtemps",
+    kind_recall: "Sujet déjà traité dans une autre réunion",
+    kind_fact: "Fait différent de ce qui est enregistré",
+    recordLangs: "Fonctionne pour les conversations en portugais, en anglais et en espagnol.",
     limitsLabel: "Limites par réunion",
     maxLabel: "Nombre maximal de commentaires",
     balloonLabel: "Durée de la bulle",
@@ -1213,8 +1219,8 @@ export const fr: Messages = {
   },
   consent: {
     advisorAdded: "DroidNote ajoute à votre avis : « {line} »",
-    advisor: "Un assistant d'IA sur mon ordinateur suit la conversation et me fait des suggestions.",
-    advisorCloud: "Un assistant d'IA lit des extraits de la conversation pendant l'appel pour me faire des suggestions. Ces extraits passent par le service cloud d'OpenAI.",
+    advisor: "Un assistant d'IA sur mon ordinateur suit la conversation, consulte mes réunions précédentes et me fait des suggestions.",
+    advisorCloud: "Un assistant d'IA suit la conversation, consulte mes réunions précédentes et me fait des suggestions. Des extraits de la conversation passent par le service cloud d'OpenAI.",
     default: "Bonjour ! J'utilise DroidNote pour transcrire cette conversation et prendre des notes. Tout reste uniquement sur mon ordinateur. Si vous préférez que je n'enregistre pas, dites-le-moi.",
     defaultCloud: "Bonjour ! J'utilise DroidNote pour transcrire cette conversation et prendre des notes. L'audio et le texte passent par le service cloud d'OpenAI, et les notes restent sur mon ordinateur. Si vous préférez que je n'enregistre pas, dites-le-moi.",
     short: "Avis",
@@ -1526,7 +1532,7 @@ export const fr: Messages = {
     faq: {
       advisor: {
         q: "Qu'est-ce que le Conseiller ?",
-        a: "Il suit le texte de la conversation et fait des commentaires courts, comme une question restée sans réponse.\nIl est désactivé par défaut. Activez-le dans Préférences, onglet Conseiller.\nIl ne parle que de la conversation. Il ne sert pas à évaluer des personnes, comme lors d'un entretien d'embauche ou d'une évaluation de performance.",
+        a: "Il suit le texte de la conversation et fait des commentaires courts, comme une question restée sans réponse.\nIl rappelle aussi ce qui a été dit dans d'autres réunions et montre de quelle réunion cela vient. Cela reste sur votre ordinateur et fonctionne pour les conversations en portugais, en anglais et en espagnol.\nIl est désactivé par défaut. Activez-le dans Préférences, onglet Conseiller.\nIl ne parle que de la conversation. Il ne sert pas à évaluer des personnes, comme lors d'un entretien d'embauche ou d'une évaluation de performance.",
       },
       winWarning: {
         q: "Windows signale que l'app peut être dangereuse. Est-elle sûre ?",

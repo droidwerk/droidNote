@@ -1170,7 +1170,7 @@ export const it: Messages = {
   },
   advisor: {
     name: "Consigliere",
-    lead: "Commenti brevi sulla conversazione, durante la registrazione. Solo su ciò che è stato detto. Non valuta le persone e non legge emozioni né tono di voce.",
+    lead: "Commenti brevi sulla conversazione, durante la registrazione. Ricorda ciò che è già stato trattato in altre riunioni e mostra da dove viene. Non scrive sulle persone; può mostrare un passaggio delle tue riunioni così come è stato registrato. Non legge emozioni né tono di voce.",
     modeLabel: "Come lavora",
     mode_off: "Spento",
     mode_ask: "Solo quando lo chiamo",
@@ -1178,7 +1178,7 @@ export const it: Messages = {
     mode_quiet: "Solo appunti",
     modeHint_off: "Non segue la conversazione e non salva nulla.",
     modeHint_ask: "Resta in silenzio. Apri il Consigliere e chiedi quando vuoi.",
-    modeHint_auto: "Mostra un fumetto breve quando c'è un motivo chiaro, come una domanda senza risposta. Il fumetto appare nella schermata di registrazione e nella bolla. Se DroidNote è dietro un'altra finestra, riducilo a icona per vederlo nella bolla.",
+    modeHint_auto: "Mostra un fumetto breve quando c'è un motivo chiaro, come una domanda senza risposta. Il fumetto appare nella schermata di registrazione e nella bolla. Se DroidNote è dietro un'altra finestra, riducilo a icona per vederlo nella bolla. Se stai condividendo lo schermo, gli altri possono vedere il fumetto, anche passaggi di altre riunioni.",
     modeHint_quiet: "Non mostra fumetti. Annota i commenti e li leggi dopo, insieme alla riunione.",
     heavy: "Su questo computer, chiedere al Consigliere durante la registrazione usa il modello di IA locale e può rallentare la trascrizione.",
     noticeHint: "Con il Consigliere attivo, l'avviso di registrazione aggiunge questa frase: “{line}”",
@@ -1194,6 +1194,9 @@ export const it: Messages = {
     bannerCount: "Nuovi commenti: {count}",
     dismiss: "Ignora",
     goTo: "Vai al punto",
+    openSource: "Apri riunione",
+    openSourceNamed: "Apri riunione {title}",
+    capsuleOther: "C'è una nota di un'altra riunione su questo.",
     checkNow: "Cosa vale la pena notare ora?",
     nothingNow: "Niente da notare ora.",
     tab: "Consigliere",
@@ -1205,6 +1208,9 @@ export const it: Messages = {
     kind_time: "Tempo quasi finito",
     kind_question: "Domanda senza risposta",
     kind_talk_time: "Stai parlando da molto tempo",
+    kind_recall: "Argomento già trattato in un'altra riunione",
+    kind_fact: "Dato diverso da quello registrato",
+    recordLangs: "Funziona nelle conversazioni in portoghese, inglese e spagnolo.",
     limitsLabel: "Limiti per riunione",
     maxLabel: "Numero massimo di commenti",
     balloonLabel: "Durata del fumetto",
@@ -1213,8 +1219,8 @@ export const it: Messages = {
   },
   consent: {
     advisorAdded: "DroidNote aggiunge al tuo avviso: “{line}”",
-    advisor: "Un assistente di IA sul mio computer segue la conversazione e mi dà suggerimenti.",
-    advisorCloud: "Un assistente di IA legge parti della conversazione durante la chiamata per darmi suggerimenti. Queste parti passano dal servizio cloud di OpenAI.",
+    advisor: "Un assistente di IA sul mio computer segue la conversazione, consulta le mie riunioni precedenti e mi dà suggerimenti.",
+    advisorCloud: "Un assistente di IA segue la conversazione, consulta le mie riunioni precedenti e mi dà suggerimenti. Parti della conversazione passano dal servizio cloud di OpenAI.",
     default: "Ciao! Sto usando DroidNote per trascrivere questa conversazione e prendere appunti. Tutto resta solo sul mio computer. Se preferisci che non registri, dimmelo pure.",
     defaultCloud: "Ciao! Sto usando DroidNote per trascrivere questa conversazione e prendere appunti. L'audio e il testo passano dal servizio cloud di OpenAI, e gli appunti restano sul mio computer. Se preferisci che non registri, dimmelo pure.",
     short: "Avviso",
@@ -1526,7 +1532,7 @@ export const it: Messages = {
     faq: {
       advisor: {
         q: "Che cos'è il Consigliere?",
-        a: "Segue il testo della conversazione e fa commenti brevi, come una domanda rimasta senza risposta.\nÈ spento all'inizio. Attivalo in Preferenze, nella scheda Consigliere.\nParla solo della conversazione. Non serve a valutare le persone, come in un colloquio di lavoro o una valutazione delle prestazioni.",
+        a: "Segue il testo della conversazione e fa commenti brevi, come una domanda rimasta senza risposta.\nRicorda anche ciò che è stato detto in altre riunioni e mostra da quale riunione viene. Resta sul tuo computer e funziona nelle conversazioni in portoghese, inglese e spagnolo.\nÈ spento all'inizio. Attivalo in Preferenze, nella scheda Consigliere.\nParla solo della conversazione. Non serve a valutare le persone, come in un colloquio di lavoro o una valutazione delle prestazioni.",
       },
       winWarning: {
         q: "Windows ha avvisato che l'app potrebbe essere pericolosa. È sicura?",

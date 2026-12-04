@@ -74,6 +74,8 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
               </label>
             ))}
           </div>
+          {/* Lembrança e fato só funcionam nessas línguas: a linha fica logo abaixo dos dois. */}
+          <p className="field-help">{t("advisor.recordLangs")}</p>
         </>
       ) : null}
       {mode === "auto" || mode === "quiet" ? (

@@ -4,7 +4,7 @@ import type { AdvisorComment } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { useFlag } from "../../shared/lib/useFlag";
 import { AdvisorBalloon } from "./AdvisorBalloon";
-import { AdvisorList } from "./AdvisorList";
+import { AdvisorList, type OpenSource } from "./AdvisorList";
 import { LiveAsk } from "./LiveAsk";
 import type { AdvisorMode } from "./advisorRules";
 
@@ -25,6 +25,7 @@ export function AdvisorStrip({
   onDismiss,
   onDelete,
   onSeek,
+  onOpenSource,
 }: {
   mode: AdvisorMode;
   sessionId: string;
@@ -34,6 +35,7 @@ export function AdvisorStrip({
   onDismiss?: (id: string) => void;
   onDelete?: (id: string) => Promise<void>;
   onSeek?: (ms: number) => void;
+  onOpenSource?: OpenSource;
 }) {
   const t = useT();
   const [open, toggle] = useFlag("advisor.askOpen");
@@ -55,7 +57,7 @@ export function AdvisorStrip({
   const count = mode === "ask" ? 0 : comments.length;
   return (
     <div className="advisor-strip" data-tour="advisor">
-      {balloon && onDismiss ? <AdvisorBalloon comment={balloon} where="live" onDismiss={onDismiss} onSeek={onSeek} /> : null}
+      {balloon && onDismiss ? <AdvisorBalloon comment={balloon} where="live" onDismiss={onDismiss} onSeek={onSeek} onOpenSource={onOpenSource} /> : null}
       <p className="advisor-line">
         <span>{t(LINE_KEY[mode])}</span>
         {count ? (
@@ -69,7 +71,7 @@ export function AdvisorStrip({
       </p>
       {count && listOpen ? (
         <div id="advisor-comments" className="advisor-scroll">
-          <AdvisorList comments={comments} onSeek={onSeek} onDelete={onDelete} />
+          <AdvisorList comments={comments} onSeek={onSeek} onDelete={onDelete} onOpenSource={onOpenSource} />
         </div>
       ) : null}
       {/* Fica montado quando fechado: a resposta não se perde ao recolher. */}

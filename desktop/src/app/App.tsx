@@ -1173,7 +1173,7 @@ export function App() {
               onCopyConsent={consent}
               tasksRevision={tasksRevision}
               onTasksChanged={() => setTasksRevision((value) => value + 1)}
-              onOpenSession={(sessionId) => openSession(sessionId)}
+              onOpenSession={(sessionId, atMs) => openSession(sessionId, atMs)}
               summaryBusySessionId={summaryBusy}
               summaryRevision={summaryRevision}
               memoryRevision={memoryRevision}
@@ -1207,7 +1207,7 @@ export function App() {
               summaryRevision={summaryRevision}
               memoryRevision={memoryRevision}
               tasksRevision={tasksRevision}
-              onOpenSession={(sessionId) => openSession(sessionId)}
+              onOpenSession={(sessionId, atMs) => openSession(sessionId, atMs)}
               seekTo={sessionSeek}
               templates={templates}
               notesRevision={notesRevision}

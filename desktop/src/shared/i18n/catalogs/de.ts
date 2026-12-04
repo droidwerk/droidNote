@@ -1170,7 +1170,7 @@ export const de: Messages = {
   },
   advisor: {
     name: "Berater",
-    lead: "Kurze Kommentare zum Gespräch während der Aufnahme. Nur zu dem, was gesagt wurde. Er bewertet keine Personen und erkennt weder Emotionen noch Tonfall.",
+    lead: "Kurze Kommentare zum Gespräch während der Aufnahme. Er erinnert an das, was in anderen Besprechungen schon behandelt wurde, und zeigt, woher es kommt. Er schreibt nichts über Personen; er kann eine Stelle deiner Besprechungen so zeigen, wie sie gespeichert ist. Er erkennt weder Emotionen noch Tonfall.",
     modeLabel: "So arbeitet er",
     mode_off: "Aus",
     mode_ask: "Nur wenn ich ihn rufe",
@@ -1178,7 +1178,7 @@ export const de: Messages = {
     mode_quiet: "Nur notieren",
     modeHint_off: "Verfolgt das Gespräch nicht und speichert nichts.",
     modeHint_ask: "Bleibt still. Du öffnest den Berater und fragst, wann du willst.",
-    modeHint_auto: "Zeigt einen kurzen Hinweis, wenn es einen klaren Grund gibt, etwa eine unbeantwortete Frage. Der Hinweis erscheint im Aufnahmebildschirm und in der Blase. Liegt DroidNote hinter einem anderen Fenster, minimiere es, um ihn in der Blase zu sehen.",
+    modeHint_auto: "Zeigt einen kurzen Hinweis, wenn es einen klaren Grund gibt, etwa eine unbeantwortete Frage. Der Hinweis erscheint im Aufnahmebildschirm und in der Blase. Liegt DroidNote hinter einem anderen Fenster, minimiere es, um ihn in der Blase zu sehen. Wenn du deinen Bildschirm teilst, können andere den Hinweis sehen, auch Stellen aus anderen Besprechungen.",
     modeHint_quiet: "Zeigt keinen Hinweis. Notiert die Kommentare, und du liest sie später beim Meeting.",
     heavy: "Auf diesem Computer nutzt eine Frage an den Berater während der Aufnahme das lokale KI-Modell und kann die Transkription verlangsamen.",
     noticeHint: "Mit eingeschaltetem Berater bekommt der Aufnahmehinweis diesen Satz: „{line}“",
@@ -1194,6 +1194,9 @@ export const de: Messages = {
     bannerCount: "Neue Kommentare: {count}",
     dismiss: "Schließen",
     goTo: "Zur Stelle springen",
+    openSource: "Besprechung öffnen",
+    openSourceNamed: "Besprechung {title} öffnen",
+    capsuleOther: "Dazu gibt es einen Eintrag aus einer anderen Besprechung.",
     checkNow: "Was ist jetzt erwähnenswert?",
     nothingNow: "Gerade nichts zu bemerken.",
     tab: "Berater",
@@ -1205,6 +1208,9 @@ export const de: Messages = {
     kind_time: "Zeit wird knapp",
     kind_question: "Unbeantwortete Frage",
     kind_talk_time: "Du sprichst schon lange",
+    kind_recall: "Thema schon in einer anderen Besprechung behandelt",
+    kind_fact: "Angabe weicht vom Gespeicherten ab",
+    recordLangs: "Funktioniert bei Gesprächen auf Portugiesisch, Englisch und Spanisch.",
     limitsLabel: "Grenzen pro Besprechung",
     maxLabel: "Höchstzahl an Kommentaren",
     balloonLabel: "Anzeigedauer der Sprechblase",
@@ -1213,8 +1219,8 @@ export const de: Messages = {
   },
   consent: {
     advisorAdded: "DroidNote ergänzt deinen Hinweis um: „{line}“",
-    advisor: "Ein KI-Assistent auf meinem Computer verfolgt das Gespräch und gibt mir Vorschläge.",
-    advisorCloud: "Ein KI-Assistent liest während des Anrufs Teile des Gesprächs, um mir Vorschläge zu geben. Diese Teile laufen über den Cloud-Dienst von OpenAI.",
+    advisor: "Ein KI-Assistent auf meinem Computer verfolgt das Gespräch, schaut in meine früheren Besprechungen und gibt mir Vorschläge.",
+    advisorCloud: "Ein KI-Assistent verfolgt das Gespräch, schaut in meine früheren Besprechungen und gibt mir Vorschläge. Teile des Gesprächs laufen über den Cloud-Dienst von OpenAI.",
     default: "Hallo! Ich nutze DroidNote, um dieses Gespräch zu transkribieren und Notizen zu machen. Alles bleibt nur auf meinem Computer. Wenn du lieber nicht aufgenommen werden möchtest, sag einfach Bescheid.",
     defaultCloud: "Hallo! Ich nutze DroidNote, um dieses Gespräch zu transkribieren und Notizen zu machen. Audio und Text laufen über den Cloud-Dienst von OpenAI, die Notizen bleiben auf meinem Computer. Wenn du lieber nicht aufgenommen werden möchtest, sag einfach Bescheid.",
     short: "Hinweis",
@@ -1526,7 +1532,7 @@ export const de: Messages = {
     faq: {
       advisor: {
         q: "Was ist der Berater?",
-        a: "Er verfolgt den Text des Gesprächs und macht kurze Kommentare, etwa zu einer Frage, die unbeantwortet blieb.\nEr ist standardmäßig aus. Schalte ihn in den Einstellungen ein, im Tab Berater.\nEr spricht nur über das Gespräch. Er ist nicht dazu da, Personen zu bewerten, etwa im Vorstellungsgespräch oder in einer Leistungsbeurteilung.",
+        a: "Er verfolgt den Text des Gesprächs und macht kurze Kommentare, etwa zu einer Frage, die unbeantwortet blieb.\nEr erinnert auch an das, was in anderen Besprechungen gesagt wurde, und zeigt, aus welcher Besprechung es kommt. Das bleibt auf deinem Computer und funktioniert bei Gesprächen auf Portugiesisch, Englisch und Spanisch.\nEr ist standardmäßig aus. Schalte ihn in den Einstellungen ein, im Tab Berater.\nEr spricht nur über das Gespräch. Er ist nicht dazu da, Personen zu bewerten, etwa im Vorstellungsgespräch oder in einer Leistungsbeurteilung.",
       },
       winWarning: {
         q: "Windows warnt, die App könnte gefährlich sein. Ist sie sicher?",

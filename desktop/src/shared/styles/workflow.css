@@ -665,6 +665,12 @@ html.is-mini #root {
   font: 400 12.5px/1.5 var(--font-body);
 }
 
+/* Lembrança, fato e resposta: 4 linhas; o nome do tipo fica fora do corte. */
+.cap-body-in .advisor-balloon.is-answer .advisor-balloon-text,
+.bubble-panel > .advisor-balloon.is-answer .advisor-balloon-text {
+  -webkit-line-clamp: 4;
+}
+
 /* Corpo sempre escuro: o laranja de link do tema claro não tem contraste aqui. */
 .cap-body-in .advisor-acts .mini-link {
   color: var(--text);

@@ -610,6 +610,46 @@ button.advisor-balloon-text {
   cursor: pointer;
 }
 
+/* Nome do tipo antes de um trecho ou resposta: uma linha. */
+.advisor-kind {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Reunião de origem em uma linha: as reticências cortam o título, a data fica à vista. */
+.advisor-source {
+  display: flex;
+  align-items: baseline;
+  gap: 0 5px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.advisor-source-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.advisor-source-date {
+  flex: none;
+}
+
+.advisor-source .mini-link {
+  flex: none;
+  margin-left: 6px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .advisor-acts {
   display: flex;
   flex-wrap: wrap;

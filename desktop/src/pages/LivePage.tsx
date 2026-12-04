@@ -83,7 +83,7 @@ interface LivePageProps {
   onCopyConsent: () => void;
   tasksRevision: number;
   onTasksChanged: () => void;
-  onOpenSession: (sessionId: string) => void;
+  onOpenSession: (sessionId: string, atMs?: number) => void;
   /** Ata gerada sozinha ao parar: em andamento ("start") ou pronta (muda a revisão). */
   summaryBusySessionId?: string | null;
   summaryRevision?: number;
@@ -624,6 +624,7 @@ export function LivePage({
                 onDismiss={onAdvisorDismiss}
                 onDelete={onAdvisorDelete}
                 onSeek={cite}
+                onOpenSource={onOpenSession}
               />
             ) : null}
           </aside>

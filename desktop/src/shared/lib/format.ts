@@ -39,6 +39,11 @@ export function formatDate(iso: string): string {
   });
 }
 
+/** Só o dia, com o ano: "27/11/2026" em pt. */
+export function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString(bcp47(currentUiLanguage()), { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
 export function highlight(text: string, query: string): string[] {
   const needle = query.trim();
   if (!needle) return [text];

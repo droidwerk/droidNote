@@ -1,5 +1,5 @@
 // Regras puras do Conselheiro. Só imports de tipo: `node --test` carrega este arquivo.
-import type { AdvisorComment, AdvisorKind } from "../../shared/api/types";
+import type { AdvisorComment, AdvisorKind, AdvisorSource } from "../../shared/api/types";
 import type { TranslateFn } from "../../shared/i18n/I18nProvider";
 
 export type AdvisorMode = "off" | "ask" | "auto" | "quiet";
@@ -51,9 +51,37 @@ export function refusedAsk(
   return { answer: before, question: typed ? question : "" };
 }
 
-/** Tipos da S2, na ordem da tela. "Você falando há muito tempo" vem desligado. */
-export const ADVISOR_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "talk_time"];
-export const DEFAULT_KINDS: readonly AdvisorKind[] = ["task", "time", "question"];
+/** Tipos da S4, na ordem da tela. "Você falando há muito tempo" vem desligado. */
+export const ADVISOR_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "talk_time", "recall", "fact"];
+export const DEFAULT_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "recall", "fact"];
+
+/** Tipos que respondem com uma fonte ou um trecho: o balão diz o nome do tipo antes do texto. */
+export const ANSWER_KINDS: readonly string[] = ["recall", "fact", "outside"];
+
+function sourceFrom(value: unknown): AdvisorSource | null {
+  const v = value as Partial<AdvisorSource> | null;
+  return v && typeof v === "object" && typeof v.kind === "string" ? (v as AdvisorSource) : null;
+}
+
+/** Linha da fonte: o título sozinho quando ele já traz a data. */
+export function sourceLabel(title: string, dateText: string): string {
+  return title.includes(dateText) ? title : `${title} · ${dateText}`;
+}
+
+/** Na bolha, trecho de outra reunião vira um aviso fixo (decisão do CEO de 2026-12-04): o texto só no painel. */
+export function capsuleText(comment: AdvisorComment, t: TranslateFn): string {
+  return comment.source?.session_id ? t("advisor.capsuleOther") : comment.text;
+}
+
+export type BalloonAction = "goTo" | "openSource" | "sourceWeb" | "dismiss";
+
+/** Uma ação de fonte, nunca uma fileira: com fonte, "Ir para o trecho" fica só na lista. */
+export function balloonActions(comment: AdvisorComment, where: "main" | "capsule"): BalloonAction[] {
+  const source = comment.source;
+  if (source?.kind === "web") return ["sourceWeb", "dismiss"];
+  if (source?.session_id) return where === "main" ? ["openSource", "dismiss"] : ["dismiss"];
+  return where === "main" && comment.seek_ms !== null ? ["goTo", "dismiss"] : ["dismiss"];
+}
 
 /** Comentário vindo do WS: só a forma do backend; o resto é ignorado. */
 export function commentFrom(value: unknown): AdvisorComment | null {
@@ -61,7 +89,7 @@ export function commentFrom(value: unknown): AdvisorComment | null {
   if (!v || typeof v !== "object") return null;
   const strings = [v.id, v.session_id, v.kind, v.text, v.origin, v.created_at];
   if (strings.some((item) => typeof item !== "string") || typeof v.at_ms !== "number") return null;
-  return { ...(v as AdvisorComment), seek_ms: typeof v.seek_ms === "number" ? v.seek_ms : null };
+  return { ...(v as AdvisorComment), seek_ms: typeof v.seek_ms === "number" ? v.seek_ms : null, source: sourceFrom(v.source) };
 }
 
 /** Junta por id (o que chega substitui) e ordena por at_ms. */

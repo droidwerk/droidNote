@@ -1170,7 +1170,7 @@ export const es: Messages = {
   },
   advisor: {
     name: "Consejero",
-    lead: "Comentarios breves sobre la conversación, durante la grabación. Solo sobre lo que se dijo. No evalúa a las personas y no lee emociones ni tono de voz.",
+    lead: "Comentarios breves sobre la conversación, durante la grabación. Recuerda lo que ya se trató en otras reuniones y muestra de dónde viene. No escribe sobre personas; puede mostrar un fragmento de tus reuniones tal como quedó registrado. No lee emociones ni tono de voz.",
     modeLabel: "Cómo trabaja",
     mode_off: "Apagado",
     mode_ask: "Solo cuando yo lo llame",
@@ -1178,7 +1178,7 @@ export const es: Messages = {
     mode_quiet: "Solo anota",
     modeHint_off: "No sigue la conversación y no guarda nada.",
     modeHint_ask: "Se queda callado. Abres el Consejero y preguntas cuando quieras.",
-    modeHint_auto: "Muestra un globo breve cuando hay un motivo claro, como una pregunta sin respuesta. El globo aparece en la pantalla de grabación y en la burbuja. Si DroidNote está detrás de otra ventana, minimízalo para verlo en la burbuja.",
+    modeHint_auto: "Muestra un globo breve cuando hay un motivo claro, como una pregunta sin respuesta. El globo aparece en la pantalla de grabación y en la burbuja. Si DroidNote está detrás de otra ventana, minimízalo para verlo en la burbuja. Si estás compartiendo la pantalla, los demás pueden ver el globo, incluso fragmentos de otras reuniones.",
     modeHint_quiet: "No muestra globo. Anota los comentarios y los lees después, junto con la reunión.",
     heavy: "En esta computadora, preguntar al Consejero durante la grabación usa el modelo de IA local y puede hacer más lenta la transcripción.",
     noticeHint: "Con el Consejero activado, el aviso de grabación suma esta frase: “{line}”",
@@ -1194,6 +1194,9 @@ export const es: Messages = {
     bannerCount: "Comentarios nuevos: {count}",
     dismiss: "Descartar",
     goTo: "Ir al fragmento",
+    openSource: "Abrir reunión",
+    openSourceNamed: "Abrir reunión {title}",
+    capsuleOther: "Hay un registro de otra reunión sobre esto.",
     checkNow: "¿Qué vale la pena notar ahora?",
     nothingNow: "Nada que notar ahora.",
     tab: "Consejero",
@@ -1205,6 +1208,9 @@ export const es: Messages = {
     kind_time: "Se acaba el tiempo",
     kind_question: "Pregunta sin respuesta",
     kind_talk_time: "Llevas mucho tiempo hablando",
+    kind_recall: "Tema ya tratado en otra reunión",
+    kind_fact: "Dato distinto de lo registrado",
+    recordLangs: "Funciona en conversaciones en portugués, inglés y español.",
     limitsLabel: "Límites por reunión",
     maxLabel: "Máximo de comentarios",
     balloonLabel: "Tiempo del globo",
@@ -1213,8 +1219,8 @@ export const es: Messages = {
   },
   consent: {
     advisorAdded: "DroidNote agrega a tu aviso: “{line}”",
-    advisor: "Un asistente de IA en mi computadora sigue la conversación y me da sugerencias.",
-    advisorCloud: "Un asistente de IA lee partes de la conversación durante la llamada para darme sugerencias. Esas partes pasan por el servicio en la nube de OpenAI.",
+    advisor: "Un asistente de IA en mi computadora sigue la conversación, consulta mis reuniones anteriores y me da sugerencias.",
+    advisorCloud: "Un asistente de IA sigue la conversación, consulta mis reuniones anteriores y me da sugerencias. Partes de la conversación pasan por el servicio en la nube de OpenAI.",
     default: "¡Hola! Estoy usando DroidNote para transcribir esta conversación y tomar notas. Todo queda solo en mi computadora. Si prefieres que no grabe, avísame.",
     defaultCloud: "¡Hola! Estoy usando DroidNote para transcribir esta conversación y tomar notas. El audio y el texto pasan por el servicio en la nube de OpenAI, y las notas quedan en mi computadora. Si prefieres que no grabe, avísame.",
     short: "Aviso",
@@ -1526,7 +1532,7 @@ export const es: Messages = {
     faq: {
       advisor: {
         q: "¿Qué es el Consejero?",
-        a: "Sigue el texto de la conversación y hace comentarios breves, como una pregunta que quedó sin respuesta.\nViene apagado. Actívalo en Preferencias, en la pestaña Consejero.\nSolo habla de la conversación. No sirve para evaluar personas, como en una entrevista de trabajo o una evaluación de desempeño.",
+        a: "Sigue el texto de la conversación y hace comentarios breves, como una pregunta que quedó sin respuesta.\nTambién recuerda lo que se dijo en otras reuniones y muestra de qué reunión viene. Esto queda en tu computadora y funciona en conversaciones en portugués, inglés y español.\nViene apagado. Actívalo en Preferencias, en la pestaña Consejero.\nSolo habla de la conversación. No sirve para evaluar personas, como en una entrevista de trabajo o una evaluación de desempeño.",
       },
       winWarning: {
         q: "Windows avisó que la app puede ser peligrosa. ¿Es segura?",

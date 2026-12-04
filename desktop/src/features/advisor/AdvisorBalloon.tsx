@@ -3,31 +3,42 @@ import { useId } from "react";
 import type { AdvisorComment } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock } from "../../shared/lib/format";
+import { SourceLine, type OpenSource } from "./AdvisorList";
+import { ANSWER_KINDS, balloonActions, capsuleText } from "./advisorRules";
 
 /** Balão do Conselheiro, igual nas duas janelas. Nunca pega o foco e nunca pergunta nada ao modelo.
- *  Tela da gravação: "Ir para o trecho" e "Dispensar". Bolha: o texto abre a lista; só "Dispensar". */
+ *  As ações vêm de `balloonActions`. Bolha: o texto abre a lista; trecho de outra reunião vira o aviso fixo. */
 export function AdvisorBalloon({
   comment,
   where,
   onDismiss,
   onSeek,
   onOpen,
+  onOpenSource,
 }: {
   comment: AdvisorComment;
   where: "live" | "capsule";
   onDismiss: (id: string) => void;
   onSeek?: (ms: number) => void;
   onOpen?: () => void;
+  onOpenSource?: OpenSource;
 }) {
   const t = useT();
   const textId = useId();
+  const capsule = where === "capsule";
+  const text = capsule ? capsuleText(comment, t) : comment.text;
+  const answer = ANSWER_KINDS.includes(comment.kind);
+  // Na bolha, o aviso fixo já diz o que é: sem linha do tipo.
+  const kindLine = answer && text === comment.text ? t(`advisor.kind_${comment.kind}`) : null;
+  const actions = balloonActions(comment, capsule ? "capsule" : "main");
   return (
-    <div className={`advisor-balloon is-${where}`} role="status" aria-live="polite">
+    <div className={`advisor-balloon is-${where}${answer ? " is-answer" : ""}`} role="status" aria-live="polite">
       <p className="advisor-meta">
         <strong>{t("advisor.name")}</strong>
         <span className="advisor-time">{formatClock(comment.at_ms)}</span>
       </p>
-      {where === "capsule" ? (
+      {kindLine ? <p className="advisor-kind">{kindLine}</p> : null}
+      {capsule ? (
         <button
           type="button"
           className="advisor-balloon-text"
@@ -36,13 +47,16 @@ export function AdvisorBalloon({
           title={t("advisor.seeComments")}
           onClick={onOpen}
         >
-          <span id={textId}>{comment.text}</span>
+          <span id={textId}>{text}</span>
         </button>
       ) : (
-        <p className="advisor-balloon-text">{comment.text}</p>
+        <>
+          <p className="advisor-balloon-text">{text}</p>
+          {actions.includes("openSource") ? <SourceLine source={comment.source} onOpen={onOpenSource} /> : null}
+        </>
       )}
       <p className="advisor-acts">
-        {where === "live" && comment.seek_ms !== null && onSeek ? (
+        {actions.includes("goTo") && onSeek ? (
           <button type="button" className="mini-link" onClick={() => onSeek(comment.seek_ms ?? comment.at_ms)}>
             {t("advisor.goTo")}
           </button>

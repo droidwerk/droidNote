@@ -1,8 +1,38 @@
 import { useRef, useState } from "react";
 
-import type { AdvisorComment } from "../../shared/api/types";
+import type { AdvisorComment, AdvisorSource } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
-import { formatClock } from "../../shared/lib/format";
+import { formatClock, formatDay } from "../../shared/lib/format";
+import { sourceLabel } from "./advisorRules";
+
+export type OpenSource = (sessionId: string, atMs?: number) => void;
+
+/** Linha da reunião de origem, em uma linha: as reticências cortam o título, a data fica sempre à vista.
+ *  "Abrir reunião" só na janela principal (quem passa `onOpen`). */
+export function SourceLine({ source, onOpen }: { source: AdvisorSource | null | undefined; onOpen?: OpenSource }) {
+  const t = useT();
+  const sessionId = source?.session_id;
+  if (!source || !sessionId) return null;
+  const title = source.title ?? "";
+  const date = source.started_at ? formatDay(source.started_at) : "";
+  const withDate = Boolean(date) && sourceLabel(title, date) !== title;
+  return (
+    <p className="advisor-source">
+      <span className="advisor-source-title">{title}</span>
+      {withDate ? <span className="advisor-source-date">· {date}</span> : null}
+      {onOpen ? (
+        <button
+          type="button"
+          className="mini-link"
+          aria-label={t("advisor.openSourceNamed", { title })}
+          onClick={() => onOpen(sessionId, source.ms ?? undefined)}
+        >
+          {t("advisor.openSource")}
+        </button>
+      ) : null}
+    </p>
+  );
+}
 
 /** Lista dos comentários do Conselheiro. Texto puro sempre (nada de links nem HTML).
  *  `compact`: sem o botão de apagar. `note`: false quando outra lista do mesmo painel já mostra o aviso. */
@@ -12,12 +42,14 @@ export function AdvisorList({
   note = true,
   onSeek,
   onDelete,
+  onOpenSource,
 }: {
   comments: AdvisorComment[];
   compact?: boolean;
   note?: boolean;
   onSeek?: (ms: number) => void;
   onDelete?: (id: string) => Promise<void>;
+  onOpenSource?: OpenSource;
 }) {
   const t = useT();
   const [failed, setFailed] = useState(false);
@@ -51,6 +83,7 @@ export function AdvisorList({
               <span>{t(`advisor.kind_${item.kind}`)}</span>
             </p>
             <p className="advisor-text">{item.text}</p>
+            <SourceLine source={item.source} onOpen={onOpenSource} />
             {(item.seek_ms !== null && onSeek) || (!compact && onDelete) ? (
               <p className="advisor-acts">
                 {item.seek_ms !== null && onSeek ? (

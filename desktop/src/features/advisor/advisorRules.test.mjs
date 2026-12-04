@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  ADVISOR_KINDS,
+  DEFAULT_KINDS,
+  balloonActions,
   balloonFor,
+  capsuleText,
   commentFrom,
   consentText,
   dropComments,
@@ -13,6 +17,7 @@ import {
   refusedAsk,
   settingsTabFrom,
   shownMode,
+  sourceLabel,
   unseenCount,
 } from "./advisorRules.ts";
 
@@ -114,9 +119,62 @@ test("C32 unseenCount: só da regra, depois do visto, em auto", () => {
 
 test("commentFrom: só aceita a forma do backend", () => {
   const ok = c("a", 1);
-  assert.deepEqual(commentFrom(ok), ok);
+  assert.deepEqual(commentFrom(ok), { ...ok, source: null });
   assert.equal(commentFrom({ ...ok, seek_ms: undefined }).seek_ms, null);
   for (const bad of [null, "x", { ...ok, id: 1 }, { ...ok, text: null }, { ...ok, at_ms: "1" }, { ...ok, created_at: 5 }, { ...ok, kind: undefined }]) {
     assert.equal(commentFrom(bad), null, JSON.stringify(bad));
   }
+});
+
+// S4: fonte de outra reunião.
+const recall = {
+  id: "r1",
+  session_id: "b",
+  at_ms: 1000,
+  seek_ms: 1000,
+  kind: "recall",
+  text: "Tarefa registrada em outra reunião: “Reservar o auditório”",
+  origin: "rule",
+  created_at: "2026-12-04T10:00:00Z",
+  source: { kind: "task", session_id: "a", title: "Kickoff", started_at: "2026-11-27T13:00:00Z", ms: null, url: null },
+};
+const plain = { ...recall, id: "q1", kind: "question", text: "Uma pergunta ficou sem resposta.", source: null };
+const web = { ...recall, id: "w1", kind: "outside", text: "Resposta", source: { kind: "web", url: "https://learn.example.com/a" } };
+
+test("C61 (e) sourceLabel: título com a data fica sozinho", () => {
+  assert.equal(sourceLabel("Reunião 27/11/2026 14:00", "27/11/2026"), "Reunião 27/11/2026 14:00");
+  assert.equal(sourceLabel("Kickoff", "27/11/2026"), "Kickoff · 27/11/2026");
+});
+
+test("C61 (e) capsuleText: outra reunião vira o aviso fixo, também curta", () => {
+  assert.equal(capsuleText(recall, t), "advisor.capsuleOther");
+  assert.equal(capsuleText({ ...recall, text: "Oi" }, t), "advisor.capsuleOther");
+  assert.equal(capsuleText({ ...recall, kind: "fact" }, t), "advisor.capsuleOther");
+  assert.equal(capsuleText(plain, t), plain.text);
+  assert.equal(capsuleText(web, t), "Resposta", "fonte da web mostra o texto");
+  assert.equal(capsuleText({ ...plain, source: undefined }, t), plain.text);
+});
+
+test("C61 (e) balloonActions: uma ação de fonte, nunca Ir para o trecho com fonte", () => {
+  assert.deepEqual(balloonActions(plain, "main"), ["goTo", "dismiss"]);
+  assert.deepEqual(balloonActions({ ...plain, seek_ms: null }, "main"), ["dismiss"]);
+  assert.deepEqual(balloonActions(plain, "capsule"), ["dismiss"]);
+  assert.deepEqual(balloonActions(recall, "main"), ["openSource", "dismiss"]);
+  assert.deepEqual(balloonActions(recall, "capsule"), ["dismiss"]);
+  assert.deepEqual(balloonActions(web, "main"), ["sourceWeb", "dismiss"]);
+  assert.deepEqual(balloonActions(web, "capsule"), ["sourceWeb", "dismiss"]);
+});
+
+test("S4 commentFrom guarda a fonte e descarta forma estranha", () => {
+  assert.deepEqual(commentFrom(recall).source, recall.source);
+  const base = { ...recall };
+  delete base.source;
+  assert.equal(commentFrom(base).source, null);
+  assert.equal(commentFrom({ ...recall, source: "x" }).source, null);
+  assert.equal(commentFrom({ ...recall, source: { kind: 3 } }).source, null);
+});
+
+test("C59 seis tipos na S4: lembrança e fato ligados por padrão", () => {
+  assert.deepEqual(ADVISOR_KINDS, ["task", "time", "question", "talk_time", "recall", "fact"]);
+  assert.deepEqual(DEFAULT_KINDS, ["task", "time", "question", "recall", "fact"]);
 });

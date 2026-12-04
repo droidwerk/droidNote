@@ -1170,7 +1170,7 @@ export const en: Messages = {
   },
   advisor: {
     name: "Advisor",
-    lead: "Short comments about the conversation, during the recording. Only about what was said. It does not assess people and does not read emotion or tone of voice.",
+    lead: "Short comments about the conversation, during the recording. It recalls what was already covered in other meetings and shows where it came from. It does not write about people; it can show a passage of your meetings as it was recorded. It does not read emotion or tone of voice.",
     modeLabel: "How it works",
     mode_off: "Off",
     mode_ask: "Only when I call it",
@@ -1178,7 +1178,7 @@ export const en: Messages = {
     mode_quiet: "Notes only",
     modeHint_off: "Does not follow the conversation and stores nothing.",
     modeHint_ask: "Stays quiet. You open the Advisor and ask whenever you want.",
-    modeHint_auto: "Shows a short balloon when there is a clear reason, such as an unanswered question. The balloon appears on the recording screen and in the bubble. If DroidNote is behind another window, minimize it to see it in the bubble.",
+    modeHint_auto: "Shows a short balloon when there is a clear reason, such as an unanswered question. The balloon appears on the recording screen and in the bubble. If DroidNote is behind another window, minimize it to see it in the bubble. If you are sharing your screen, others can see the balloon, including passages of other meetings.",
     modeHint_quiet: "Shows no balloon. Notes the comments and you read them later, with the meeting.",
     heavy: "On this computer, asking the Advisor during the recording uses the local AI model and may slow the transcription down.",
     noticeHint: "With the Advisor on, the recording notice gains this sentence: “{line}”",
@@ -1194,6 +1194,9 @@ export const en: Messages = {
     bannerCount: "New comments: {count}",
     dismiss: "Dismiss",
     goTo: "Go to this moment",
+    openSource: "Open meeting",
+    openSourceNamed: "Open meeting {title}",
+    capsuleOther: "There is a record from another meeting about this.",
     checkNow: "Anything worth noting now?",
     nothingNow: "Nothing to note now.",
     tab: "Advisor",
@@ -1205,6 +1208,9 @@ export const en: Messages = {
     kind_time: "Time running out",
     kind_question: "Unanswered question",
     kind_talk_time: "You talking for a long time",
+    kind_recall: "Topic already covered in another meeting",
+    kind_fact: "Fact differs from what is recorded",
+    recordLangs: "Works in conversations in Portuguese, English and Spanish.",
     limitsLabel: "Limits per meeting",
     maxLabel: "Maximum comments",
     balloonLabel: "Balloon time",
@@ -1213,8 +1219,8 @@ export const en: Messages = {
   },
   consent: {
     advisorAdded: "DroidNote adds to your notice: “{line}”",
-    advisor: "An AI assistant on my computer follows the conversation and gives me suggestions.",
-    advisorCloud: "An AI assistant reads parts of the conversation during the call to give me suggestions. These parts go through OpenAI's cloud service.",
+    advisor: "An AI assistant on my computer follows the conversation, looks up my earlier meetings and gives me suggestions.",
+    advisorCloud: "An AI assistant follows the conversation, looks up my earlier meetings and gives me suggestions. Parts of the conversation go through OpenAI's cloud service.",
     default: "Hi! I'm using DroidNote to transcribe this conversation and take notes. Everything stays on my computer only. If you'd rather I didn't record, just let me know.",
     defaultCloud: "Hi! I'm using DroidNote to transcribe this conversation and take notes. The audio and text go through OpenAI's cloud service, and the notes stay on my computer. If you'd rather I didn't record, just let me know.",
     short: "Notice",
@@ -1526,7 +1532,7 @@ export const en: Messages = {
     faq: {
       advisor: {
         q: "What is the Advisor?",
-        a: "It follows the text of the conversation and makes short comments, such as a question left unanswered.\nIt is off by default. Turn it on in Preferences, in the Advisor tab.\nIt only talks about the conversation. It is not meant to assess people, as in a job interview or a performance review.",
+        a: "It follows the text of the conversation and makes short comments, such as a question left unanswered.\nIt also recalls what was said in other meetings and shows which meeting it came from. This stays on your computer and works in conversations in Portuguese, English and Spanish.\nIt is off by default. Turn it on in Preferences, in the Advisor tab.\nIt only talks about the conversation. It is not meant to assess people, as in a job interview or a performance review.",
       },
       winWarning: {
         q: "Windows warned that the app may be unsafe. Is it safe?",

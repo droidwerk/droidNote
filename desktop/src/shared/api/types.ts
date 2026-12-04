@@ -373,7 +373,7 @@ export interface Settings {
   advisor_balloon_s?: 0 | 10 | 15 | 30;
 }
 
-export type AdvisorKind = "task" | "time" | "question" | "talk_time";
+export type AdvisorKind = "task" | "time" | "question" | "talk_time" | "recall" | "fact";
 
 /** Comentário do Conselheiro (AdvisorCommentOut). O texto é sempre texto puro. */
 export interface AdvisorComment {
@@ -386,6 +386,17 @@ export interface AdvisorComment {
   origin: string;
   created_at: string;
   worded?: boolean;
+  /** S4: outra reunião (decisão, ata, tarefa, fala) ou, na S5, a web. Null nos tipos sem fonte. */
+  source?: AdvisorSource | null;
+}
+
+export interface AdvisorSource {
+  kind: "decision" | "minutes" | "task" | "segment" | "web";
+  session_id?: string | null;
+  title?: string | null;
+  started_at?: string | null;
+  ms?: number | null;
+  url?: string | null;
 }
 
 export interface ModelOption {

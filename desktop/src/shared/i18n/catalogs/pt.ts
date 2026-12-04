@@ -1172,7 +1172,7 @@ export const pt = {
   },
   advisor: {
     name: "Conselheiro",
-    lead: "Comentários curtos sobre a conversa, durante a gravação. Só sobre o que foi dito. Não avalia pessoas e não lê emoção nem tom de voz.",
+    lead: "Comentários curtos sobre a conversa, durante a gravação. Ele lembra o que já foi tratado em outras reuniões e mostra de onde veio. Ele não escreve sobre pessoas; pode mostrar um trecho das suas reuniões do jeito que está registrado. Não lê emoção nem tom de voz.",
     modeLabel: "Como ele trabalha",
     mode_off: "Desligado",
     mode_ask: "Só quando eu chamar",
@@ -1180,7 +1180,7 @@ export const pt = {
     mode_quiet: "Só anota",
     modeHint_off: "Não acompanha a conversa e não guarda nada.",
     modeHint_ask: "Fica quieto. Você abre o Conselheiro e pergunta quando quiser.",
-    modeHint_auto: "Mostra um balão curto quando há um motivo claro, como uma pergunta sem resposta. O balão aparece na tela da gravação e na bolha. Se o DroidNote estiver atrás de outra janela, minimize para ver na bolha.",
+    modeHint_auto: "Mostra um balão curto quando há um motivo claro, como uma pergunta sem resposta. O balão aparece na tela da gravação e na bolha. Se o DroidNote estiver atrás de outra janela, minimize para ver na bolha. Se você estiver compartilhando a tela, os outros podem ver o balão, inclusive trechos de outras reuniões.",
     modeHint_quiet: "Não mostra balão. Anota os comentários e você lê depois, junto da reunião.",
     heavy: "Neste computador, perguntar ao Conselheiro durante a gravação usa o modelo de IA local e pode deixar a transcrição mais lenta.",
     noticeHint: "Com o Conselheiro ligado, o aviso de gravação ganha esta frase: “{line}”",
@@ -1196,6 +1196,9 @@ export const pt = {
     bannerCount: "Comentários novos: {count}",
     dismiss: "Dispensar",
     goTo: "Ir para o trecho",
+    openSource: "Abrir reunião",
+    openSourceNamed: "Abrir reunião {title}",
+    capsuleOther: "Há um registro de outra reunião sobre isso.",
     checkNow: "O que vale notar agora?",
     nothingNow: "Nada a notar agora.",
     tab: "Conselheiro",
@@ -1207,6 +1210,9 @@ export const pt = {
     kind_time: "Tempo acabando",
     kind_question: "Pergunta sem resposta",
     kind_talk_time: "Você falando há muito tempo",
+    kind_recall: "Assunto já tratado em outra reunião",
+    kind_fact: "Fato diferente do que está registrado",
+    recordLangs: "Funciona em conversas em português, inglês e espanhol.",
     limitsLabel: "Limites por reunião",
     maxLabel: "Máximo de comentários",
     balloonLabel: "Tempo do balão",
@@ -1215,8 +1221,8 @@ export const pt = {
   },
   consent: {
     advisorAdded: "O DroidNote acrescenta ao seu aviso: “{line}”",
-    advisor: "Um assistente de IA no meu computador acompanha a conversa e me dá sugestões.",
-    advisorCloud: "Um assistente de IA lê trechos da conversa durante a chamada para me dar sugestões. Esses trechos passam pela OpenAI, fora do Brasil.",
+    advisor: "Um assistente de IA no meu computador acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões.",
+    advisorCloud: "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Trechos da conversa passam pela OpenAI, fora do Brasil.",
     default: "Olá! Estou usando o DroidNote para transcrever esta conversa e fazer as anotações. Tudo fica só no meu computador. Se preferir que eu não grave, é só avisar.",
     defaultCloud: "Olá! Estou usando o DroidNote para transcrever esta conversa e fazer as anotações. O áudio e o texto passam pela OpenAI, fora do Brasil, e as notas ficam no meu computador. Se preferir que eu não grave, é só avisar.",
     short: "Aviso",
@@ -1528,7 +1534,7 @@ export const pt = {
     faq: {
       advisor: {
         q: "O que é o Conselheiro?",
-        a: "Ele acompanha o texto da conversa e faz comentários curtos, como uma pergunta que ficou sem resposta.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
+        a: "Ele acompanha o texto da conversa e faz comentários curtos, como uma pergunta que ficou sem resposta.\nEle também lembra o que já foi dito em outras reuniões e mostra de qual reunião veio. Isso fica no seu computador e funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
       },
       winWarning: {
         q: "O Windows avisou que o app pode ser perigoso. É seguro?",

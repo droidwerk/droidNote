@@ -49,7 +49,7 @@ interface SessionPageProps {
   summaryRevision?: number;
   memoryRevision?: number;
   tasksRevision?: number;
-  onOpenSession?: (sessionId: string) => void;
+  onOpenSession?: (sessionId: string, atMs?: number) => void;
   /** Sessão gravando agora (null sem gravação): o WAV ainda cresce e não pode ser baixado. */
   liveSessionId?: string | null;
 }
@@ -659,7 +659,7 @@ export function SessionPage({
             </div>
           ) : side === "advisor" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
-              <AdvisorList comments={advisorComments} onSeek={cite} onDelete={deleteAdvisor} />
+              <AdvisorList comments={advisorComments} onSeek={cite} onDelete={deleteAdvisor} onOpenSource={onOpenSession} />
             </div>
           ) : side === "doc" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
@@ -691,7 +691,7 @@ export function SessionPage({
               {advisorComments.length ? (
                 <section className="advisor-minutes" aria-labelledby="advisor-minutes-title">
                   <h3 id="advisor-minutes-title">{t("advisor.minutesTitle")}</h3>
-                  <AdvisorList compact comments={advisorComments} onSeek={cite} />
+                  <AdvisorList compact comments={advisorComments} onSeek={cite} onOpenSource={onOpenSession} />
                 </section>
               ) : null}
             </div>
