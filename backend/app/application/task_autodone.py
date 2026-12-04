@@ -35,6 +35,7 @@ log = get_logger("tasks.autodone")
 MAX_CANDIDATES = 12
 MAX_EVIDENCE_CHARS = 6000
 MIN_QUOTE_CHARS = 20
+QUOTE_CHARS = 240  # a frase guardada; o banco corta no mesmo tamanho (sqlite.save_task)
 MAX_TICKS = 5
 MAX_SUGGESTIONS = 5
 AUTO_TICK_TIMEOUT_S = 90
@@ -50,12 +51,13 @@ HEDGE_WORDS = frozenset(
     }
 )
 # Negação no turno do dono rebaixa do mesmo jeito: "Eu não enviei a proposta" com a frase copiada a
-# partir de "enviei" marcaria o contrário do que foi dito. "didn", "haven"... são o que sobra de "didn't".
+# partir de "enviei" marcaria o contrário do que foi dito. task_key faz de "can't" "can t": o "t" sozinho é
+# o que sobra de todo "n't" (couldn't, won't, wouldn't...).
 # ponytail: pt/en/es, por palavra; "não precisa se preocupar, já enviei" também rebaixa (custa um tique).
 NEGATION_WORDS = frozenset(
     {
         "nao", "nem", "nunca", "jamais",
-        "not", "never", "didn", "haven", "hasn", "wasn", "doesn", "don", "isn",
+        "not", "never", "cannot", "t",
         "tampoco", "jamas",
     }
 )
@@ -281,11 +283,13 @@ def _number(value: object) -> int | None:
     return None
 
 
-def _spoken(said: str, folded: str) -> tuple[str, str] | None:
+def _spoken(said: str, folded: str, doubt: frozenset[str]) -> tuple[str, str] | None:
     """As palavras da transcrição que cobrem a frase normalizada, e as mesmas desde o começo da frase dita.
 
     None quando a frase não está no trecho. A segunda é a que fica guardada: um corte depois do "não"
-    mostraria entre aspas o contrário do que a pessoa disse.
+    mostraria entre aspas o contrário do que a pessoa disse. Acima de QUOTE_CHARS ela perde o começo, nunca
+    a cópia nem a última palavra de `doubt` antes dela; se as duas não cabem juntas, None (não se guarda
+    uma frase que esconde a negação). Fica um pedaço contínuo da fala: save_segment o procura na transcrição.
     """
     tokens = said.split()
     text, spans = "", []
@@ -298,10 +302,16 @@ def _spoken(said: str, folded: str) -> tuple[str, str] | None:
     if at < 0:
         return None
     hit = [index for start, end, index in spans if start < at + len(folded) and end > at]
-    start = hit[0]
+    start, end = hit[0], hit[-1] + 1
     while start and tokens[start - 1][-1] not in ".!?…":
         start -= 1
-    return " ".join(tokens[hit[0] : hit[-1] + 1]), " ".join(tokens[start : hit[-1] + 1])
+    marks = [i for i in range(start, hit[0]) if not doubt.isdisjoint(task_key(tokens[i]).split())]
+    floor = marks[-1] if marks else hit[0]
+    while start < floor and len(" ".join(tokens[start:end])) > QUOTE_CHARS:
+        start += 1
+    if marks and len(" ".join(tokens[start:end])) > QUOTE_CHARS:
+        return None
+    return " ".join(tokens[hit[0] : end]), " ".join(tokens[start:end])
 
 
 def check_output(
@@ -339,7 +349,7 @@ def check_output(
             continue
         # Turnos do dono primeiro: frase dita pelo dono e por outra pessoa conta como do dono.
         said = sorted((pair for excerpt in item.excerpts for pair in excerpt.said), key=lambda pair: not pair[1])
-        found = ((_spoken(turn, folded), turn, by_owner) for turn, by_owner in said)
+        found = ((_spoken(turn, folded, doubt), turn, by_owner) for turn, by_owner in said)
         spoken, turn, by_owner = next((hit for hit in found if hit[0]), (None, "", False))
         # Assunto: "Eles já foram validados.", sem palavra nenhuma da tarefa, não marca nem sugere.
         # Conta só o que o modelo copiou, não o começo da frase que vai junto para guardar.

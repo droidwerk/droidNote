@@ -422,6 +422,36 @@ def test_stored_quote_starts_at_the_sentence_and_keeps_the_negation() -> None:
     assert (checked.ticks, checked.suggestions) == ([], [(task, "Eu não enviei a proposta da Acme para o cliente")])
 
 
+# Turno longo sem pontuação, cópia no fim: a frase guardada desde o começo da frase passaria de 240.
+LONG_LEAD = "então pessoal sobre aquela pendência da semana passada com o pessoal do financeiro e do comercial que " * 2
+LONG_COPY = "a proposta da Acme eu já enviei ontem à tarde"
+
+
+@pytest.mark.parametrize(
+    ("turn", "expect", "must_keep"),
+    [
+        (f"{LONG_LEAD}{LONG_COPY}", "tick", None),
+        (f"{LONG_LEAD}eu acho que {LONG_COPY}", "suggest", "acho"),
+        (f"{LONG_LEAD[:100]}eu não {LONG_LEAD[:140]}{LONG_COPY}", "suggest", "não"),  # perde o começo, não o "não"
+        (f"eu não {LONG_LEAD}{LONG_COPY}", "nothing", None),  # "não" e cópia não cabem juntos: não guarda
+    ],
+)
+async def test_long_turn_stored_quote_keeps_the_copy_and_the_negation(tmp_path, turn: str, expect: str, must_keep: str | None) -> None:
+    # Polimento S1c: o corte de 240 tirava "enviei ontem à tarde" e deixava uma frase que não diz que terminou.
+    assert len(turn) > 240 and not any(ch in turn for ch in ".!?…")
+    task = _item(TASK, "Ana")
+    evidence = task_autodone.build_evidence([task], [_seg(0, turn, speaker_id="ana")], PEOPLE)
+    checked = task_autodone.check_output(json.dumps({"done": [_entry(LONG_COPY)]}), evidence)
+    assert verdict(checked) == expect
+    for _, quote in checked.ticks + checked.suggestions:
+        assert len(quote) <= task_autodone.QUOTE_CHARS and quote.endswith(LONG_COPY) and quote in turn
+        assert must_keep is None or must_keep in quote.split()
+        store = await _store(tmp_path)  # o banco guarda a mesma frase, sem cortar mais nada
+        saved = await _task(store, TASK)
+        await _auto_tick(store, saved, "s-1", quote=quote)
+        assert (await store.get_task(saved.id)).done_quote == quote
+
+
 NOUNS = [
     "orçamento", "contrato", "relatório", "planilha", "cronograma", "apresentação", "catálogo", "inventário",
     "manual", "formulário",
@@ -611,6 +641,12 @@ def verdict(checked: task_autodone.Checked) -> str:
         ("Ana", [("ana", "A proposta da Acme eu nunca enviei, ficou parada na minha caixa.")], _entry("ficou parada na minha caixa"), "nothing"),
         ("Ana", [("ana", "A proposta da Acme eu nunca enviei, ficou parada na minha caixa.")], _entry("A proposta da Acme eu"), "suggest"),
         ("Ana", [("ana", "I didn't send the Acme proposta to the client this week.")], _entry("send the Acme proposta to the client"), "suggest"),
+        # "n't" vira o "t" sozinho em task_key: todo "n't" nega, não só os da lista
+        ("Ana", [("ana", "I couldn't send the Acme proposta to the client this week.")], _entry("send the Acme proposta to the client"), "suggest"),
+        ("Ana", [("ana", "I can’t send the Acme proposta to the client this week.")], _entry("send the Acme proposta to the client"), "suggest"),
+        ("Ana", [("ana", "I cannot send the Acme proposta to the client this week.")], _entry("send the Acme proposta to the client"), "suggest"),
+        ("Ana", [("ana", "I won't send the Acme proposta to the client this week.")], _entry("send the Acme proposta to the client"), "suggest"),
+        ("Ana", [("ana", "I sent the Acme proposta to the client this week.")], _entry("sent the Acme proposta to the client"), "tick"),
         ("Ana", [("ana", "A proposta da Acme eu já publiquei no portal do cliente.")], _entry("A proposta da Acme eu já publiquei no portal"), "tick"),  # "no" em português não é negação
         # (f) sem dono, ou dono que não é quem fala
         (None, [("ana", SENT)], _entry(), "suggest"),
