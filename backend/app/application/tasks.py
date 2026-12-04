@@ -66,6 +66,7 @@ class TaskService:
         owner: str | None = None,
         due: str | None = None,
         done: bool | None = None,
+        done_suggested: bool | None = None,
         fields: set[str] | None = None,
     ) -> TaskItem:
         task = await self._store.get_task(task_id)
@@ -81,15 +82,21 @@ class TaskService:
         if done is not None and done != task.done:
             # Tique ou reabertura da pessoa: deixa de ser automático. Reabrir um tique
             # automático marca a linha para nunca mais ser marcada sozinha.
+            # Confirmar uma sugestão guarda a frase e a conversa que a pessoa viu ao confirmar.
+            confirmed = done and task.done_suggested
             task = replace(
                 task,
                 done=done,
                 done_at=datetime.now(tz=UTC) if done else None,
                 done_auto=False,
-                done_session_id=None,
-                done_quote=None,
+                done_suggested=False,
+                done_session_id=task.done_session_id if confirmed else None,
+                done_quote=task.done_quote if confirmed else None,
                 auto_reopened=task.auto_reopened or task.done_auto,
             )
+        if done_suggested is False and task.done_suggested and not task.done:
+            # "Não foi": a frase sai e a linha nunca mais é sugerida nem marcada sozinha.
+            task = replace(task, done_suggested=False, done_session_id=None, done_quote=None, auto_reopened=True)
         return await self._store.save_task(task)
 
     async def delete(self, task_id: str) -> None:

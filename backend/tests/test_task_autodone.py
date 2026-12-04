@@ -940,3 +940,107 @@ async def test_finish_session_without_auto_summary_ends_with_speakers_done(app) 
     assert events[-1] == {"type": "speakers", "status": "done", "session_id": session.id}
     assert all(event["type"] != "summary" for event in events)
     assert await store.get_summary(session.id) is None
+
+
+# ============================================================= S1c: "Parece concluída" (dois níveis)
+# ------------------------------------------------------------- B7: coluna, transições e API
+
+QUOTE = "O Bruno enviou a proposta ontem."
+
+
+async def _suggested(store: SqliteStore) -> tuple[Session, Session, TaskItem]:
+    """Tarefa aberta da conversa `origin`, com sugestão pendente vinda da conversa `source`."""
+    origin = await _session(store, "Kickoff")
+    source = await _session(store, "Semanal")
+    task = await _task(store, "Enviar proposta", session_id=origin.id, owner="Bruno")
+    task = await store.save_task(replace(task, done_suggested=True, done_session_id=source.id, done_quote=QUOTE))
+    return origin, source, task
+
+
+async def test_old_database_reads_done_suggested_false(tmp_path) -> None:
+    # C46.
+    path = tmp_path / "db.sqlite"
+    with sqlite3.connect(path) as db:
+        db.executescript(OLD_TASKS)
+        db.execute("INSERT INTO tasks (id, text, created_at) VALUES ('t1', 'Enviar proposta', ?)", (datetime.now(tz=UTC).isoformat(),))
+    store = SqliteStore(path)
+    await store.initialize()
+    await store.initialize()
+
+    [task] = await store.list_tasks()
+    assert task.done_suggested is False
+
+
+async def test_confirm_keeps_the_sentence_and_reopen_clears_it(client: AsyncClient, app) -> None:
+    # C51.
+    store = app.state.container.store
+    _, source, task = await _suggested(store)
+    await store.set_session_participants(source.id, [(await store.create_person("Bruno")).id])
+
+    row = (await client.get("/tasks", headers=auth())).json()[0]
+    assert (row["done_suggested"], row["done_session_title"], row["done_quote"]) == (True, "Semanal", QUOTE)
+
+    body = (await client.patch(f"/tasks/{task.id}", headers=auth(), json={"done": True})).json()
+    assert (body["done"], body["done_auto"], body["done_suggested"]) == (True, False, False)
+    assert (body["done_quote"], body["done_session_id"]) == (QUOTE, source.id)
+
+    body = (await client.patch(f"/tasks/{task.id}", headers=auth(), json={"done": False})).json()
+    assert (body["done"], body["done_suggested"], body["done_quote"], body["done_session_id"]) == (False, False, None, None)
+    assert await _candidate_ids(store, source.id) == [task.id]  # tique da pessoa desfeito: volta a ser candidata
+
+
+async def test_dismiss_clears_the_suggestion_and_sticks(client: AsyncClient, app) -> None:
+    # C52.
+    store = app.state.container.store
+    origin, source, task = await _suggested(store)
+    await store.set_session_participants(source.id, [(await store.create_person("Bruno")).id])
+    plain = await _task(store, "Ligar para o fornecedor", owner="Bruno")
+
+    assert (await client.patch(f"/tasks/{task.id}", headers=auth(), json={"done_suggested": True})).status_code == 422
+    assert await store.get_task(task.id) == task
+
+    # Em tarefa sem sugestão o mesmo corpo não faz nada: ela segue candidata.
+    await client.patch(f"/tasks/{plain.id}", headers=auth(), json={"done_suggested": False})
+    assert await store.get_task(plain.id) == plain
+
+    body = (await client.patch(f"/tasks/{task.id}", headers=auth(), json={"done_suggested": False})).json()
+    assert (body["done"], body["done_suggested"], body["done_quote"], body["done_session_id"]) == (False, False, None, None)
+    saved = await store.get_task(task.id)
+    assert saved is not None and saved.auto_reopened is True
+    assert await _candidate_ids(store, source.id) == [plain.id]  # "Não foi": nunca mais
+
+    await TaskService(store).sync_from_summary(origin.id, [ActionItem("Agendar demo")])  # a ata largou o texto
+    assert await store.get_task(task.id) == saved
+
+
+async def test_done_true_with_dismiss_in_the_same_body_is_a_confirm(client: AsyncClient, app) -> None:
+    # C52, última linha.
+    store = app.state.container.store
+    _, source, task = await _suggested(store)
+
+    body = (await client.patch(f"/tasks/{task.id}", headers=auth(), json={"done": True, "done_suggested": False})).json()
+    assert (body["done"], body["done_suggested"], body["done_quote"], body["done_session_id"]) == (True, False, QUOTE, source.id)
+    saved = await store.get_task(task.id)
+    assert saved is not None and saved.auto_reopened is False
+
+
+async def test_sentence_leaves_with_the_speech(tmp_path) -> None:
+    # C53.
+    store = await _store(tmp_path)
+    for gone in ("delete", "purge"):
+        _, source, task = await _suggested(store)
+        _, _, other = await _suggested(store)
+        confirmed = await TaskService(store).update(other.id, done=True)
+        confirmed = await store.save_task(replace(confirmed, done_session_id=source.id))  # as duas sugestões, da mesma conversa
+
+        if gone == "delete":
+            await store.delete_session(source.id)
+        else:
+            await store.purge_transcript(source.id)
+
+        saved = await store.get_task(task.id)
+        assert saved is not None
+        assert (saved.done, saved.done_suggested, saved.done_quote, saved.auto_reopened) == (False, False, None, False)
+        assert saved.done_session_id == (None if gone == "delete" else source.id)
+        kept = await store.get_task(confirmed.id)  # confirmada a partir da sugestão: segue feita, sem a frase
+        assert kept is not None and (kept.done, kept.done_quote) == (True, None)

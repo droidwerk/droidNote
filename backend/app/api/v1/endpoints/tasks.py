@@ -60,6 +60,7 @@ async def update_task(task_id: str, payload: TaskUpdateIn, request: Request) -> 
             owner=payload.owner,
             due=payload.due,
             done=payload.done,
+            done_suggested=payload.done_suggested,
             fields=set(payload.model_fields_set),
         )
     except KeyError as exc:

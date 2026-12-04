@@ -379,6 +379,8 @@ class TaskOut(BaseModel):
     # Nulo quando a conversa que marcou saiu (apagada ou na lixeira).
     done_session_title: str | None = None
     done_quote: str | None = None
+    # Tarefa aberta que uma conversa parece ter concluído: a frase e a conversa vêm nos campos acima.
+    done_suggested: bool = False
 
     @classmethod
     def from_domain(
@@ -389,6 +391,7 @@ class TaskOut(BaseModel):
             done_session_id=task.done_session_id,
             done_session_title=done_session.title if done_session else None,
             done_quote=task.done_quote,
+            done_suggested=task.done_suggested,
             id=task.id,
             text=task.text,
             owner=task.owner,
@@ -415,6 +418,8 @@ class TaskUpdateIn(BaseModel):
     owner: str | None = Field(default=None, max_length=80)
     due: str | None = Field(default=None, max_length=40)
     done: bool | None = None
+    # Só `false` ("Não foi"): o cliente dispensa uma sugestão, nunca cria uma.
+    done_suggested: Literal[False] | None = None
 
 
 class BriefSessionOut(BaseModel):

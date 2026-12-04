@@ -72,6 +72,8 @@ class TaskItem:
     done_quote: str | None = None
     # A pessoa reabriu um tique automático: esta linha nunca mais é marcada sozinha.
     auto_reopened: bool = False
+    # Tarefa aberta que a reunião `done_session_id` parece ter concluído (`done_quote`): a pessoa confirma.
+    done_suggested: bool = False
 
 
 @dataclass(frozen=True)

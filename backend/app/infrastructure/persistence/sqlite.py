@@ -308,6 +308,7 @@ class SqliteStore:
             await _ensure_column(db, "tasks", "done_session_id", "TEXT")
             await _ensure_column(db, "tasks", "done_quote", "TEXT")
             await _ensure_column(db, "tasks", "auto_reopened", "INTEGER NOT NULL DEFAULT 0")
+            await _ensure_column(db, "tasks", "done_suggested", "INTEGER NOT NULL DEFAULT 0")
             await db.executescript(INDEXES)
             await db.execute("PRAGMA journal_mode=WAL")
             try:
@@ -422,9 +423,11 @@ class SqliteStore:
             await db.execute("DELETE FROM session_voices WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM session_notes WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM tasks WHERE session_id = ?", (session_id,))
-            # Tarefa de outra conversa que esta marcou sozinha: fica feita, sem a origem e sem a frase.
+            # Tarefa de outra conversa que esta marcou ou sugeriu: fica como está, sem a origem, sem a frase
+            # e sem a sugestão (sugestão sem frase não tem o que mostrar).
             await db.execute(
-                "UPDATE tasks SET done_session_id = NULL, done_quote = NULL WHERE done_session_id = ?",
+                "UPDATE tasks SET done_session_id = NULL, done_quote = NULL, done_suggested = 0"
+                " WHERE done_session_id = ?",
                 (session_id,),
             )
             await db.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
@@ -1202,13 +1205,14 @@ class SqliteStore:
             await db.execute(
                 """
                 INSERT INTO tasks (id, session_id, text, owner, due, done, done_at, origin, created_at,
-                                   done_auto, done_session_id, done_quote, auto_reopened)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                   done_auto, done_session_id, done_quote, auto_reopened, done_suggested)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     text = excluded.text, owner = excluded.owner, due = excluded.due,
                     done = excluded.done, done_at = excluded.done_at,
                     done_auto = excluded.done_auto, done_session_id = excluded.done_session_id,
-                    done_quote = excluded.done_quote, auto_reopened = excluded.auto_reopened
+                    done_quote = excluded.done_quote, auto_reopened = excluded.auto_reopened,
+                    done_suggested = excluded.done_suggested
                 """,
                 (
                     task.id,
@@ -1224,6 +1228,7 @@ class SqliteStore:
                     task.done_session_id,
                     task.done_quote[:240] if task.done_quote else None,
                     1 if task.auto_reopened else 0,
+                    1 if task.done_suggested else 0,
                 ),
             )
             await db.commit()
@@ -1252,8 +1257,10 @@ class SqliteStore:
         async with aiosqlite.connect(self._path) as db:
             await db.execute("DELETE FROM segments WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM segment_voices WHERE session_id = ?", (session_id,))
-            # A frase copiada da fala sai junto com a fala.
-            await db.execute("UPDATE tasks SET done_quote = NULL WHERE done_session_id = ?", (session_id,))
+            # A frase copiada da fala sai junto com a fala, e a sugestão que só tinha a frase também.
+            await db.execute(
+                "UPDATE tasks SET done_quote = NULL, done_suggested = 0 WHERE done_session_id = ?", (session_id,)
+            )
             await db.execute(
                 "UPDATE sessions SET transcript_purged_at = ? WHERE id = ?",
                 (_dump_dt(datetime.now(tz=UTC)), session_id),
@@ -1660,6 +1667,7 @@ def _row_to_task(row: aiosqlite.Row) -> TaskItem:
         done_session_id=row["done_session_id"],
         done_quote=row["done_quote"],
         auto_reopened=bool(row["auto_reopened"]),
+        done_suggested=bool(row["done_suggested"]),
     )
 
 
