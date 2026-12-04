@@ -105,8 +105,11 @@ def read_answer(payload: object, *, locale: str, names: Sequence[str]) -> WebAns
     url = next((item for item in cited if item in sources), None)
     if url is None:
         return None
+    # Antes do clean_plain: ele troca "_" por espaço e o sentinela some.
+    if SENTINEL in part["text"]:
+        return None
     text = clean_plain(_MD_LINK.sub(" ", part["text"]), locale=locale, names=names)
-    if not text or SENTINEL in text:
+    if not text:
         return None
     text = cut_sentence(text, TEXT_MAX)
     return WebAnswer(text, url) if text else None

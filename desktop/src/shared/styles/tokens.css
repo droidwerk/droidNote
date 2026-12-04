@@ -741,7 +741,8 @@ textarea::placeholder {
   outline-offset: 2px;
 }
 
-.check-control input:disabled + .check-box {
+.check-control input:disabled + .check-box,
+.check-control input[aria-disabled="true"] + .check-box {
   opacity: 0.5;
 }
 
@@ -750,11 +751,12 @@ textarea::placeholder {
   margin-inline-start: 28px;
 }
 
-.check-control:has(input:disabled) {
+.check-control:has(input:disabled, input[aria-disabled="true"]) {
   cursor: default;
 }
 
-.check-control:has(input:disabled) strong {
+.check-control:has(input[aria-disabled="true"]) .check-box ~ span,
+.check-control:has(input:disabled, input[aria-disabled="true"]) strong {
   color: var(--muted);
 }
 

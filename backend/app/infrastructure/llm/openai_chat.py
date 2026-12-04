@@ -234,7 +234,7 @@ class OpenAIChatEngine:
         except ValueError:
             raise RuntimeError("OpenAI web search: invalid JSON") from None
         if not isinstance(payload, dict):
-            raise TypeError("OpenAI web search: invalid JSON")
+            raise RuntimeError("OpenAI web search: invalid JSON")
         return payload
 
 

@@ -102,6 +102,7 @@ REJECT = {
     "501 characters": _payload(cite="https://example.com/" + "a" * 481, sources=("https://example.com/" + "a" * 481,)),
     "bare www": _payload("Veja www.evil.example para o limite certo."),
     "sentinel": _payload("SEM_RESPOSTA"),
+    "sentinel with reason": _payload("SEM_RESPOSTA: as páginas não dizem qual é o limite certo."),
     "registry name": _payload("A Marina confirmou o limite de dez itens."),
     "judgement": _payload("Quem disse isso está mentindo sobre o limite."),
     "e-mail": _payload("Escreva para suporte@evil.example sobre o limite."),
@@ -227,7 +228,11 @@ def _fail_connect(request):
     raise httpx.ConnectError(f"cannot reach with {KEY}")
 
 
-@pytest.mark.parametrize("handler", [_fail_400, _fail_401, _fail_500, _fail_connect])
+def _list_body(request):
+    return httpx.Response(200, json=[])
+
+
+@pytest.mark.parametrize("handler", [_fail_400, _fail_401, _fail_500, _fail_connect, _list_body])
 async def test_c66_errors_hold_no_secret(handler, caplog, tmp_path) -> None:
     caplog.set_level(logging.DEBUG)
     body = {"model": "gpt-6-luna", "input": "<pergunta>\nPergunta-ZZ-BODY\n</pergunta>"}
