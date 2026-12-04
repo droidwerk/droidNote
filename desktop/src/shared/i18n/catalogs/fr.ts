@@ -1050,6 +1050,13 @@ export const fr: Messages = {
     autoDoneBadge: "Cochée par la réunion",
     autoDoneToast: "Tâches cochées comme faites par la réunion : {count}",
     autoDoneSee: "Voir les tâches",
+    suggestedTitle: "À confirmer",
+    suggestedHint: "La conversation indique que ces tâches sont faites. Confirmez ou dites que non.",
+    suggestedLine: "Semble faite",
+    suggestedConfirm: "Terminer",
+    suggestedDismiss: "Pas faite",
+    suggestedBadge: "Semble faite",
+    suggestedToast: "Tâches qui semblent faites : {count}",
   },
   brief: {
     tab: "Contexte",

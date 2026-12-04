@@ -1052,6 +1052,13 @@ export const pt = {
     autoDoneBadge: "Marcada pela reunião",
     autoDoneToast: "Tarefas marcadas como feitas pela reunião: {count}",
     autoDoneSee: "Ver tarefas",
+    suggestedTitle: "Para confirmar",
+    suggestedHint: "A conversa indica que estas tarefas foram feitas. Confirme ou diga que não foi.",
+    suggestedLine: "Parece concluída",
+    suggestedConfirm: "Concluir",
+    suggestedDismiss: "Não foi",
+    suggestedBadge: "Parece concluída",
+    suggestedToast: "Tarefas que parecem concluídas: {count}",
   },
   brief: {
     tab: "Contexto",

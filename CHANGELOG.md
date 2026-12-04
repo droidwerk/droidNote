@@ -14,6 +14,7 @@ notes on GitHub are built from them.
 ### Added
 - A new start screen, "Today". The app opens on it and shows your upcoming meetings, your open tasks, the latest conversations and one "Record now" button. The arrow beside the button picks Meeting, Lecture or Dictation and opens "Prepare recording". When a calendar meeting starts within 15 minutes, the recording takes its name.
 - Tasks can tick themselves: when someone says in a call that an older task is already done, DroidNote marks it as done after the note is written. The Tasks page lists these under "Ticked by the meeting", with the sentence that was said and an Undo. A task you reopen is not ticked by a call again.
+- When the call only suggests a task is done (another person reports it, the report is partial, or a light local model is in use), the task stays open and the Tasks page lists it under "To confirm" with the sentence that was said: "Mark done" ticks it and "Not done" keeps it open and stops the suggestion for that task.
 - The "Memory" tab of a call now shows a "Previous meeting" card with the summary and the decisions of the last related conversation. While you record, a small dot on the tab tells you there is something from the previous meeting to read.
 
 ### Changed

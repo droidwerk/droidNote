@@ -284,6 +284,40 @@
   height: 28px;
 }
 
+/* "Para confirmar": a mesma linha, com "Concluir" e um "Não foi" discreto no lugar do "Desfazer". */
+.task-suggest-line {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.task-suggest-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.task-suggest-dismiss {
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.task-suggest-dismiss:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.tool-btn.task-suggest-confirm,
+.tool-btn.task-suggest-confirm:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .task-auto-badge {
   flex: none;
   padding: 2px 7px;
@@ -829,8 +863,13 @@ button.upcoming-main:hover {
     margin-left: 30px;
   }
 
-  .task-auto-undo {
+  .task-auto-undo,
+  .task-suggest-actions {
     margin-left: auto;
+  }
+
+  .task-suggest-actions .task-auto-undo {
+    margin-left: 0;
   }
 
   .upcoming-brief {

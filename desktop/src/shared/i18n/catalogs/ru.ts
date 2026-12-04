@@ -1050,6 +1050,13 @@ export const ru: Messages = {
     autoDoneBadge: "Отмечена встречей",
     autoDoneToast: "Задач отмечено встречей как сделанные: {count}",
     autoDoneSee: "Открыть задачи",
+    suggestedTitle: "Подтвердите",
+    suggestedHint: "Судя по разговору, эти задачи уже сделаны. Подтвердите или скажите, что нет.",
+    suggestedLine: "Похоже, сделана",
+    suggestedConfirm: "Завершить",
+    suggestedDismiss: "Не сделана",
+    suggestedBadge: "Похоже, сделана",
+    suggestedToast: "Похоже, сделано задач: {count}",
   },
   brief: {
     tab: "Контекст",

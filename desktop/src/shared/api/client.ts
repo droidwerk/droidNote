@@ -289,7 +289,7 @@ export const api = {
   tasks: (status: TaskStatus = "all") => request<TaskItem[]>(`/tasks?status=${status}`),
   createTask: (payload: { text: string; owner?: string | null; due?: string | null; session_id?: string | null }) =>
     request<TaskItem>("/tasks", { method: "POST", body: JSON.stringify(payload) }),
-  updateTask: (id: string, payload: Partial<Pick<TaskItem, "text" | "owner" | "due" | "done">>) =>
+  updateTask: (id: string, payload: Partial<Pick<TaskItem, "text" | "owner" | "due" | "done">> & { done_suggested?: false }) =>
     request<TaskItem>(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   brief: (query: { sessionId?: string; title?: string; people?: string[] }) => {

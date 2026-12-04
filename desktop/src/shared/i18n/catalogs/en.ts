@@ -1050,6 +1050,13 @@ export const en: Messages = {
     autoDoneBadge: "Ticked by the meeting",
     autoDoneToast: "Tasks ticked as done by the meeting: {count}",
     autoDoneSee: "View tasks",
+    suggestedTitle: "To confirm",
+    suggestedHint: "The conversation indicates these tasks are done. Confirm, or say it is not done.",
+    suggestedLine: "Looks done",
+    suggestedConfirm: "Mark done",
+    suggestedDismiss: "Not done",
+    suggestedBadge: "Looks done",
+    suggestedToast: "Tasks that look done: {count}",
   },
   brief: {
     tab: "Context",

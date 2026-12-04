@@ -31,3 +31,15 @@ export function autoDoneBlock<T extends Searchable & Pick<TaskItem, "done" | "do
     return age <= BLOCK_DAYS * 86_400_000 && matchesQuery(task, query);
   });
 }
+
+/** Tasks of the "Para confirmar" block. Takes no person filter, by design. */
+export function suggestedBlock<T extends Searchable & Pick<TaskItem, "done" | "done_suggested">>(tasks: T[], query: string): T[] {
+  return tasks.filter((task) => !task.done && task.done_suggested === true && matchesQuery(task, query));
+}
+
+/** Number of suggestions to announce; 0 means no toast. */
+export function suggestedToastCount(event: Record<string, unknown>): number {
+  // Com tarefa marcada sozinha, vale o aviso dela.
+  if (event.type !== "tasks" || autoDoneToastCount(event) || !Array.isArray(event.suggested)) return 0;
+  return event.suggested.filter((id) => typeof id === "string").length;
+}

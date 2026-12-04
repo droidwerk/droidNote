@@ -7,7 +7,7 @@ import { formatDate } from "../shared/lib/format";
 import { Icon } from "../shared/ui/Icon";
 import { useToast } from "../shared/ui/Toast";
 import { TourButton } from "../features/onboarding/Tour";
-import { autoDoneBlock, matchesQuery } from "../features/tasks/autoDone";
+import { autoDoneBlock, matchesQuery, suggestedBlock } from "../features/tasks/autoDone";
 import { PERSON_ALL, PersonFilter, type PersonEntry } from "../features/tasks/PersonFilter.tsx";
 import { defaultPerson, isMine, splitOwners } from "../features/tasks/personFilter.ts";
 import { useMicName } from "../features/tasks/useMicName";
@@ -38,6 +38,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
   const lang = bcp47(locale);
   const toast = useToast();
   const autoTitleId = useId();
+  const suggestedTitleId = useId();
   const [items, setItems] = useState<TaskItem[]>([]);
   const [filter, setFilter] = useState<Filter>("open");
   const [loaded, setLoaded] = useState(false);
@@ -108,18 +109,22 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
   const personName = person?.startsWith(PERSON_NAME) ? person.slice(PERSON_NAME.length) : null;
   const personLabel = personName ?? (person === PERSON_SELF ? you : t("tasks.everyone"));
 
+  // Marcadas pela reunião e "Para confirmar": fora do filtro de pessoa, para ninguém perder o "Desfazer" nem a sugestão.
+  const blocks = filter === "open" && person !== null;
+  const suggested = blocks ? suggestedBlock(items, query) : [];
   const visible = items.filter((item) => {
     if (filter === "open" && item.done) return false;
+    // Já está no bloco "Para confirmar": aparece uma vez só.
+    if (suggested.includes(item)) return false;
     if (filter === "done" && !item.done) return false;
     if (person === PERSON_SELF && !mine(item.owner)) return false;
     if (personName && !canon(item.owner).includes(personName)) return false;
     return matchesQuery(item, query);
   });
-  // Marcadas pela reunião: fora do filtro de pessoa, para ninguém perder o "Desfazer".
-  const autoDone = filter === "open" && person !== null ? autoDoneBlock(items, Date.now(), query) : [];
+  const autoDone = blocks ? autoDoneBlock(items, Date.now(), query) : [];
   const groups = groupBySession(visible, t("tasks.loose"), t("upcoming.untitled"));
 
-  const patch = async (task: TaskItem, payload: Partial<Pick<TaskItem, "text" | "owner" | "due" | "done">>) => {
+  const patch = async (task: TaskItem, payload: Parameters<typeof api.updateTask>[1]) => {
     const previous = items;
     setItems((current) => current.map((item) => (item.id === task.id ? { ...item, ...payload } : item)));
     try {
@@ -228,6 +233,61 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
         </label>
       </div>
 
+      {suggested.length ? (
+        <section className="task-group task-auto" aria-labelledby={suggestedTitleId}>
+          <header className="task-group-head task-auto-head">
+            <h2 id={suggestedTitleId}>{t("tasks.suggestedTitle")}</h2>
+            <small>{t("tasks.suggestedHint")}</small>
+          </header>
+          <ul className="task-list">
+            {suggested.map((task) => (
+              <li key={task.id} className="task-row task-auto-row">
+                <button
+                  type="button"
+                  className="task-check"
+                  role="checkbox"
+                  aria-checked={false}
+                  aria-label={`${t("tasks.markDone")}: ${task.text}`}
+                  onClick={() => void patch(task, { done: true })}
+                />
+                <div className="task-auto-copy">
+                  <span className="task-text">{task.text}</span>
+                  <span className="task-auto-quote">
+                    <strong className="task-suggest-line">{t("tasks.suggestedLine")}</strong>
+                    {task.done_quote ? ` “${task.done_quote}”` : null}
+                  </span>
+                  {task.done_session_id && task.done_session_title ? (
+                    <button type="button" className="task-auto-link" onClick={() => onOpenSession(task.done_session_id as string)}>
+                      <span>{task.done_session_title}</span>
+                      <Icon name="arrow" size={12} />
+                    </button>
+                  ) : null}
+                </div>
+                {task.owner ? <span className="task-owner" title={task.owner}>{task.owner}</span> : null}
+                <span className="task-suggest-actions">
+                  <button
+                    type="button"
+                    className="task-suggest-dismiss"
+                    aria-label={`${t("tasks.suggestedDismiss")}: ${task.text}`}
+                    onClick={() => void patch(task, { done_suggested: false })}
+                  >
+                    {t("tasks.suggestedDismiss")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool-btn task-auto-undo task-suggest-confirm"
+                    aria-label={`${t("tasks.suggestedConfirm")}: ${task.text}`}
+                    onClick={() => void patch(task, { done: true })}
+                  >
+                    {t("tasks.suggestedConfirm")}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {autoDone.length ? (
         <section className="task-group task-auto" aria-labelledby={autoTitleId}>
           <header className="task-group-head task-auto-head">
@@ -275,6 +335,9 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
       {person === null ? (
         // Sem piscar a lista inteira antes de o padrão "Você" entrar.
         <div data-tour="task-list" className="task-groups" aria-busy="true" />
+      ) : groups.length === 0 && suggested.length ? (
+        // Só há tarefas "Para confirmar": dizer "nenhuma aberta" seria falso.
+        <div data-tour="task-list" className="task-groups" />
       ) : groups.length === 0 ? (
         <div data-tour="task-list" className="empty-block task-empty">
           <Icon name="tasks" size={22} />
@@ -343,6 +406,11 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
                     {task.done && task.done_auto ? (
                       <span className="task-auto-badge" title={task.done_quote || t("tasks.autoDoneBadge")}>
                         {t("tasks.autoDoneBadge")}
+                      </span>
+                    ) : null}
+                    {!task.done && task.done_suggested ? (
+                      <span className="task-auto-badge" title={task.done_quote || t("tasks.suggestedBadge")}>
+                        {t("tasks.suggestedBadge")}
                       </span>
                     ) : null}
                     <span className="task-meta">

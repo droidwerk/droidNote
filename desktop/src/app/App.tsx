@@ -18,7 +18,7 @@ import { LibraryPage } from "../pages/LibraryPage";
 import { TasksPage } from "../pages/TasksPage";
 import { TodayPage } from "../pages/TodayPage";
 import { copyConsent } from "../features/consent/consent";
-import { autoDoneToastCount } from "../features/tasks/autoDone";
+import { autoDoneToastCount, suggestedToastCount } from "../features/tasks/autoDone";
 import { liveAfter, reloadsOpenSession, showLiveBanner, type LiveCaptureEvent, type LiveSource } from "../features/capture/liveReset";
 import { api, openTranscriptSocket, setBackend } from "../shared/api/client";
 import type { CaptureMode, CaptureState, ChatFocus, Device, IdleAlertKind, MonitorFrame, NoteTemplate, Provider, Segment, Session, SessionBulkAction, Settings, Tag } from "../shared/api/types";
@@ -590,6 +590,16 @@ export function App() {
               tone: "info",
               key: "tasks-auto-done",
               title: t("tasks.autoDoneToast", { count: ticked }),
+              durationMs: 10_000,
+              action: { label: t("tasks.autoDoneSee"), onClick: () => setView("tasks") },
+            });
+          }
+          const suggested = suggestedToastCount(event);
+          if (suggested) {
+            toast.push({
+              tone: "info",
+              key: "tasks-suggested",
+              title: t("tasks.suggestedToast", { count: suggested }),
               durationMs: 10_000,
               action: { label: t("tasks.autoDoneSee"), onClick: () => setView("tasks") },
             });

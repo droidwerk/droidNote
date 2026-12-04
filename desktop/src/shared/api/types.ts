@@ -74,6 +74,8 @@ export interface TaskItem {
   done_session_id?: string | null;
   done_session_title?: string | null;
   done_quote?: string | null;
+  /** Aberta, com um "Parece concluída" à espera do usuário. */
+  done_suggested?: boolean;
 }
 
 export type TaskStatus = "open" | "done" | "all";

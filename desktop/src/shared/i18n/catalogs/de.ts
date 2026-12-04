@@ -1050,6 +1050,13 @@ export const de: Messages = {
     autoDoneBadge: "Vom Meeting abgehakt",
     autoDoneToast: "Vom Meeting als erledigt abgehakte Aufgaben: {count}",
     autoDoneSee: "Aufgaben ansehen",
+    suggestedTitle: "Zu bestätigen",
+    suggestedHint: "Das Gespräch deutet darauf hin, dass diese Aufgaben erledigt sind. Bestätigen oder ablehnen.",
+    suggestedLine: "Wirkt erledigt",
+    suggestedConfirm: "Abhaken",
+    suggestedDismiss: "Nicht erledigt",
+    suggestedBadge: "Wirkt erledigt",
+    suggestedToast: "Aufgaben, die erledigt wirken: {count}",
   },
   brief: {
     tab: "Kontext",

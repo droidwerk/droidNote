@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { autoDoneBlock, autoDoneToastCount, matchesQuery } from "./autoDone.ts";
+import { autoDoneBlock, autoDoneToastCount, matchesQuery, suggestedBlock, suggestedToastCount } from "./autoDone.ts";
 
 const NOW = Date.parse("2026-12-04T12:00:00Z");
 const DAY = 86_400_000;
@@ -57,4 +57,32 @@ test("autoDoneBlock aplica o texto da busca, como a página", () => {
 test("matchesQuery: busca vazia casa com tudo", () => {
   assert.equal(matchesQuery(task("a"), ""), true);
   assert.equal(matchesQuery(task("a", { owner: null, session_title: null }), "tarefa a"), true);
+});
+
+// S1c, C59.
+test("suggestedBlock: tarefa aberta com sugestão, de qualquer dono, seguindo a busca", () => {
+  const open = (id, extra = {}) => task(id, { done: false, done_at: null, done_auto: false, done_suggested: true, ...extra });
+  const tasks = [
+    open("outra-pessoa", { owner: "Carla" }),
+    open("sem-dono", { owner: null }),
+    open("feita", { done: true }),
+    open("sem-sugestao", { done_suggested: false }),
+    open("sem-campo", { done_suggested: undefined }),
+  ];
+  assert.deepEqual(suggestedBlock(tasks, "").map((item) => item.id), ["outra-pessoa", "sem-dono"]);
+  assert.deepEqual(suggestedBlock(tasks, " carla ").map((item) => item.id), ["outra-pessoa"]);
+  assert.deepEqual(suggestedBlock(tasks, "nada disso"), []);
+});
+
+test("suggestedToastCount conta só quando a reunião não marcou nada sozinha", () => {
+  assert.equal(suggestedToastCount({ type: "tasks", session_id: "s", auto_done: [], suggested: ["a", "b"] }), 2);
+  assert.equal(suggestedToastCount({ type: "tasks" }), 0);
+  assert.equal(suggestedToastCount({ type: "tasks", suggested: [] }), 0);
+  assert.equal(suggestedToastCount({ type: "tasks", suggested: "a" }), 0);
+  assert.equal(suggestedToastCount({ type: "summary", suggested: ["a"] }), 0);
+  const both = { type: "tasks", auto_done: ["x"], suggested: ["a"] };
+  assert.equal(suggestedToastCount(both), 0);
+  assert.equal(autoDoneToastCount(both), 1);
+  // Só entradas de texto contam.
+  assert.equal(suggestedToastCount({ type: "tasks", suggested: ["a", 1, null] }), 1);
 });
