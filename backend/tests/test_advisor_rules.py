@@ -223,3 +223,30 @@ def test_c19_clip_and_braces_and_no_names() -> None:
     assert {"question", "time", "talk_time"} <= set(_kinds(found))
     for candidate in found:
         assert "Marina" not in render(candidate, "pt") and "Prado" not in render(candidate, "pt")
+
+
+# ------------------------------------------------------------------------- S5: regra outside (C62, C63)
+
+OUTSIDE_Q = "O Arquivo Norte permite um índice maior que 1 GB?"
+
+
+def _outside_inp(segments, *, path="local", can_tell_user=True, names=()) -> RuleInput:
+    return RuleInput(segments=segments, now_ms=60_000, mine=_mine, can_tell_user=can_tell_user, pending=(),
+                     minutes_left=None, names=names, lang="pt", outside_path=path)
+
+
+def test_s5_outside_rule() -> None:
+    other = [_seg(1, OUTSIDE_Q, 5_000, 10_000)]
+    found = candidates(_outside_inp(other))
+    assert _kinds(found) == ["outside", "question"] and found[0].key == found[1].key
+    assert found[0].ask == OUTSIDE_Q and found[0].seek_ms == 5_000 and found[0].params == {}
+    assert _kinds(candidates(_outside_inp(other, path=None))) == ["question"]
+    assert _kinds(candidates(_outside_inp(other, can_tell_user=False))) == ["question"]
+    own = [_seg(1, OUTSIDE_Q, 5_000, 10_000, cluster="v9", source="mic")]
+    assert _kinds(candidates(_outside_inp(own))) == ["outside"]  # a própria pergunta: só a resposta de fora
+    inside = [_seg(1, "Quando nossos clientes migram para o plano novo?", 5_000, 10_000)]
+    assert _kinds(candidates(_outside_inp(inside))) == ["question"]  # o portão recusa: fica o modelo fixo
+    named = [_seg(1, "A Marina já aprovou o orçamento do plano?", 5_000, 10_000)]
+    assert _kinds(candidates(_outside_inp(named, names=["Marina Prado"]))) == ["question"]
+    answered = other + [_seg(2, "Permite sim, até dois gigas", 12_000, 15_000, cluster="v2")]
+    assert candidates(_outside_inp(answered)) == []

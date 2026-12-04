@@ -1,0 +1,147 @@
+"""Pesquisa na internet do Conselheiro (spec docs/specs/advisor.md, S5, "Web path"). Puro: sem I/O.
+
+Só com o motor OpenAI e a chave "Pesquisar na internet" ligada. O pedido leva só a pergunta que passou no portão de
+saída; a resposta vira uma linha de texto simples, e um endereço só aparece quando está no resultado da ferramenta
+e o modelo o citou. Páginas lidas são texto de terceiros: dado, nunca instrução.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+
+from app.application.advisor_rules import TEXT_MAX, clean_plain, cut_sentence
+from app.application.prompts import ADVISOR_WEB_SYSTEM
+
+WEB_BUDGET_S = 20.0
+WEB_SESSION_MAX = 5
+WEB_DAY_MAX = 20
+FACT_WEB_CALLS_MAX = 2  # S5c (verificar afirmação) está segurada; o teto já vale em spend
+WEB_MAX_TOKENS = 300
+WEB_REQUEST_SEARCHES_MAX = 3
+WEB_REQUEST_TOKENS_MAX = 12_000  # marca do portão G5, por pedido
+SENTINEL = "SEM_RESPOSTA"
+URL_MAX = 500
+HOST_MAX = 60
+
+_MD_LINK = re.compile(r"\(?\[[^\]]*\]\(https?://[^)]*\)\)?")
+_HOST = re.compile(r"[a-z0-9.-]+")
+_LAST_LABEL = re.compile(r"[a-z]{2,}")
+_SAFE = "/%:@!$&'*+,;=?-._~"  # quote codifica o resto, inclusive ( ) [ ] < >
+
+
+@dataclass(frozen=True)
+class WebAnswer:
+    text: str
+    url: str
+
+
+def build_request(ask: str, *, model: str, language: str, max_words: int, tone: str) -> dict:
+    """Corpo do Responses API. Nomes dos campos fixados no portão G5 (referência da API lida em 2026-12-04)."""
+    return {
+        "model": model,
+        "instructions": ADVISOR_WEB_SYSTEM.format(language=language, max_words=max_words, tone=tone),
+        "input": f"<pergunta>\n{ask}\n</pergunta>",
+        "tools": [{"type": "web_search", "search_context_size": "low"}],
+        "tool_choice": "required",
+        "include": ["web_search_call.action.sources"],
+        "store": False,
+        "max_output_tokens": WEB_MAX_TOKENS,
+        "max_tool_calls": WEB_REQUEST_SEARCHES_MAX,
+        "reasoning": {"effort": "none"},
+    }
+
+
+def safe_url(url: object) -> str | None:
+    """Endereço https público, reconstruído (sem fragmento, sem utm_*, sem porta); None para o resto."""
+    if not isinstance(url, str) or len(url) > URL_MAX or not url.isascii():
+        return None
+    if any(ch == "\\" or ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme != "https" or parts.username is not None or parts.password is not None or port not in (None, 443):
+        return None
+    host = parts.hostname or ""
+    if len(host) > HOST_MAX or not _HOST.fullmatch(host) or "." not in host or host == "localhost":
+        return None
+    if not _LAST_LABEL.fullmatch(host.rsplit(".", 1)[1]):
+        return None  # também recusa toda forma numérica de IP
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not k.startswith("utm_")])
+    return urlunsplit(("https", host, quote(parts.path, safe=_SAFE), quote(query, safe=_SAFE), ""))
+
+
+def read_answer(payload: object, *, locale: str, names: Sequence[str]) -> WebAnswer | None:
+    """Checagem de saída da pesquisa: texto simples e um endereço que está nas fontes e foi citado."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("output"), list):
+        return None
+    items = [item for item in payload["output"] if isinstance(item, dict)]
+    sources = set()
+    for item in items:
+        if item.get("type") != "web_search_call":
+            continue
+        action = item.get("action")
+        for source in (action.get("sources") if isinstance(action, dict) else None) or []:
+            url = safe_url(source.get("url")) if isinstance(source, dict) else None
+            if url:
+                sources.add(url)
+    if not sources:
+        return None
+    messages = [item for item in items if item.get("type") == "message"]
+    content = messages[-1].get("content") if messages else None
+    part = content[0] if isinstance(content, list) and content else None
+    if not isinstance(part, dict) or not isinstance(part.get("text"), str):
+        return None
+    annotations = part.get("annotations")
+    if not isinstance(annotations, list):
+        return None
+    cited = (safe_url(a.get("url")) for a in annotations if isinstance(a, dict) and a.get("type") == "url_citation")
+    url = next((item for item in cited if item in sources), None)
+    if url is None:
+        return None
+    text = clean_plain(_MD_LINK.sub(" ", part["text"]), locale=locale, names=names)
+    if not text or SENTINEL in text:
+        return None
+    text = cut_sentence(text, TEXT_MAX)
+    return WebAnswer(text, url) if text else None
+
+
+_USAGE_INTS = ("day_n", "session_n", "fact_n")
+
+
+def spend(
+    usage: str | None,
+    *,
+    today: str,
+    session_id: str,
+    fact: bool,
+    session_max: int = WEB_SESSION_MAX,
+    day_max: int = WEB_DAY_MAX,
+) -> str | None:
+    """Conta um pedido antes do await. Devolve o novo texto de `advisor_web_usage`, ou None quando um teto chegou.
+    Valor guardado que não lê é "teto do dia" (falha fechada)."""
+    data: object = {}
+    if usage is not None:
+        try:
+            data = json.loads(usage)
+        except ValueError:
+            return None
+    if not isinstance(data, dict):
+        return None
+    counts = {key: data.get(key, 0) for key in _USAGE_INTS}
+    if any(type(value) is not int or value < 0 for value in counts.values()):
+        return None
+    day_n = counts["day_n"] if data.get("day") == today else 0
+    same = data.get("session") == session_id
+    session_n = counts["session_n"] if same else 0
+    fact_n = counts["fact_n"] if same else 0
+    if session_n >= session_max or day_n >= day_max or (fact and fact_n >= FACT_WEB_CALLS_MAX):
+        return None
+    return json.dumps({"day": today, "day_n": day_n + 1, "session": session_id, "session_n": session_n + 1,
+                       "fact_n": fact_n + int(fact)})

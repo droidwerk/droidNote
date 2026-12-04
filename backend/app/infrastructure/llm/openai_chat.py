@@ -13,6 +13,9 @@ from app.domain.models import SetupComponentStatus
 log = get_logger("llm.openai")
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
+# Pesquisa do Conselheiro (S5): host fixo, https. Nunca vem de configuração nem de resposta.
+OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
+RESPONSES_TIMEOUT_S = 60.0
 # Preço por milhão de tokens (entrada / saída): gpt-6-luna US$ 0,10 / 0,50;
 # gpt-5.6-luna US$ 0,20 / 1,20; gpt-5.6-terra US$ 2 / 12.
 # A interface traduz nome e explicação (models.* e modelHelp.*); aqui fica o nome curto de reserva.
@@ -64,6 +67,8 @@ def request_tuning(model: str) -> dict[str, object]:
 class OpenAIChatEngine:
     """Gera as mesmas notas do motor local, usando a API OpenAI."""
 
+    transport: httpx.AsyncBaseTransport | None = None  # só testes (httpx.MockTransport)
+
     def __init__(self, api_key: str = "", model: str = DEFAULT_CLOUD_LLM_MODEL) -> None:
         self.api_key = api_key
         self.model = normalize_cloud_llm_model(model)
@@ -93,8 +98,8 @@ class OpenAIChatEngine:
         if on_progress:
             on_progress(100, "API OpenAI pronta — sem download local")
 
-    async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
-        return await self._complete(prompt, system=system or SYSTEM_PROMPT, json_mode=True)
+    async def generate_json(self, prompt: str, *, system: str | None = None, max_tokens: int | None = None) -> str:
+        return await self._complete(prompt, system=system or SYSTEM_PROMPT, json_mode=True, max_tokens=max_tokens)
 
     async def generate_json_stream(
         self,
@@ -109,9 +114,16 @@ class OpenAIChatEngine:
         return text
 
     async def generate_text(
-        self, prompt: str, *, system: str | None = None, images: Sequence[bytes] | None = None
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        images: Sequence[bytes] | None = None,
+        max_tokens: int | None = None,
     ) -> str:
-        return await self._complete(prompt, system=system or SYSTEM_PROMPT, json_mode=False, images=images)
+        return await self._complete(
+            prompt, system=system or SYSTEM_PROMPT, json_mode=False, images=images, max_tokens=max_tokens
+        )
 
     async def generate_text_stream(
         self,
@@ -130,7 +142,13 @@ class OpenAIChatEngine:
         return True
 
     def build_body(
-        self, prompt: str, *, system: str, json_mode: bool, images: Sequence[bytes] | None = None
+        self,
+        prompt: str,
+        *,
+        system: str,
+        json_mode: bool,
+        images: Sequence[bytes] | None = None,
+        max_tokens: int | None = None,
     ) -> dict[str, object]:
         user_content: object = prompt
         if images:
@@ -148,14 +166,24 @@ class OpenAIChatEngine:
         }
         if json_mode:
             body["response_format"] = {"type": "json_object"}
+        if max_tokens is not None:
+            # Chat Completions: max_tokens está obsoleto; max_completion_tokens conta também o raciocínio
+            # (referência da API, lida em 2026-12-04).
+            body["max_completion_tokens"] = max_tokens
         return body
 
     async def _complete(
-        self, prompt: str, *, system: str, json_mode: bool, images: Sequence[bytes] | None = None
+        self,
+        prompt: str,
+        *,
+        system: str,
+        json_mode: bool,
+        images: Sequence[bytes] | None = None,
+        max_tokens: int | None = None,
     ) -> str:
         if not self.is_ready():
             raise RuntimeError("Informe a chave da API OpenAI nas preferências.")
-        body = self.build_body(prompt, system=system, json_mode=json_mode, images=images)
+        body = self.build_body(prompt, system=system, json_mode=json_mode, images=images, max_tokens=max_tokens)
         async with httpx.AsyncClient(timeout=180.0, verify=ssl_verify()) as client:
             for _attempt in range(len(_TUNING_PARAMS) + 1):
                 response = await client.post(
@@ -182,6 +210,32 @@ class OpenAIChatEngine:
             return ""
         message = choices[0].get("message") or {}
         return str(message.get("content") or "")
+
+
+    async def responses(self, body: dict) -> dict:
+        """Pesquisa do Conselheiro: POST no Responses API. Todo erro tem texto fixo (no máximo o código HTTP):
+        nem a chave, nem o corpo enviado, nem o corpo recebido vão para a mensagem ou para o log."""
+        if not self.is_ready():
+            raise RuntimeError("OpenAI web search: no key")
+        try:
+            async with httpx.AsyncClient(
+                timeout=RESPONSES_TIMEOUT_S, verify=ssl_verify(), transport=self.transport
+            ) as client:
+                response = await client.post(
+                    OPENAI_RESPONSES_URL, headers={"Authorization": f"Bearer {self.api_key.strip()}"}, json=body
+                )
+        except httpx.HTTPError:
+            raise RuntimeError("OpenAI web search: network error") from None
+        if response.status_code >= 400:
+            log.warning("openai responses failed status=%s", response.status_code)
+            raise RuntimeError(f"OpenAI web search: HTTP {response.status_code}")
+        try:
+            payload = response.json()
+        except ValueError:
+            raise RuntimeError("OpenAI web search: invalid JSON") from None
+        if not isinstance(payload, dict):
+            raise TypeError("OpenAI web search: invalid JSON")
+        return payload
 
 
 def _data_url(data: bytes) -> str:

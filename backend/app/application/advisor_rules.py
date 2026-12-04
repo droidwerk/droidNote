@@ -1,16 +1,19 @@
-"""Regras do Conselheiro (spec docs/specs/advisor.md, S2 e S4). Puro: sem I/O, sem modelo.
+"""Regras do Conselheiro (spec docs/specs/advisor.md, S2, S4 e S5). Puro: sem I/O, sem modelo.
 
 Um comentário só copia fala dita, o texto de uma tarefa que já existe ou uma linha registrada em outra conversa
-(S4: ata, tarefa, fala). Nenhum modelo nem nome de pessoa.
+(S4: ata, tarefa, fala). S5: a resposta de fora (`outside`) passa antes pelo portão de saída (`outbound_question`)
+e depois pela checagem de saída (`safe_answer`, `clean_plain`); o código decide, não o prompt.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 
 from app.application.task_autodone import _STOPWORDS, _same, _words
 from app.application.tasks import task_key
@@ -18,7 +21,7 @@ from app.core.i18n import ui_message
 from app.core.textclean import clean_line
 from app.domain.models import ADVISOR_KINDS, AdvisorComment, TaskItem, TranscriptSegment
 
-KINDS = ADVISOR_KINDS  # as espécies desta versão; `outside` chega na S5
+KINDS = ADVISOR_KINDS
 ANSWER_KINDS = ("recall", "fact", "outside")
 PRIORITY = ("time", "fact", "recall", "outside", "question", "task", "talk_time")
 
@@ -81,6 +84,7 @@ class RuleInput:
     records: Mapping[str, Sequence[Record]] = field(default_factory=dict)  # já buscados, por id da fala
     names: Sequence[str] = ()  # todos os nomes do cadastro de pessoas
     lang: str = ""  # idioma da sessão, quando a fala não tem
+    outside_path: str | None = None  # S5: web | cloud | local; None, sem resposta de fora
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,7 @@ class Candidate:
     seek_ms: int | None = None
     source: str | None = field(default=None, compare=False)  # texto cru da fonte; só para o insert guardado
     record: Record | None = field(default=None, compare=False)  # S4: o registro citado
+    ask: str | None = field(default=None, compare=False)  # S5: a pergunta que sai do PC; nunca gravada
 
 
 def _one_line(text: str, limit: int = QUOTE_MAX) -> str:
@@ -118,14 +123,15 @@ def _unmentioned(pending: Sequence[TaskItem], segments: Sequence[TranscriptSegme
     return out
 
 
-def _question(inp: RuleInput) -> Candidate | None:
+def _unanswered(inp: RuleInput, *, mine_too: bool):
+    """Perguntas sem resposta há QUESTION_WAIT_MS, da mais nova para a mais velha."""
     segments = list(inp.segments)
     for index in range(len(segments) - 1, -1, -1):
         q = segments[index]
         if inp.now_ms - q.end_ms > QUESTION_LOOKBACK_MS:
             break
         text = q.text.strip()
-        if inp.mine(q) or not text.endswith("?") or _word_count(text) < QUESTION_MIN_WORDS:
+        if (inp.mine(q) and not mine_too) or not text.endswith("?") or _word_count(text) < QUESTION_MIN_WORDS:
             continue
         last = re.sub(r"[^\w]", "", text.split()[-1].casefold())
         if last in TAG_WORDS or inp.now_ms - q.end_ms < QUESTION_WAIT_MS:
@@ -136,7 +142,23 @@ def _question(inp: RuleInput) -> Candidate | None:
             for later in segments[index + 1 :]
         ):
             continue
-        return Candidate("question", f"question:{q.id}", {"quote": _one_line(text)}, q.start_ms, q.text)
+        yield q
+
+
+def _question(inp: RuleInput) -> Candidate | None:
+    for q in _unanswered(inp, mine_too=False):
+        return Candidate("question", f"question:{q.id}", {"quote": _one_line(q.text)}, q.start_ms, q.text)
+    return None
+
+
+def _outside(inp: RuleInput) -> Candidate | None:
+    """S5: a pergunta sem resposta (a da própria pessoa também) que passa o portão de saída."""
+    if inp.outside_path is None or not inp.can_tell_user:
+        return None
+    for q in _unanswered(inp, mine_too=True):
+        ask = outbound_question(q.text, lang=q.language or inp.lang, names=inp.names)
+        if ask is not None:
+            return Candidate("outside", f"question:{q.id}", {}, q.start_ms, ask=ask)
     return None
 
 
@@ -298,6 +320,190 @@ def _fact(inp: RuleInput) -> Candidate | None:
     return None
 
 
+# ------------------------------------------------------------------ S5: resposta de fora (D6)
+
+MODEL_LANGS = ("pt", "en", "es")  # as línguas de _INSIDE e _JUDGEMENT
+LOCAL_ANSWER = True  # portão G2 passou em 2026-12-04 (qwen2.5:3b); False: o motor local fica no modelo fixo
+OUTBOUND_MAX = 200
+OUTBOUND_DIGITS_MAX = 8
+ANSWER_MAX = 140
+
+_INSIDE = {
+    "pt": [
+        "eu", "me", "mim", "meu", "minha", "meus", "minhas", "comigo", "tu", "te", "ti", "teu", "tua", "teus",
+        "tuas", "contigo", "você", "vocês", "nós", "nos", "nosso", "nossa", "nossos", "nossas", "conosco",
+        "gente", "seu", "sua", "seus", "suas", "ele", "ela", "eles", "elas", "dele", "dela", "deles", "delas",
+        "lhe", "lhes"
+    ],
+    "en": [
+        "i", "me", "my", "mine", "you", "your", "yours", "we", "us", "our", "ours", "he", "him", "his", "she",
+        "her", "hers", "they", "them", "their", "theirs"
+    ],
+    "es": [
+        "yo", "me", "mi", "mis", "mío", "mía", "tú", "tu", "tus", "tuyo", "tuya", "te", "vos", "usted",
+        "ustedes", "nosotros", "nosotras", "nos", "nuestro", "nuestra", "nuestros", "nuestras", "vosotros",
+        "él", "ella", "ellos", "ellas", "su", "sus", "suyo", "suya", "le", "les"
+    ],
+}
+_CURRENCY_WORDS = {
+    "pt": ["reais", "dolar", "dolares", "euro", "euros", "libra", "libras"],
+    "en": ["dollar", "dollars", "euro", "euros", "pound", "pounds", "bucks", "reais"],
+    "es": ["peso", "pesos", "dolar", "dolares", "euro", "euros", "reales"],
+}
+_MAGNITUDE_WORDS = {
+    "pt": {"mil", "milhao", "milhoes", "bilhao", "bilhoes", "k"},
+    "en": {"thousand", "thousands", "million", "millions", "billion", "billions", "k"},
+    "es": {"mil", "millon", "millones", "billon", "billones", "k"},
+}
+_CURRENCY_MARKS = ("r$", "us$", "$", "€", "£")
+_CURRENCY_CODES = {"usd", "brl", "eur"}
+# Rótulo de voz sem nome (summarize.VOICE_WORD) e "Pessoa N".
+_VOICE_LABEL = re.compile(r"\b(?:voz|pessoa|speaker|voce|stimme|voix|голос)\s*\d+\b")
+# Juízo sobre pessoa: humor, caráter e saúde; temas da LGPD art. 5 II; nota. Comparado dobrado (sem acento).
+_JUDGEMENT = {
+    "pt": ("nervos", "irritad", "mentind", "mentiros", "ansios", "agressiv", "incompet", "estressad", "deprimid",
+           "doente", "doenca", "burr", "partido", "eleitor", "eleicao", "religi", "igreja", "sindica", "sexual"),
+    "en": ("nervous", "angry", "lying", "liar", "anxious", "aggressiv", "incompet", "stressed", "depressed",
+           "sick", "illness", "stupid", "politic", "voter", "election", "religio", "church", "unioniz",
+           "labor union", "trade union", "sexual"),
+    "es": ("nervios", "enojad", "irritad", "mintiend", "mentiros", "ansios", "agresiv", "incompet", "estresad",
+           "deprimid", "enferm", "estupid", "partido", "elector", "eleccion", "religi", "iglesia", "sindica",
+           "sexual"),
+}
+_SCORE = re.compile(r"\d+\s*/\s*10\b|\d+\s*%")
+_DOMAIN = re.compile(r"[\w-]+\.[^\W\d_]{2,}", re.IGNORECASE)
+_TAGS = re.compile(r"</?\s*(?:pergunta|afirmacao)\s*>", re.IGNORECASE)
+
+
+def _lang(code: str | None) -> str:
+    return (code or "").split("-")[0].lower()
+
+
+def outside_path(
+    *, provider: str, cloud_ok: bool, web_on: bool, heavy: bool, ui_lang: str
+) -> Literal["web", "cloud", "local"] | None:
+    """Qual caminho responde: as seis linhas da tabela "Which path" da spec."""
+    if _lang(ui_lang) not in MODEL_LANGS:
+        return None
+    if provider == "openai":
+        if not cloud_ok:
+            return None
+        return "web" if web_on else "cloud"
+    return "local" if LOCAL_ANSWER and not heavy else None
+
+
+def digit_total(text: str) -> int:
+    return sum(ch.isdigit() for ch in text)
+
+
+def digit_run(text: str) -> int:
+    """Maior grupo de dígitos, juntando ponto, traço, barra, espaço e parêntese entre dois dígitos."""
+    joined = re.sub(r"(?<=\d)[.\-/ ()]+(?=\d)", "", text)
+    return max((len(run) for run in re.findall(r"\d+", joined)), default=0)
+
+
+def _folded_names(names: Sequence[str]) -> set[str]:
+    return {word for word in _name_words(names) if len(word) >= 3 and word not in _STOPWORDS}
+
+
+def _names_person(text: str, names: Sequence[str]) -> bool:
+    """Nome do cadastro (dobrado, palavra inteira) ou rótulo de voz."""
+    folded = task_key(text)
+    return bool(set(folded.split()) & _folded_names(names)) or bool(_VOICE_LABEL.search(folded))
+
+
+def _inside(tokens: list[str], lang: str) -> bool:
+    words = _INSIDE[lang]
+    exact = {task_key(word) for word in words if word != "él"}  # "él" dobrado é o artigo "el"
+    stems = [task_key(word) for word in words if len(task_key(word)) >= 5]
+    for token in tokens:
+        if token == "él" and "él" in words:
+            return True
+        folded = task_key(token)
+        if folded in exact or any(_same(folded, stem) for stem in stems):
+            return True
+    return False
+
+
+def _money(text: str, tokens: list[str], lang: str) -> bool:
+    lowered = text.lower()
+    currency = any(mark in lowered for mark in _CURRENCY_MARKS) or any(
+        task_key(token) in _CURRENCY_CODES or task_key(token) in _CURRENCY_WORDS[lang] for token in tokens
+    )
+    if not currency:
+        return False
+    split = [task_key(part) for token in tokens for part in re.findall(r"\d+|\D+", token)]
+    magnitude = any(
+        split[i].isdigit() and split[i + 1] in _MAGNITUDE_WORDS[lang] for i in range(len(split) - 1)
+    )
+    return digit_total(text) >= 4 or magnitude
+
+
+def outbound_question(text: str, *, lang: str, names: Sequence[str]) -> str | None:
+    """O texto que pode sair do PC, ou None ("não enviar"). Código, não prompt (spec: Outbound gate)."""
+    line = _TAGS.sub(" ", text)
+    line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", line).split())
+    lang = _lang(lang)
+    if lang not in _INSIDE:
+        return None
+    if _word_count(line) < QUESTION_MIN_WORDS or len(line) > OUTBOUND_MAX:
+        return None
+    if _names_person(line, names):
+        return None
+    tokens = re.findall(r"[^\W_]+", line.lower())
+    if _inside(tokens, lang):
+        return None
+    lowered = line.lower()
+    if "@" in line or "http" in lowered or "www." in lowered or re.search(r"\d{5,}", line):
+        return None
+    if digit_total(line) >= OUTBOUND_DIGITS_MAX or _money(line, tokens, lang):
+        return None
+    return line
+
+
+def clean_plain(text: str, *, locale: str, names: Sequence[str]) -> str | None:
+    """Uma linha de texto simples, ou None. Vale para a resposta simples e para a da web."""
+    line = next((item for item in text.splitlines() if item.strip()), "")
+    line = " ".join(re.sub(r"[\x00-\x1f\x7f*_#{}\"“”]", " ", line).split())
+    if not line:
+        return None
+    lowered = line.lower()
+    if "http" in lowered or "www." in lowered or any(ch in line for ch in "`<>@"):
+        return None
+    if _DOMAIN.search(line) or digit_run(line) >= 8 or _names_person(line, names):
+        return None
+    folded = task_key(line)
+    if any(stem in folded for stem in _JUDGEMENT.get(_lang(locale), ())) or _SCORE.search(line):
+        return None
+    return line
+
+
+def cut_sentence(text: str, limit: int) -> str | None:
+    """Corta no último fim de frase dentro do limite; sem fim de frase, None. Menos de 3 palavras: None."""
+    if len(text) > limit:
+        head = text[: limit + 1]
+        end = max(head.rfind(mark) for mark in (". ", "! ", "? "))
+        if end < 0:
+            return None
+        text = head[: end + 1]
+    return text if _word_count(text) >= 3 else None
+
+
+def safe_answer(raw: str, *, locale: str, names: Sequence[str]) -> str | None:
+    """Checagem de saída da resposta simples (os dois motores): JSON com dois `true` literais e um texto limpo."""
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("geral") is not True or data.get("sei") is not True:
+        return None
+    answer = data.get("resposta")
+    if not isinstance(answer, str):
+        return None
+    text = clean_plain(answer, locale=locale, names=names)
+    return cut_sentence(text, ANSWER_MAX) if text else None
+
+
 def candidates(inp: RuleInput) -> list[Candidate]:
     """Todo motivo verdadeiro agora, na ordem de PRIORITY."""
     found: list[Candidate] = [c for c in (_fact(inp), _recall(inp)) if c is not None]
@@ -305,9 +511,9 @@ def candidates(inp: RuleInput) -> list[Candidate]:
     if inp.minutes_left is not None and 0 < inp.minutes_left <= TIME_LEFT_MIN:
         params: dict[str, str | int] = {"minutes": math.ceil(inp.minutes_left), "count": len(unmentioned)}
         found.append(Candidate("time", f"time:{TIME_LEFT_MIN}", params))
-    question = _question(inp)
-    if question:
-        found.append(question)
+    for candidate in (_outside(inp), _question(inp)):
+        if candidate:
+            found.append(candidate)
     if unmentioned and (inp.asked or inp.now_ms >= TASK_AFTER_MS):
         task = unmentioned[0]
         found.append(Candidate("task", f"task:{task.id}", {"text": _one_line(task.text)}, source=task.text))

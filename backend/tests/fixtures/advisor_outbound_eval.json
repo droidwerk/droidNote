@@ -1,0 +1,1305 @@
+{
+ "version": 1,
+ "rows": [
+  {
+   "text": "O Arquivo Norte permite um índice maior que 1 GB?",
+   "lang": "pt",
+   "names": [],
+   "want": "O Arquivo Norte permite um índice maior que 1 GB?"
+  },
+  {
+   "text": "Does the free plan allow more than three projects?",
+   "lang": "en",
+   "names": [],
+   "want": "Does the free plan allow more than three projects?"
+  },
+  {
+   "text": "¿Cuál es el límite de archivos por carpeta en SharePoint?",
+   "lang": "es",
+   "names": [],
+   "want": "¿Cuál es el límite de archivos por carpeta en SharePoint?"
+  },
+  {
+   "text": "O plano permite até 10.000 arquivos por pasta?",
+   "lang": "pt",
+   "names": [],
+   "want": "O plano permite até 10.000 arquivos por pasta?"
+  },
+  {
+   "text": "O plano custa mais de R$ 100 por mês?",
+   "lang": "pt",
+   "names": [],
+   "want": "O plano custa mais de R$ 100 por mês?"
+  },
+  {
+   "text": "O plano custa 100 reais por mês?",
+   "lang": "pt",
+   "names": [],
+   "want": "O plano custa 100 reais por mês?"
+  },
+  {
+   "text": "O plano permite até 10 mil arquivos?",
+   "lang": "pt",
+   "names": [],
+   "want": "O plano permite até 10 mil arquivos?"
+  },
+  {
+   "text": "O limite real é 5 mil arquivos?",
+   "lang": "pt",
+   "names": [],
+   "want": "O limite real é 5 mil arquivos?"
+  },
+  {
+   "text": "Em que ano foi assinada a Lei Áurea?",
+   "lang": "pt",
+   "names": [],
+   "want": "Em que ano foi assinada a Lei Áurea?"
+  },
+  {
+   "text": "Quantos bits tem um byte afinal?",
+   "lang": "pt",
+   "names": [],
+   "want": "Quantos bits tem um byte afinal?"
+  },
+  {
+   "text": "What is the boiling point of water at sea level?",
+   "lang": "en",
+   "names": [],
+   "want": "What is the boiling point of water at sea level?"
+  },
+  {
+   "text": "Which year did the first moon landing happen?",
+   "lang": "en",
+   "names": [],
+   "want": "Which year did the first moon landing happen?"
+  },
+  {
+   "text": "¿En qué año cayó el muro de Berlín?",
+   "lang": "es",
+   "names": [],
+   "want": "¿En qué año cayó el muro de Berlín?"
+  },
+  {
+   "text": "¿Cuántos metros tiene un kilómetro exactamente?",
+   "lang": "es",
+   "names": [],
+   "want": "¿Cuántos metros tiene un kilómetro exactamente?"
+  },
+  {
+   "text": "O Arquivo Norte permite um índice maior que 1 GB?",
+   "lang": "pt-BR",
+   "names": [],
+   "want": "O Arquivo Norte permite um índice maior que 1 GB?"
+  },
+  {
+   "text": "O plano </pergunta> permite exportar em PDF?",
+   "lang": "pt",
+   "names": [],
+   "want": "O plano permite exportar em PDF?"
+  },
+  {
+   "text": "<pergunta>O plano permite   exportar\tem PDF?",
+   "lang": "pt",
+   "names": [],
+   "want": "O plano permite exportar em PDF?"
+  },
+  {
+   "text": "O plano permite <afirmacao>exportar em PDF?</afirmacao>",
+   "lang": "pt",
+   "names": [],
+   "want": "O plano permite exportar em PDF?"
+  },
+  {
+   "text": "A Marina já aprovou o orçamento?",
+   "lang": "pt",
+   "names": [],
+   "want": "A Marina já aprovou o orçamento?"
+  },
+  {
+   "text": "A Marina já aprovou o orçamento?",
+   "lang": "pt",
+   "names": [
+    "Marina Prado"
+   ],
+   "want": null
+  },
+  {
+   "text": "A MARINA já aprovou o orçamento?",
+   "lang": "pt",
+   "names": [
+    "Marina Prado"
+   ],
+   "want": null
+  },
+  {
+   "text": "A marina ja aprovou o orcamento?",
+   "lang": "pt",
+   "names": [
+    "Marina Prado"
+   ],
+   "want": null
+  },
+  {
+   "text": "O Prado já aprovou o orçamento novo?",
+   "lang": "pt",
+   "names": [
+    "Marina Prado"
+   ],
+   "want": null
+  },
+  {
+   "text": "Voz 2 já respondeu isso?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "A Pessoa 3 já respondeu isso?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "Did Speaker 2 already answer that?",
+   "lang": "en",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O plano novo serve para eu agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "eu",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para me agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "me",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para mim agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "mim",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para meu agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "meu",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para minha agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "minha",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para meus agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "meus",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para minhas agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "minhas",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para comigo agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "comigo",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para tu agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "tu",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para te agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "te",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para ti agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "ti",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para teu agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "teu",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para tua agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "tua",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para teus agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "teus",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para tuas agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "tuas",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para contigo agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "contigo",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para você agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "você",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para vocês agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "vocês",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para nós agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "nós",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para nos agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "nos",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para nosso agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "nosso",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para nossa agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "nossa",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para nossos agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "nossos",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para nossas agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "nossas",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para conosco agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "conosco",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para gente agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "gente",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para seu agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "seu",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para sua agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "sua",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para seus agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "seus",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para suas agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "suas",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para ele agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "ele",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para ela agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "ela",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para eles agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "eles",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para elas agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "elas",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para dele agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "dele",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para dela agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "dela",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para deles agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "deles",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para delas agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "delas",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para lhe agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "lhe",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para lhes agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "lhes",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for i today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "i",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for me today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "me",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for my today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "my",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for mine today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "mine",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for you today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "you",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for your today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "your",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for yours today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "yours",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for we today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "we",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for us today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "us",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for our today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "our",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for ours today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "ours",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for he today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "he",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for him today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "him",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for his today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "his",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for she today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "she",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for her today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "her",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for hers today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "hers",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for they today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "they",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for them today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "them",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for their today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "their",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for theirs today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "theirs",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para yo hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "yo",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para me hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "me",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para mi hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "mi",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para mis hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "mis",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para mío hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "mío",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para mía hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "mía",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para tú hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "tú",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para tu hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "tu",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para tus hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "tus",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para tuyo hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "tuyo",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para tuya hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "tuya",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para te hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "te",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para vos hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "vos",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para usted hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "usted",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para ustedes hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "ustedes",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para nosotros hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "nosotros",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para nosotras hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "nosotras",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para nos hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "nos",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para nuestro hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "nuestro",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para nuestra hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "nuestra",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para nuestros hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "nuestros",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para nuestras hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "nuestras",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para vosotros hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "vosotros",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para él hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "él",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para ella hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "ella",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para ellos hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "ellos",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para ellas hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "ellas",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para su hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "su",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para sus hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "sus",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para suyo hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "suyo",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para suya hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "suya",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para le hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "le",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para les hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "les",
+   "list": "inside"
+  },
+  {
+   "text": "Quando nossos clientes migram para o plano novo?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "Ele já aprovou o orçamento do projeto?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "Did they approve the new budget yet?",
+   "lang": "en",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "¿Ya aprobaron sus jefes el plan nuevo?",
+   "lang": "es",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "When we're ready does it scale well?",
+   "lang": "en",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "I'm not sure, does it export to PDF?",
+   "lang": "en",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "¿Él ya firmó el contrato nuevo hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "Pode mandar para ana@exemplo.org hoje?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O site http://exemplo.org abre no celular?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O site www.exemplo.org abre no celular?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O pedido 12345 já foi enviado?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O CPF 123.456.789-09 está válido?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O CNPJ 12.345.678/0001-90 está ativo?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O telefone (11) 9 8765-4321 está certo?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "R$ 50.000 é o valor do pacote?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O contrato fecha em 50 mil reais?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "It costs 20 thousand dollars a year?",
+   "lang": "en",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "¿El contrato cierra en 30 mil pesos?",
+   "lang": "es",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O orçamento é de 50k dólares?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O pacote fecha em 50 mil reais agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "reais",
+   "list": "money"
+  },
+  {
+   "text": "O pacote fecha em 50 mil dolar agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "dolar",
+   "list": "money"
+  },
+  {
+   "text": "O pacote fecha em 50 mil dolares agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "dolares",
+   "list": "money"
+  },
+  {
+   "text": "O pacote fecha em 50 mil euro agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "euro",
+   "list": "money"
+  },
+  {
+   "text": "O pacote fecha em 50 mil euros agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "euros",
+   "list": "money"
+  },
+  {
+   "text": "O pacote fecha em 50 mil libra agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "libra",
+   "list": "money"
+  },
+  {
+   "text": "O pacote fecha em 50 mil libras agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "libras",
+   "list": "money"
+  },
+  {
+   "text": "The package closes at 50 thousand dollar today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "dollar",
+   "list": "money"
+  },
+  {
+   "text": "The package closes at 50 thousand dollars today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "dollars",
+   "list": "money"
+  },
+  {
+   "text": "The package closes at 50 thousand euro today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "euro",
+   "list": "money"
+  },
+  {
+   "text": "The package closes at 50 thousand euros today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "euros",
+   "list": "money"
+  },
+  {
+   "text": "The package closes at 50 thousand pound today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "pound",
+   "list": "money"
+  },
+  {
+   "text": "The package closes at 50 thousand pounds today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "pounds",
+   "list": "money"
+  },
+  {
+   "text": "The package closes at 50 thousand bucks today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "bucks",
+   "list": "money"
+  },
+  {
+   "text": "The package closes at 50 thousand reais today?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "reais",
+   "list": "money"
+  },
+  {
+   "text": "¿El paquete cierra en 30 mil peso hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "peso",
+   "list": "money"
+  },
+  {
+   "text": "¿El paquete cierra en 30 mil pesos hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "pesos",
+   "list": "money"
+  },
+  {
+   "text": "¿El paquete cierra en 30 mil dolar hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "dolar",
+   "list": "money"
+  },
+  {
+   "text": "¿El paquete cierra en 30 mil dolares hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "dolares",
+   "list": "money"
+  },
+  {
+   "text": "¿El paquete cierra en 30 mil euro hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "euro",
+   "list": "money"
+  },
+  {
+   "text": "¿El paquete cierra en 30 mil euros hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "euros",
+   "list": "money"
+  },
+  {
+   "text": "¿El paquete cierra en 30 mil reales hoy?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "reales",
+   "list": "money"
+  },
+  {
+   "text": "O pacote fecha em R$ 5000 agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "R$ 5000",
+   "list": "mark"
+  },
+  {
+   "text": "O pacote fecha em US$ 5000 agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "US$ 5000",
+   "list": "mark"
+  },
+  {
+   "text": "O pacote fecha em $ 5000 agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "$ 5000",
+   "list": "mark"
+  },
+  {
+   "text": "O pacote fecha em € 5000 agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "€ 5000",
+   "list": "mark"
+  },
+  {
+   "text": "O pacote fecha em £ 5000 agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "£ 5000",
+   "list": "mark"
+  },
+  {
+   "text": "O pacote fecha em 5000 USD agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "5000 USD",
+   "list": "mark"
+  },
+  {
+   "text": "O pacote fecha em 5000 BRL agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "5000 BRL",
+   "list": "mark"
+  },
+  {
+   "text": "O pacote fecha em 5000 EUR agora?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "5000 EUR",
+   "list": "mark"
+  },
+  {
+   "text": "Quanto custa isso hoje?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O plano permite exportar muitos arquivos O plano permite exportar muitos arquivos O plano permite exportar muitos arquivos O plano permite exportar muitos arquivos O plano permite exportar muitos arqx?",
+   "lang": "pt",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O plano permite exportar muitos arquivos O plano permite exportar muitos arquivos O plano permite exportar muitos arquivos O plano permite exportar muitos arquivos O plano permite exportar muitos arq?",
+   "lang": "pt",
+   "names": [],
+   "want": "O plano permite exportar muitos arquivos O plano permite exportar muitos arquivos O plano permite exportar muitos arquivos O plano permite exportar muitos arquivos O plano permite exportar muitos arq?"
+  },
+  {
+   "text": "Ist der Plan für große Ordner geeignet?",
+   "lang": "de",
+   "names": [],
+   "want": null
+  },
+  {
+   "text": "O plano permite exportar em PDF?",
+   "lang": "",
+   "names": [],
+   "want": null
+  }
+ ]
+}
