@@ -6,6 +6,7 @@ export const pt = {
     save: "Salvar",
     saving: "Salvando…",
     saved: "Salvo",
+    offline: "Não consegui falar com o DroidNote. Ele pode estar reiniciando; tente de novo em instantes.",
     delete: "Apagar",
     retry: "Tentar de novo",
     loading: "Carregando…",

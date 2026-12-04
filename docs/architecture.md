@@ -146,6 +146,8 @@ Atalhos: `Ctrl+K` busca em tudo (falas, sessões, comandos) e abre a sessão no 
 
 A UI não persiste o domínio. Persistência e motores estão no sidecar.
 
+Sidecar fora do ar (reiniciando, porta fechada): `shared/api/network.ts` troca o "Failed to fetch" do WebView pelo aviso `common.offline`, ainda como `TypeError` para o boot e o chat reconhecerem rede. GET tenta de novo uma vez após 700 ms; escrita (POST/PUT/PATCH/DELETE) nunca repete. Teste: `cd desktop && node --test src/shared/api/network.test.mjs`.
+
 ## Trade-offs
 
 - **Sidecar Python em vez de ASR em Rust.** Whisper/Ollama/FastAPI já existiam no backend. Custo: dois processos e o NSIS precisa matar os dois.
