@@ -125,8 +125,16 @@ def _summary_markdown(summary: Summary | None, locale: str | None) -> str:
     return "\n".join(lines)
 
 
+def exportable(comments: Sequence[AdvisorComment]) -> list[AdvisorComment]:
+    """Comentário que cita outra conversa nunca sai na exportação (PDF, Word, Markdown, JSON), em nenhum modo.
+    ponytail: sem opção; um "Incluir o que veio de outras reuniões" desmarcado só quando alguém pedir."""
+    return [item for item in comments if item.source_session_id is None]
+
+
 def advisor_markdown(comments: Sequence[AdvisorComment], locale: str | None) -> str:
-    """Seção do Conselheiro: montada na hora de mostrar ou exportar, nunca gravada no texto da ata."""
+    """Seção do Conselheiro: montada na hora de exportar, nunca gravada no texto da ata. Markdown, PDF e Word
+    passam por aqui, então exportable vale para os três."""
+    comments = exportable(comments)
     if not comments:
         return ""
     lines = [f"## {ui_message(locale, 'export_advisor')}", ui_message(locale, "export_advisor_note"), ""]

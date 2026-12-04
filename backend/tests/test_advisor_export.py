@@ -16,7 +16,7 @@ from app.application.memory import MemoryService
 from app.application.sessions import SessionService
 from app.application.summarize import SummarizeService
 from app.application.tasks import TaskService
-from app.domain.models import AdvisorComment, Summary
+from app.domain.models import AdvisorComment, Session, Summary
 from app.infrastructure.persistence.sqlite import new_id
 from tests.conftest import auth
 from tests.test_mindmap_memory import MEMORY_JSON, _RecordingLlm, _series, _speech, _store, _summary
@@ -121,3 +121,116 @@ async def test_c31_no_advisor_text_in_other_prompts(tmp_path) -> None:
     prompts = chat_llm.prompts + sum_llm.prompts + memory._llm.prompts
     assert prompts and not any(mark in prompt for prompt in prompts)
     assert mark not in (await store.get_summary(current.id)).notes_markdown
+
+
+# ================================================================ S4: C57 (comentário que cita outra reunião)
+
+RECALL_MARK = "ZZ-RECALL-MARK entrega da proposta"
+TITLE_A = "ZZ-TITLE-A"
+NOTES_A = f"- {RECALL_MARK}\n"
+
+
+async def _recall_in(store, b_id: str) -> tuple[Session, AdvisorComment]:
+    started = datetime(2026, 11, 3, 10, 0, tzinfo=UTC)
+    a = Session(id=new_id(), title=TITLE_A, started_at=started, ended_at=started, status="stopped")
+    await store.create_session(a)
+    await store.save_summary(Summary(id=new_id(), session_id=a.id, highlights=[], decisions=[], action_items=[],
+                                     raw_text="", created_at=started, notes_markdown=NOTES_A))
+    comment = AdvisorComment(
+        id=new_id(), session_id=b_id, at_ms=5_000, kind="recall", text=f"Da ata de outra reunião: “{RECALL_MARK}”",
+        dedupe_key="question:r", origin="rule", created_at=datetime.now(tz=UTC), source_kind="minutes",
+        source_session_id=a.id, quote=RECALL_MARK,
+    )
+    assert await store.add_advisor_comment(comment, source_text=NOTES_A)
+    return a, comment
+
+
+def _clean(text: str) -> bool:
+    return RECALL_MARK not in text and TITLE_A not in text and "03/11/2026" not in text and "2026-11-03" not in text
+
+
+async def test_c57_never_exported(tmp_path) -> None:
+    store, current = await _with_comments(tmp_path)
+    await _recall_in(store, current.id)
+    service = SessionService(store)
+    session = await store.get_session(current.id)
+    segments = await store.list_segments(current.id)
+    summary = await store.get_summary(current.id)
+    comments = await store.list_advisor_comments(current.id)
+    assert {c.kind for c in comments} == {"question", "recall"}
+    for parts in ("all", "notes"):
+        md = await service.export_markdown(current.id, "pt", parts=parts)
+        pdf = _pdf_text(export_pdf(session, segments, summary, [], "pt", parts=parts, advisor=comments))
+        word = _docx_text(export_docx(session, segments, summary, [], "pt", parts=parts, advisor=comments))
+        assert TEXT_A in md and TEXT_A in word and "Quem paga o frete da amostra?" in pdf
+        assert _clean(md) and _clean(pdf) and _clean(word)
+
+
+async def test_c57_json_detail_and_hello(client: AsyncClient, app) -> None:
+    from app.api.v1.endpoints.ws import hello_payload
+
+    container = app.state.container
+    store = container.store
+    _previous, current = await _series(store)
+    await store.add_advisor_comment(_comment(current.id, 1000, TEXT_A, "question:a"))
+    a, _ = await _recall_in(store, current.id)
+    for parts in ("all", "notes"):
+        body = (await client.get(f"/sessions/{current.id}/export", headers=auth(),
+                                 params={"format": "json", "parts": parts})).json()
+        assert [c["text"] for c in body["advisor_comments"]] == [TEXT_A]
+        assert _clean(str(body["advisor_comments"]))
+    detail = (await client.get(f"/sessions/{current.id}", headers=auth())).json()
+    [recall] = [c for c in detail["advisor_comments"] if c["kind"] == "recall"]
+    assert recall["source"]["kind"] == "minutes" and recall["source"]["session_id"] == a.id
+    assert recall["source"]["title"] == TITLE_A and recall["source"]["started_at"].startswith("2026-11-03")
+    assert "quote" not in recall and "dedupe_key" not in recall
+
+    state = container.capture.state
+    await store.set_setting("advisor_mode", "quiet")
+    state.recording, state.session_id = True, current.id
+    try:
+        hello = (await hello_payload(container))["advisor"]["comments"]
+        assert [c["source"]["title"] for c in hello if c["kind"] == "recall"] == [TITLE_A]
+        await store.set_session_deleted(a.id, datetime.now(tz=UTC))
+        assert all(c["kind"] != "recall" for c in (await hello_payload(container))["advisor"]["comments"])
+    finally:
+        state.recording, state.session_id = False, None
+    detail = (await client.get(f"/sessions/{current.id}", headers=auth())).json()
+    assert [c["kind"] for c in detail["advisor_comments"]] == ["question"]
+
+
+async def test_c57_route_segment_edit_drops_quote(client: AsyncClient, app) -> None:
+    from app.domain.models import TranscriptSegment
+
+    store = app.state.container.store
+    _previous, b = await _series(store)
+    a = Session(id=new_id(), title="A", started_at=datetime.now(tz=UTC), ended_at=None, status="stopped")
+    await store.create_session(a)
+    spoken = "A entrega da proposta ao cliente ficou para o dia 15 ZZ-SPOKEN"
+    seg = TranscriptSegment(id=new_id(), session_id=a.id, start_ms=0, end_ms=4000, text=spoken)
+    await store.add_segment(seg)
+    await store.add_advisor_comment(AdvisorComment(
+        id=new_id(), session_id=b.id, at_ms=1, kind="recall", text=f"Dito em outra reunião: “{spoken}”",
+        dedupe_key="question:z", origin="rule", created_at=datetime.now(tz=UTC), source_kind="segment",
+        source_session_id=a.id, source_id=seg.id, source_ms=0, quote=spoken), source_text=spoken)
+    assert len((await client.get(f"/sessions/{b.id}", headers=auth())).json()["advisor_comments"]) == 1
+    response = await client.patch(f"/sessions/{a.id}/segments/{seg.id}", headers=auth(), json={"text": "outra fala"})
+    assert response.status_code == 200
+    assert (await client.get(f"/sessions/{b.id}", headers=auth())).json()["advisor_comments"] == []
+    markdown = (await client.get(f"/sessions/{b.id}/export", headers=auth(), params={"format": "markdown"})).text
+    assert "ZZ-SPOKEN" not in markdown
+
+
+async def test_c57_c31_recall_mark_not_in_prompts(tmp_path) -> None:
+    store = await _store(tmp_path)
+    _previous, current = await _series(store)
+    await _speech(store, current.id, [(1_000, "A tabela de clientes ficou pronta ontem.")])
+    await _recall_in(store, current.id)
+    memory = MemoryService(_RecordingLlm(MEMORY_JSON), store, BriefService(store))
+    chat_llm, sum_llm = _RecordingLlm(), _RecordingLlm()
+    await ChatService(chat_llm, store, memory=memory).ask("O que ficou combinado?", session_id=current.id)
+    await SummarizeService(sum_llm, store, TaskService(store), memory=memory).summarize(current.id)
+    await memory.compare(current.id)
+    prompts = chat_llm.prompts + sum_llm.prompts + memory._llm.prompts
+    assert prompts and not any("ZZ-RECALL-MARK" in prompt for prompt in prompts)
+    assert "ZZ-RECALL-MARK" not in (await store.get_summary(current.id)).notes_markdown

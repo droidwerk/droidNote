@@ -242,18 +242,25 @@ async def seed(
 
 
 async def _advisor_comments(store: SqliteStore, session_id: str, previous_id: str, segment_id: str, now: datetime) -> None:
-    """Três comentários do Conselheiro em `latest`, um por espécie ligada por padrão (critério C34)."""
-    from app.application.advisor_rules import Candidate, render
+    """Comentários do Conselheiro em `latest`: um por espécie ligada por padrão (critério C34) e, da S4, um
+    `recall` cuja fonte é uma tarefa da conversa `previous` (critério C59)."""
+    from app.application.advisor_rules import Candidate, Record, render
     from app.domain.models import AdvisorComment
 
-    task = next(item for item in await store.list_tasks(session_id=previous_id) if not item.done)
+    tasks = await store.list_tasks(session_id=previous_id)
+    task = next(item for item in tasks if not item.done)
+    done = next(item for item in tasks if item.done)
+    previous = await store.get_session(previous_id)
+    record = Record("task", previous_id, done.id, done.text, previous.started_at, raw=done.text)
     segment = await store.get_segment(segment_id)
     candidates = [
         (Candidate("task", f"task:{task.id}", {"text": task.text}), 60_000),
         (Candidate("question", f"question:{segment_id}", {"quote": segment.text}, segment.start_ms), 120_000),
+        (Candidate("recall", "question:seed-recall", {"quote": done.text}, 0, done.text, record), 180_000),
         (Candidate("time", "time:10", {"minutes": 10, "count": 0}), 1_200_000),
     ]
     for candidate, at_ms in candidates:
+        source = candidate.record
         await store.add_advisor_comment(
             AdvisorComment(
                 id=new_id(),
@@ -265,7 +272,12 @@ async def _advisor_comments(store: SqliteStore, session_id: str, previous_id: st
                 origin="rule",
                 created_at=now,
                 seek_ms=candidate.seek_ms,
-            )
+                source_kind=source.kind if source else None,
+                source_session_id=source.session_id if source else None,
+                source_id=source.source_id if source else None,
+                quote=candidate.params["quote"] if source else None,
+            ),
+            source_text=candidate.source,
         )
 
 
@@ -280,7 +292,7 @@ def main(argv: list[str] | None = None) -> None:
         default="base",
         help="series: mais 17 conversas em séries; empty: só as configurações, sem conversa (ignora --owners e --self)",
     )
-    parser.add_argument("--advisor", action="store_true", help="três comentários do Conselheiro na conversa latest")
+    parser.add_argument("--advisor", action="store_true", help="comentários do Conselheiro na conversa latest (um deles cita a conversa previous)")
     args = parser.parse_args(argv)
     ids = asyncio.run(
         seed(args.data_dir, owners=args.owners, self_mode=args.self_mode, recent=args.recent, advisor=args.advisor)

@@ -12,7 +12,7 @@ from app.api.v1.deps import AppContainer, get_container
 from app.application.mindmap import MindMapService, to_markdown
 from app.application.documents import MAX_BYTES, DocumentService
 from app.application.advisor import comment_out
-from app.application.export import export_docx, export_pdf
+from app.application.export import export_docx, export_pdf, exportable
 from app.application.memory import Memory, MemoryService
 from app.application.search import search_extras
 from app.application.speakers import UNSET
@@ -793,6 +793,8 @@ async def export_session(
             headers={"Content-Disposition": f'attachment; filename="{filename_base}.docx"'},
         )
     detail = await get_session(session_id, request, include=None)
+    keep = {item.id for item in exportable(await container.store.list_advisor_comments(session_id))}
+    detail.advisor_comments = [item for item in detail.advisor_comments if item.id in keep]
     return JSONResponse(
         content=json.loads(detail.model_dump_json()),
         headers={"Content-Disposition": f'attachment; filename="{filename_base}.json"'},

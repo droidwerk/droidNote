@@ -170,7 +170,7 @@ async def test_c28_c47_detail_and_delete(client: AsyncClient, app) -> None:
     detail = (await client.get(f"/sessions/{session.id}", headers=auth())).json()
     assert [c["id"] for c in detail["advisor_comments"]] == [early.id, late.id]
     assert set(detail["advisor_comments"][0]) == {"id", "session_id", "at_ms", "seek_ms", "kind", "text", "origin",
-                                                  "created_at", "worded"}
+                                                  "created_at", "worded", "source"}
 
     queue = await container.bus.subscribe()
     try:
@@ -202,3 +202,35 @@ async def test_c44_segment_edit_through_route(client: AsyncClient, app) -> None:
     assert detail["advisor_comments"] == []
     markdown = (await client.get(f"/sessions/{session.id}/export", headers=auth(), params={"format": "markdown"})).text
     assert "schema do pedido" not in markdown
+
+
+# ------------------------------------------------------------------ C57 (S4): verificação com recall
+
+
+async def test_c57_check_returns_recall_with_source(client: AsyncClient, app) -> None:
+    from app.application.advisor_recall import AdvisorRecall
+    from app.domain.models import Summary
+
+    container = app.state.container
+    store = container.store
+    a = await _session(store, "Kickoff do projeto")
+    notes = "- **Entrega da proposta ao cliente no dia 15**\n"
+    await store.save_summary(Summary(id=new_id(), session_id=a.id, highlights=[], decisions=[], action_items=[],
+                                     raw_text="", created_at=datetime.now(tz=UTC), notes_markdown=notes))
+    b = await _session(store, status="recording")
+    await store.add_segment(TranscriptSegment(
+        id=new_id(), session_id=b.id, start_ms=0, end_ms=4000, language="pt", speaker_cluster="v1",
+        source="loopback", text="A entrega da proposta ao cliente ficou para qual dia?"))
+    container.advisor = AdvisorService(store, container.bus, container.capture, FakeBrief(),
+                                       ui_language=lambda: "pt", recall=AdvisorRecall(store))
+    await store.set_setting("advisor_mode", "ask")
+    state = container.capture.state
+    state.recording, state.session_id = True, b.id
+    try:
+        response = await client.post("/capture/advisor/check", headers=auth())
+    finally:
+        state.recording, state.session_id = False, None
+    [comment] = response.json()["comments"]
+    assert comment["kind"] == "recall" and comment["origin"] == "asked"
+    assert comment["source"]["session_id"] == a.id and comment["source"]["title"] == "Kickoff do projeto"
+    assert comment["source"]["kind"] == "minutes" and "quote" not in comment
