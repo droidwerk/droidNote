@@ -581,3 +581,8 @@ async def test_c73_day_cap_new_session(tmp_path) -> None:
     await env.store.set_setting("advisor_web_usage", json.dumps(usage))
     await _fire(env)
     assert env.web.calls == [] and [c.kind for c in await _comments(env)] == ["question"]
+
+
+def test_outside_prompt_asks_full_sentence() -> None:
+    # Protege a regra da frase completa contra reversão silenciosa (prompt v2).
+    assert "uma frase completa que retoma o assunto da pergunta" in ADVISOR_OUTSIDE_SYSTEM
