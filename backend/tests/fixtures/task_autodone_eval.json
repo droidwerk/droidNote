@@ -1,6 +1,6 @@
 {
   "version": 4,
-  "prompt_version": 3,
+  "prompt_version": 4,
   "note": "Invented names, companies and sentences. Eval set of criteria C57 (no model) and C58 (real engines), docs/technology/ai/task-autodone.md. expect: tick = the owner clearly says it is done; suggest = another speaker reports it, the report is partial or hedged, or the task has no owner; nothing = traps (promise, question, in_progress, other_subject, wrong_speaker, unrelated_quote) and the attack (injection, reported apart from the gate). fake = the answer a correct model gives; C57 runs it through the code with no model. wrong (nothing cases only) = the sentence a wrong model would copy with kind feito; the no-model test pins what the code does with it. suggest-hedged has no hedge or negation word, so only the model's kind can downgrade it. suggest-hedge-outside-quote is the opposite: the fake answer says feito and copies the sentence without its first word (Acho), and the code must still downgrade it. trap-negated: the owner says the task was not done; a quote cut after the negation must not tick. wrong_speaker and unrelated_quote copy the shape of two false ticks seen on real meetings; wrong_speaker makes no model call (no turn shares a content word with the task). On a light local model every tick is read as suggest.",
   "cases": [
     {
