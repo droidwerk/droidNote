@@ -3,7 +3,7 @@ import type { AdvisorComment, AdvisorKind, AdvisorSource } from "../../shared/ap
 import type { TranslateFn } from "../../shared/i18n/I18nProvider";
 
 export type AdvisorMode = "off" | "ask" | "auto" | "quiet";
-export type NoticeKey = "consent.advisor" | "consent.advisorCloud";
+export type NoticeKey = "consent.advisor" | "consent.advisorCloud" | "consent.advisorCloudWeb";
 
 const MODES: readonly AdvisorMode[] = ["off", "ask", "auto", "quiet"];
 
@@ -23,10 +23,39 @@ export function consentText(
   return advisorKey ? `${base} ${t(advisorKey)}` : base;
 }
 
-/** Frase que o aviso ganha: nenhuma desligado; com o motor da OpenAI, a da nuvem. */
-export function noticeKey(mode: AdvisorMode, provider: string | null | undefined): NoticeKey | null {
+/** Frase que o aviso ganha: nenhuma desligado; com o motor da OpenAI, a da nuvem.
+ *  `web` (Pesquisar na internet) só conta com a OpenAI e nos modos que comentam sozinhos. */
+export function noticeKey(mode: AdvisorMode, provider: string | null | undefined, web = false): NoticeKey | null {
   if (mode === "off") return null;
-  return provider === "openai" ? "consent.advisorCloud" : "consent.advisor";
+  if (provider !== "openai") return "consent.advisor";
+  return web && (mode === "auto" || mode === "quiet") ? "consent.advisorCloudWeb" : "consent.advisorCloud";
+}
+
+/** Línguas em que o modelo responde (MODEL_LANGS do backend). */
+const MODEL_LANGS: readonly string[] = ["pt", "en", "es"];
+
+export type OutsideNote =
+  | "advisor.outsideLang"
+  | "advisor.outsideNoKey"
+  | "advisor.outsideWeb"
+  | "advisor.outsideCloud"
+  | "advisor.outsideLocal"
+  | "advisor.outsideWeak";
+
+/** Gêmea de outside_path: uma linha sob o tipo "resposta de fora" dizendo de onde a resposta vem.
+ *  `cloudOk` = chave guardada e aviso da OpenAI aceito. */
+export function outsideNote(input: { provider: string | null | undefined; cloudOk: boolean; web: boolean; heavy: boolean; lang: string }): OutsideNote {
+  if (!MODEL_LANGS.includes(input.lang)) return "advisor.outsideLang";
+  if (input.provider === "openai") {
+    if (!input.cloudOk) return "advisor.outsideNoKey";
+    return input.web ? "advisor.outsideWeb" : "advisor.outsideCloud";
+  }
+  return input.heavy ? "advisor.outsideWeak" : "advisor.outsideLocal";
+}
+
+/** "Pesquisar na internet": só com o motor da OpenAI; no local fica visível, desativado, com o motivo. */
+export function webSwitch(provider: string | null | undefined): "local" | "ready" {
+  return provider === "openai" ? "ready" : "local";
 }
 
 /** Antes da S2 "Comenta sozinho" e "Só anota" ainda não fazem nada: aparecem como "Só quando eu chamar". */
@@ -51,9 +80,9 @@ export function refusedAsk(
   return { answer: before, question: typed ? question : "" };
 }
 
-/** Tipos da S4, na ordem da tela. "Você falando há muito tempo" vem desligado. */
-export const ADVISOR_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "talk_time", "recall", "fact"];
-export const DEFAULT_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "recall", "fact"];
+/** Tipos da S5, na ordem da tela. "Você falando há muito tempo" vem desligado. */
+export const ADVISOR_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "talk_time", "recall", "fact", "outside"];
+export const DEFAULT_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "recall", "fact", "outside"];
 
 /** Tipos que respondem com uma fonte ou um trecho: o balão diz o nome do tipo antes do texto. */
 export const ANSWER_KINDS: readonly string[] = ["recall", "fact", "outside"];
@@ -61,6 +90,51 @@ export const ANSWER_KINDS: readonly string[] = ["recall", "fact", "outside"];
 function sourceFrom(value: unknown): AdvisorSource | null {
   const v = value as Partial<AdvisorSource> | null;
   return v && typeof v === "object" && typeof v.kind === "string" ? (v as AdvisorSource) : null;
+}
+
+const URL_MAX = 500;
+const HOST_MAX = 60;
+const HOST_CHARS = /^[a-z0-9.-]+$/;
+const LAST_LABEL = /^[a-z]{2,}$/;
+// Mesmo conjunto de quote(..., safe=_SAFE) do backend: o resto vira %XX, inclusive ( ) [ ] < >.
+const QUOTE_KEEP = /[A-Za-z0-9_.~\-/%:@!$&'*+,;=?]/;
+
+function quote(text: string): string {
+  return [...text].map((ch) => (QUOTE_KEEP.test(ch) ? ch : `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)).join("");
+}
+
+// urlencode do Python (quote_plus): mantém só letras, dígitos e _ . - ~.
+function formEncode(text: string): string {
+  return encodeURIComponent(text)
+    .replace(/%20/g, "+")
+    .replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+/** Endereço de uma fonte da web, pela mesma lista de safe_url do backend (fixture advisor_urls.json comum).
+ *  É a única porta de um endereço para openExternal: null para tudo que não é https público e limpo. */
+export function sourceLink(source: AdvisorSource | null | undefined): { href: string; host: string } | null {
+  const raw = source?.kind === "web" ? source.url : null;
+  if (typeof raw !== "string" || raw.length > URL_MAX || !/^[!-~]*$/.test(raw) || raw.includes("\\")) return null;
+  // O URL do navegador aceita "https:x.com", "https:///x.com" e "https://@x.com"; o urlsplit do backend não.
+  const netloc = /^https:\/\/([^/?#]*)/i.exec(raw)?.[1];
+  if (!netloc || netloc.includes("@")) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const host = netloc.replace(/:\d*$/, "").toLowerCase();
+  const port = /:(\d*)$/.exec(netloc)?.[1] ?? "";
+  if (url.protocol !== "https:" || url.username || url.password || !["", "443"].includes(port)) return null;
+  if (url.hostname !== host || host.length > HOST_MAX || !HOST_CHARS.test(host) || !host.includes(".") || host === "localhost") return null;
+  if (!LAST_LABEL.test(host.slice(host.lastIndexOf(".") + 1))) return null; // também recusa toda forma numérica de IP
+  const query = [...url.searchParams]
+    .filter(([key]) => !key.startsWith("utm_"))
+    .map(([key, value]) => `${formEncode(key)}=${formEncode(value)}`)
+    .join("&");
+  // ponytail: o pathname do navegador resolve "/a/../b"; o backend não. Mesmo destino, texto diferente.
+  return { href: `https://${host}${quote(url.pathname)}${query ? `?${quote(query)}` : ""}`, host };
 }
 
 /** Linha da fonte: o título sozinho quando ele já traz a data. */

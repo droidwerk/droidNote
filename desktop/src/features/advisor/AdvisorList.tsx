@@ -3,7 +3,8 @@ import { useRef, useState } from "react";
 import type { AdvisorComment, AdvisorSource } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock, formatDay } from "../../shared/lib/format";
-import { sourceLabel } from "./advisorRules";
+import { openExternal } from "../../shared/lib/openExternal";
+import { sourceLabel, sourceLink } from "./advisorRules";
 
 export type OpenSource = (sessionId: string, atMs?: number) => void;
 
@@ -30,6 +31,26 @@ export function SourceLine({ source, onOpen }: { source: AdvisorSource | null | 
           {t("advisor.openSource")}
         </button>
       ) : null}
+    </p>
+  );
+}
+
+/** Fonte da web: botão de texto, nunca âncora. Só abre o que passou por `sourceLink`; sem ele, nada aparece.
+ *  O nome do site aparece inteiro (quebra a linha, sem reticências). */
+export function WebSource({ source }: { source: AdvisorSource | null | undefined }) {
+  const t = useT();
+  const link = sourceLink(source);
+  if (!link) return null;
+  return (
+    <p className="advisor-source is-web">
+      <button
+        type="button"
+        className="mini-link"
+        aria-label={t("advisor.sourceWebOpen", { host: link.host })}
+        onClick={() => void openExternal(link.href).catch(() => undefined)}
+      >
+        {t("advisor.sourceWeb", { host: link.host })}
+      </button>
     </p>
   );
 }
@@ -84,6 +105,7 @@ export function AdvisorList({
             </p>
             <p className="advisor-text">{item.text}</p>
             <SourceLine source={item.source} onOpen={onOpenSource} />
+            <WebSource source={item.source} />
             {(item.seek_ms !== null && onSeek) || (!compact && onDelete) ? (
               <p className="advisor-acts">
                 {item.seek_ms !== null && onSeek ? (

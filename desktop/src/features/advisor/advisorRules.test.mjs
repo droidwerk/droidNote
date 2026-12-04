@@ -1,5 +1,6 @@
 // Rodar: cd desktop && node --test src/features/advisor/advisorRules.test.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -14,11 +15,14 @@ import {
   mergeComments,
   modeFrom,
   noticeKey,
+  outsideNote,
   refusedAsk,
   settingsTabFrom,
   shownMode,
   sourceLabel,
+  sourceLink,
   unseenCount,
+  webSwitch,
 } from "./advisorRules.ts";
 
 const t = (key) => key;
@@ -174,7 +178,67 @@ test("S4 commentFrom guarda a fonte e descarta forma estranha", () => {
   assert.equal(commentFrom({ ...recall, source: { kind: 3 } }).source, null);
 });
 
-test("C59 seis tipos na S4: lembrança e fato ligados por padrão", () => {
-  assert.deepEqual(ADVISOR_KINDS, ["task", "time", "question", "talk_time", "recall", "fact"]);
-  assert.deepEqual(DEFAULT_KINDS, ["task", "time", "question", "recall", "fact"]);
+test("C34 sete tipos na S5: resposta de fora ligada por padrão", () => {
+  assert.deepEqual(ADVISOR_KINDS, ["task", "time", "question", "talk_time", "recall", "fact", "outside"]);
+  assert.deepEqual(DEFAULT_KINDS, ["task", "time", "question", "recall", "fact", "outside"]);
+});
+
+test("C61 (a) outsideNote: as seis linhas da tabela de outside_path", () => {
+  const base = { provider: "openai", cloudOk: true, web: false, heavy: false, lang: "pt" };
+  assert.equal(outsideNote({ ...base, lang: "de" }), "advisor.outsideLang");
+  assert.equal(outsideNote({ ...base, cloudOk: false, web: true }), "advisor.outsideNoKey");
+  assert.equal(outsideNote({ ...base, web: true, heavy: true }), "advisor.outsideWeb");
+  assert.equal(outsideNote({ ...base, heavy: true }), "advisor.outsideCloud");
+  assert.equal(outsideNote({ ...base, provider: "neste_pc", cloudOk: false, web: true }), "advisor.outsideLocal");
+  assert.equal(outsideNote({ ...base, provider: "neste_pc", heavy: true }), "advisor.outsideWeak");
+  assert.equal(outsideNote({ ...base, lang: "en" }), "advisor.outsideCloud");
+  assert.equal(outsideNote({ ...base, lang: "es", provider: "neste_pc" }), "advisor.outsideLocal");
+});
+
+test("C61 (b) webSwitch: dois estados", () => {
+  assert.equal(webSwitch("neste_pc"), "local");
+  assert.equal(webSwitch("openai"), "ready");
+  assert.equal(webSwitch(undefined), "local");
+});
+
+test("C61 (c) noticeKey com a pesquisa: só OpenAI, só auto e quiet", () => {
+  assert.equal(noticeKey("auto", "openai", true), "consent.advisorCloudWeb");
+  assert.equal(noticeKey("quiet", "openai", true), "consent.advisorCloudWeb");
+  assert.equal(noticeKey("ask", "openai", true), "consent.advisorCloud");
+  assert.equal(noticeKey("auto", "neste_pc", true), "consent.advisor");
+  assert.equal(noticeKey("off", "openai", true), null);
+  assert.equal(noticeKey("auto", "openai", false), "consent.advisorCloud");
+});
+
+test("C61 (d) sourceLink concorda com safe_url em cada linha do fixture", () => {
+  const url = new URL("../../../../backend/tests/fixtures/advisor_urls.json", import.meta.url);
+  const { rows } = JSON.parse(readFileSync(url, "utf8"));
+  assert.ok(rows.length >= 25);
+  for (const row of rows) {
+    const link = sourceLink({ kind: "web", url: row.url });
+    assert.deepEqual(link, row.ok ? { href: row.href, host: row.host } : null, JSON.stringify(row.url));
+  }
+  assert.equal(sourceLink({ kind: "web" }), null);
+  assert.equal(sourceLink({ kind: "web", url: null }), null);
+  assert.equal(sourceLink({ kind: "decision", url: "https://learn.example.com/a" }), null);
+  assert.equal(sourceLink(null), null);
+  assert.equal(sourceLink(undefined), null);
+});
+
+test("sourceLink: casos fora do fixture, mais estritos que o URL do navegador", () => {
+  for (const bad of [
+    "https:example.com/a",
+    "https:///example.com/a",
+    "https://@example.com/a",
+    "https://%61.com/a",
+    "https://example.com./a",
+    "https://example.com:0/a",
+  ]) {
+    assert.equal(sourceLink({ kind: "web", url: bad }), null, bad);
+  }
+  assert.deepEqual(sourceLink({ kind: "web", url: "https://example.com" }), { href: "https://example.com/", host: "example.com" });
+  assert.deepEqual(sourceLink({ kind: "web", url: "https://example.com/a?q=a%20b&utm_x=1" }), {
+    href: "https://example.com/a?q=a+b",
+    host: "example.com",
+  });
 });

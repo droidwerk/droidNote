@@ -371,9 +371,18 @@ export interface Settings {
   advisor_max?: 3 | 6 | 10;
   /** Segundos do balão; 0 = até fechar. */
   advisor_balloon_s?: 0 | 10 | 15 | 30;
+  /** "Pesquisar na internet": só vale com o motor da OpenAI. */
+  advisor_web?: boolean;
+  /** Tetos de pesquisas (só leitura), mostrados na dica do interruptor. */
+  advisor_web_day_max?: number;
+  advisor_web_session_max?: number;
+  /** Estilo da resposta de fora (modelo local ou OpenAI); nunca vai na pesquisa. */
+  advisor_instructions?: string;
+  advisor_tone?: "neutral" | "direct" | "warm";
+  advisor_length?: "short" | "normal";
 }
 
-export type AdvisorKind = "task" | "time" | "question" | "talk_time" | "recall" | "fact";
+export type AdvisorKind = "task" | "time" | "question" | "talk_time" | "recall" | "fact" | "outside";
 
 /** Comentário do Conselheiro (AdvisorCommentOut). O texto é sempre texto puro. */
 export interface AdvisorComment {

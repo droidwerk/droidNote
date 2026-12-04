@@ -3,7 +3,7 @@ import { useId } from "react";
 import type { AdvisorComment } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock } from "../../shared/lib/format";
-import { SourceLine, type OpenSource } from "./AdvisorList";
+import { SourceLine, WebSource, type OpenSource } from "./AdvisorList";
 import { ANSWER_KINDS, balloonActions, capsuleText } from "./advisorRules";
 
 /** Balão do Conselheiro, igual nas duas janelas. Nunca pega o foco e nunca pergunta nada ao modelo.
@@ -55,6 +55,8 @@ export function AdvisorBalloon({
           {actions.includes("openSource") ? <SourceLine source={comment.source} onOpen={onOpenSource} /> : null}
         </>
       )}
+      {/* Na bolha, irmão de "Ver comentários", nunca dentro dele. */}
+      {actions.includes("sourceWeb") ? <WebSource source={comment.source} /> : null}
       <p className="advisor-acts">
         {actions.includes("goTo") && onSeek ? (
           <button type="button" className="mini-link" onClick={() => onSeek(comment.seek_ms ?? comment.at_ms)}>

@@ -672,7 +672,8 @@ html.is-mini #root {
 }
 
 /* Corpo sempre escuro: o laranja de link do tema claro não tem contraste aqui. */
-.cap-body-in .advisor-acts .mini-link {
+.cap-body-in .advisor-acts .mini-link,
+.cap-body-in .advisor-source .mini-link {
   color: var(--text);
 }
 

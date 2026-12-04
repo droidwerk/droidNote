@@ -650,6 +650,19 @@ button.advisor-balloon-text {
   text-underline-offset: 2px;
 }
 
+/* Fonte da web: o nome do site inteiro, quebrando a linha; nunca reticências. */
+.advisor-source.is-web {
+  white-space: normal;
+}
+
+.advisor-source.is-web .mini-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 .advisor-acts {
   display: flex;
   flex-wrap: wrap;
