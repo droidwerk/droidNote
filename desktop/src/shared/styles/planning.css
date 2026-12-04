@@ -82,7 +82,8 @@
 }
 
 .person-filter > span,
-.person-filter-option > span:first-child {
+.person-filter-option > span:first-child,
+.person-filter-name > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -145,6 +146,10 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.person-filter-name .icon {
+  flex: none;
 }
 
 /* O foco fica na lista; quem mostra onde ele está é a opção ativa. */

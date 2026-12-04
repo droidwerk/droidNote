@@ -178,7 +178,7 @@ export function PersonFilter({ value, label, people, onChange }: PersonFilterPro
                     onClick={() => choose(item.id)}
                   >
                     <span className="person-filter-name">
-                      {item.label}
+                      <span>{item.label}</span>
                       {item.id === value ? <Icon name="check" size={12} /> : null}
                     </span>
                     {item.count === null ? null : (

@@ -68,8 +68,11 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
     Promise.all([api.getSettings(), api.people()])
       .then(([settings, people]) => alive && setMic(people.find((item) => item.id === settings.self_person_id)?.name ?? null))
       .catch(() => alive && setMic(null));
+    // Pedido preso não deixa a lista em branco: depois de um instante vale "Todos".
+    const fallback = window.setTimeout(() => setPerson((current) => current ?? PERSON_ALL), 1500);
     return () => {
       alive = false;
+      window.clearTimeout(fallback);
     };
   }, []);
 
