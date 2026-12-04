@@ -186,3 +186,34 @@ async def test_c45_trash_keeps(tmp_path) -> None:
     store, a, b, task = await _two_sessions_with_task_comment(tmp_path)
     await store.set_session_deleted(a.id, datetime.now(tz=UTC))
     assert f"task:{task.id}" in await _keys(store, b.id)
+
+
+# ------------------------------------------- insert guardado (legal S2: cópia segue a fonte também no insert)
+
+
+@pytest.mark.parametrize("change", ["none", "edit", "delete", "done"])
+async def test_guarded_insert_task(tmp_path, change) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    task = await _task(store, a.id)
+    read = task.text  # texto lido no começo da reunião
+    if change == "edit":
+        await store.save_task(replace(task, text="Enviar o contrato ao financeiro"))
+    if change == "delete":
+        await store.delete_task(task.id)
+    if change == "done":
+        await store.save_task(replace(task, done=True, done_at=datetime.now(tz=UTC)))
+    stored = await store.add_advisor_comment(_comment(b.id, f"task:{task.id}", kind="task"), source_text=read)
+    assert stored is (change == "none")
+    assert await _keys(store, b.id) == ([f"task:{task.id}"] if change == "none" else [])
+
+
+@pytest.mark.parametrize("change", ["none", "edit"])
+async def test_guarded_insert_question(tmp_path, change) -> None:
+    store = await _store(tmp_path)
+    s = await _session(store)
+    seg = await _segment(store, s.id, "E quem valida o schema do pedido antes disso?")
+    if change == "edit":
+        await store.save_segment(replace(seg, text="E quem valida o pedido?"))
+    stored = await store.add_advisor_comment(_comment(s.id, f"question:{seg.id}"), source_text=seg.text)
+    assert stored is (change == "none")

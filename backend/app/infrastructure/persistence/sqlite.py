@@ -1085,21 +1085,33 @@ class SqliteStore:
             or (comment.source_kind != "web" and (not comment.source_session_id or source_text is None))
         ):
             raise ValueError("advisor source")
-        # ponytail: a S4 troca este INSERT pelo insert guardado (testa a fonte com source_text no mesmo SQL).
+        # Cópia segue a fonte: com source_text, `task` e `question` só entram se a tarefa (ainda aberta) ou a
+        # fala tem hoje o mesmo texto lido. Teste no mesmo SQL do insert; source_text nunca vai para coluna.
+        # ponytail: a S4 estende este WHERE às fontes de registro (source_kind).
         async with aiosqlite.connect(self._path) as db:
             cur = await db.execute(
                 """
                 INSERT OR IGNORE INTO advisor_comments
                     (id, session_id, at_ms, seek_ms, kind, text, dedupe_key, origin, worded, created_at,
                      source_kind, source_session_id, source_id, source_ms, source_url, quote)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                SELECT :id, :session_id, :at_ms, :seek_ms, :kind, :text, :key, :origin, :worded, :created_at,
+                       :source_kind, :source_session_id, :source_id, :source_ms, :source_url, :quote
+                WHERE :source_kind IS NOT NULL OR :source_text IS NULL OR CASE :kind
+                    WHEN 'task' THEN EXISTS (SELECT 1 FROM tasks
+                                             WHERE id = substr(:key, 6) AND text = :source_text AND done = 0)
+                    WHEN 'question' THEN EXISTS (SELECT 1 FROM segments
+                                                 WHERE id = substr(:key, 10) AND text = :source_text)
+                    ELSE 1 END
                 """,
-                (
-                    comment.id, comment.session_id, comment.at_ms, comment.seek_ms, comment.kind,
-                    comment.text[:200], comment.dedupe_key, comment.origin, 1 if comment.worded else 0,
-                    _dump_dt(comment.created_at), comment.source_kind, comment.source_session_id,
-                    comment.source_id, comment.source_ms, comment.source_url, comment.quote,
-                ),
+                {
+                    "id": comment.id, "session_id": comment.session_id, "at_ms": comment.at_ms,
+                    "seek_ms": comment.seek_ms, "kind": comment.kind, "text": comment.text[:200],
+                    "key": comment.dedupe_key, "origin": comment.origin, "worded": 1 if comment.worded else 0,
+                    "created_at": _dump_dt(comment.created_at), "source_kind": comment.source_kind,
+                    "source_session_id": comment.source_session_id, "source_id": comment.source_id,
+                    "source_ms": comment.source_ms, "source_url": comment.source_url, "quote": comment.quote,
+                    "source_text": source_text,
+                },
             )
             await db.commit()
             return cur.rowcount > 0

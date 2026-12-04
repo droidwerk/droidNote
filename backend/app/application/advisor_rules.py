@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.application.task_autodone import _same, _words
 from app.core.i18n import ui_message
@@ -51,6 +51,7 @@ class Candidate:
     key: str  # chave única na sessão
     params: dict[str, str | int]  # só: quote, text, minutes, count
     seek_ms: int | None = None
+    source: str | None = field(default=None, compare=False)  # texto cru da tarefa ou fala; só para o insert guardado
 
 
 def _one_line(text: str, limit: int = QUOTE_MAX) -> str:
@@ -96,7 +97,7 @@ def _question(inp: RuleInput) -> Candidate | None:
             for later in segments[index + 1 :]
         ):
             continue
-        return Candidate("question", f"question:{q.id}", {"quote": _one_line(text)}, q.start_ms)
+        return Candidate("question", f"question:{q.id}", {"quote": _one_line(text)}, q.start_ms, q.text)
     return None
 
 
@@ -130,7 +131,7 @@ def candidates(inp: RuleInput) -> list[Candidate]:
         found.append(question)
     if unmentioned and (inp.asked or inp.now_ms >= TASK_AFTER_MS):
         task = unmentioned[0]
-        found.append(Candidate("task", f"task:{task.id}", {"text": _one_line(task.text)}))
+        found.append(Candidate("task", f"task:{task.id}", {"text": _one_line(task.text)}, source=task.text))
     talk = _talk(inp)
     if talk:
         found.append(talk)

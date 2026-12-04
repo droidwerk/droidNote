@@ -209,6 +209,37 @@ async def test_c26_pending_loaded_once_per_session(tmp_path) -> None:
     assert brief.calls == [env.session.id, other.id]
 
 
+async def test_c26_pause_reloads_pending(tmp_path) -> None:
+    brief = FakeBrief()
+    env = await _setup(tmp_path, brief=brief)
+    await env.service.tick()
+    env.capture.state.paused = True
+    await env.service.tick()
+    env.capture.state.paused = False
+    await env.service.tick()
+    assert brief.calls == [env.session.id, env.session.id]
+
+
+@pytest.mark.parametrize("change", ["edit", "delete", "done"])
+async def test_c26_task_changed_after_enter_gives_no_row(tmp_path, change) -> None:
+    from dataclasses import replace
+
+    env = await _setup(tmp_path, lines=())
+    task = await env.store.save_task(TaskItem(id=new_id(), text="Enviar o contrato assinado ao jurídico",
+                                              created_at=datetime.now(tz=UTC)))
+    env.service._brief = FakeBrief([task])
+    await env.service.tick()  # _enter guarda a lista
+    if change == "edit":
+        await env.store.save_task(replace(task, text="Enviar o contrato ao financeiro"))
+    if change == "delete":
+        await env.store.delete_task(task.id)
+    if change == "done":
+        await env.store.save_task(replace(task, done=True, done_at=datetime.now(tz=UTC)))
+    env.clock.t += 16 * 60
+    assert await env.service.tick() is None
+    assert await env.store.list_advisor_comments(env.session.id) == []
+
+
 async def test_c26_brief_failure_gives_no_task_comment(tmp_path) -> None:
     env = await _setup(tmp_path, brief=FakeBrief(fail=True), lines=())
     await env.service.tick()
@@ -220,8 +251,9 @@ async def test_c26_brief_failure_gives_no_task_comment(tmp_path) -> None:
 
 
 async def test_check_now_task_at_minute_one_and_time(tmp_path) -> None:
-    brief = FakeBrief([TaskItem(id="T1", text="Enviar o contrato assinado ao jurídico", created_at=datetime.now(tz=UTC))])
-    env = await _setup(tmp_path, mode="ask", brief=brief, lines=(("Bom dia, vamos começar a reunião", 0, 60_000),))
+    env = await _setup(tmp_path, mode="ask", lines=(("Bom dia, vamos começar a reunião", 0, 60_000),))
+    task = TaskItem(id="T1", text="Enviar o contrato assinado ao jurídico", created_at=datetime.now(tz=UTC))
+    env.service._brief = FakeBrief([await env.store.save_task(task)])
     env.capture.planned_end = datetime.now(tz=UTC) + timedelta(minutes=5)
     first = await env.service.check_now()
     assert [c.kind for c in first] == ["time", "task"] and {c.origin for c in first} == {"asked"}

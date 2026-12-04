@@ -50,7 +50,7 @@ async def live(app):
     await container.store.add_segment(TranscriptSegment(
         id=new_id(), session_id=session.id, start_ms=0, end_ms=60_000, text="Bom dia, vamos começar a reunião",
         speaker_cluster="v1", source="loopback"))
-    task = TaskItem(id=new_id(), text=TASK_TEXT, created_at=datetime.now(tz=UTC))
+    task = await container.store.save_task(TaskItem(id=new_id(), text=TASK_TEXT, created_at=datetime.now(tz=UTC)))
     container.advisor = AdvisorService(container.store, container.bus, container.capture, FakeBrief([task]),
                                        ui_language=lambda: "pt")
     state = container.capture.state

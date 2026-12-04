@@ -80,6 +80,7 @@ class AdvisorService:
             return None
         if state.paused:
             self._last_key = _RESET  # a pausa não conta como silêncio
+            self._session_id = None  # na volta, _enter relê as tarefas abertas (portão 2)
             return None
         return state.session_id
 
@@ -140,8 +141,8 @@ class AdvisorService:
             created_at=self._wall(),
             seek_ms=candidate.seek_ms,
         )
-        if not await self._store.add_advisor_comment(comment):
-            return None  # outro tique ganhou a mesma chave
+        if not await self._store.add_advisor_comment(comment, source_text=candidate.source):
+            return None  # outro tique ganhou a chave, ou a fonte mudou ou saiu
         log.info("advisor comment session=%s kind=%s origin=%s", session_id, comment.kind, origin)
         return comment
 
