@@ -10,6 +10,7 @@ import { TourButton } from "../features/onboarding/Tour";
 import { autoDoneBlock, matchesQuery } from "../features/tasks/autoDone";
 import { PERSON_ALL, PersonFilter, type PersonEntry } from "../features/tasks/PersonFilter.tsx";
 import { defaultPerson, isMine, splitOwners } from "../features/tasks/personFilter.ts";
+import { useMicName } from "../features/tasks/useMicName";
 
 type Filter = "open" | "done" | "all";
 
@@ -41,7 +42,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
   const [filter, setFilter] = useState<Filter>("open");
   const [loaded, setLoaded] = useState(false);
   // undefined: ainda buscando quem é o dono do microfone; null: ninguém.
-  const [mic, setMic] = useState<string | null | undefined>(undefined);
+  const mic = useMicName();
   // null: o padrão ainda não foi aplicado. Depois disso só o usuário muda.
   const [person, setPerson] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -64,16 +65,9 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
   }, [load, revision]);
 
   useEffect(() => {
-    let alive = true;
-    Promise.all([api.getSettings(), api.people()])
-      .then(([settings, people]) => alive && setMic(people.find((item) => item.id === settings.self_person_id)?.name ?? null))
-      .catch(() => alive && setMic(null));
     // Pedido preso não deixa a lista em branco: depois de um instante vale "Todos".
     const fallback = window.setTimeout(() => setPerson((current) => current ?? PERSON_ALL), 1500);
-    return () => {
-      alive = false;
-      window.clearTimeout(fallback);
-    };
+    return () => window.clearTimeout(fallback);
   }, []);
 
   const you = t("common.you");
@@ -407,7 +401,7 @@ const DUE_WORDS: [number, string[]][] = [
  * Prazo relativo ("Amanhã") envelhece: vira "Amanhã · 13/11", contado da data da reunião.
  * Dia da semana ("sexta") conta até a próxima sexta depois da reunião.
  */
-function anchoredDue(due: string, startedAt: string | null, lang: string): string {
+export function anchoredDue(due: string, startedAt: string | null, lang: string): string {
   if (!startedAt) return due;
   const base = new Date(startedAt);
   if (Number.isNaN(base.getTime())) return due;

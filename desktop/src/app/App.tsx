@@ -15,6 +15,7 @@ import { SessionPage } from "../pages/SessionPage";
 import { SettingsPage, type SettingsTab } from "../pages/SettingsPage";
 import { LibraryPage } from "../pages/LibraryPage";
 import { TasksPage } from "../pages/TasksPage";
+import { TodayPage } from "../pages/TodayPage";
 import { copyConsent } from "../features/consent/consent";
 import { autoDoneToastCount } from "../features/tasks/autoDone";
 import { liveAfter, reloadsOpenSession, showLiveBanner, type LiveCaptureEvent, type LiveSource } from "../features/capture/liveReset";
@@ -33,8 +34,7 @@ import { EngineSwitch } from "../shared/ui/EngineSwitch";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { StatusStrip } from "../shared/ui/StatusStrip";
 import { useToast } from "../shared/ui/Toast";
-
-type View = "live" | "session" | "settings" | "chat" | "tasks" | "library" | "help";
+import type { View } from "./shellRules";
 
 const RECENT_LIMIT = 14;
 
@@ -51,7 +51,7 @@ export function App() {
   const { t, setLocale } = useI18n();
   const [ready, setReady] = useState(false);
   const [needsWizard, setNeedsWizard] = useState(true);
-  const [view, setView] = useState<View>("live");
+  const [view, setView] = useState<View>("today");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -829,6 +829,13 @@ export function App() {
     setView("session");
   };
 
+  /** "Gravar" numa linha de Próximas reuniões: a mesma ação em Hoje e em Ao vivo. */
+  const recordEvent = (event: { title: string; end: string }) => {
+    setCaptureMode("meeting");
+    setMicOnly(false);
+    void toggle({ mode: "meeting", title: event.title || undefined, planned_end: event.end || undefined });
+  };
+
   const groups = groupByDay(recentSessions, t);
 
   const renameSidebarSession = async (sessionId: string, title: string) => {
@@ -887,6 +894,7 @@ export function App() {
           </button>
         </div>
         <nav data-tour="nav" className="nav" aria-label={t("nav.primary")}>
+          <NavButton icon="calendar" label={t("nav.today")} active={view === "today"} onClick={() => setView("today")} />
           <NavButton tour="live" icon="console" label={t("nav.live")} active={view === "live"} onClick={() => setView("live")} badge={capture.recording ? "rec" : undefined} />
           <NavButton tour="library" icon="folder" label={t("nav.library")} active={view === "library"} onClick={() => setView("library")} />
           <NavButton icon="tasks" label={t("nav.tasks")} active={view === "tasks"} onClick={() => setView("tasks")} badge={openTasks ? String(openTasks) : undefined} />
@@ -1030,6 +1038,22 @@ export function App() {
               <Icon name="arrow" size={14} />
             </button>
           ) : null}
+          {view === "today" ? (
+            <TodayPage
+              capture={capture}
+              busy={busy}
+              pending={pending}
+              sessions={sessions}
+              liveSessionId={capture.recording ? capture.session_id : null}
+              tasksRevision={tasksRevision}
+              onTasksChanged={() => setTasksRevision((value) => value + 1)}
+              onOpenSession={(sessionId) => openSession(sessionId)}
+              onOpenTasks={() => setView("tasks")}
+              onOpenLibrary={() => setView("library")}
+              onConnectCalendar={() => openSettings("meetings")}
+              onRecordEvent={recordEvent}
+            />
+          ) : null}
           {view === "live" ? (
             <LivePage
               capture={capture}
@@ -1078,11 +1102,7 @@ export function App() {
               summaryRevision={summaryRevision}
               memoryRevision={memoryRevision}
               onOpenSettings={() => openSettings("transcription")}
-              onRecordEvent={(event) => {
-                setCaptureMode("meeting");
-                setMicOnly(false);
-                void toggle({ mode: "meeting", title: event.title || undefined, planned_end: event.end || undefined });
-              }}
+              onRecordEvent={recordEvent}
               engineProvider={asrProvider}
               onCaptureModeChange={(mode) => {
                 setCaptureMode(mode);
