@@ -187,6 +187,54 @@ def test_c51_no_search_by_person() -> None:
     assert recall_for("o que a Marina decidiu sobre o prazo da proposta?", [prazo], names) is prazo
 
 
+# ------------------------------------------------------------------------- teste ao vivo de 2026-12-04
+
+GATEWAY = ("Foi levantada a possibilidade de criar futuramente um AI gateway para centralizar APIs e apoiar o controle "
+           "de custos; Diego considerou que o passado recente mostra gasto alto com chamadas repetidas.")
+BUSINESS = [Record("minutes", "G", None, text, T0, raw=text) for text in (
+    GATEWAY,
+    "Consultoria virtual contratada para o projeto de dados",
+    "Mentoria corporativa começa em janeiro para os gerentes",
+    "Desempenho do time essencial para renovar o contrato",
+    "Realocação temporária da equipe durante a reforma",
+    "Sentença judicial sobre o produto natural foi recebida",
+)]
+
+
+# Cada pergunta casava pela regra antiga (4 primeiras letras, verbos comuns): "possa" com "possibilidade",
+# "corpo" com "corporativa", "virtude" com "virtual". Melhor perder que citar reunião sem relação.
+@pytest.mark.parametrize("question", [
+    "que possa passar pela nossa cabeça?",
+    "A virtude depende da consciência de cada um?",
+    "O corpo e a mente são a mesma coisa?",
+    "O desejo é a essência do ser humano?",
+    "O tempo da realidade é uma ilusão?",
+    "Existe sentido na natureza das coisas?",
+])
+def test_recall_live_false_positive(question) -> None:
+    assert recall_for(question, BUSINESS) is None
+    assert _found("recall", _inp([_seg(question)], 25, records={"q1": BUSINESS})) == []
+
+
+def test_recall_inflection_still_matches() -> None:
+    plural = Record("decision", "A", None, "Contratos de suporte renovados por dois anos", T0, raw="x")
+    assert recall_for("Os contrato de suporte foi renovado por quanto tempo?", [plural]) is plural
+
+
+def test_quote_never_cut_mid_sentence() -> None:
+    quote = rules._one_line(GATEWAY)
+    assert quote == GATEWAY.split(";")[0] and len(quote) <= rules.QUOTE_MAX
+    words = " ".join(["palavra"] * 40)
+    cut = rules._one_line(words)
+    assert cut.endswith("palavra…") and len(cut) <= rules.QUOTE_MAX
+    long_end = "Fim. " + "x" * 200
+    assert rules._one_line(long_end).endswith("…")  # fim de frase cedo demais: corta na palavra
+    assert rules._one_line("  curta   linha. ") == "curta linha."
+    found = _found("recall", _inp([_seg("Vamos criar um AI gateway para centralizar as APIs?")], 25,
+                                  records={"q1": BUSINESS}))
+    assert found and found[0].params["quote"] == quote
+
+
 def test_fact_for_skips_spoken_records() -> None:
     spoken = Record("segment", "A", "g", "Entrega da proposta ao cliente no dia 15", T0, raw="x")
     assert fact_for(LINE, [spoken]) is None

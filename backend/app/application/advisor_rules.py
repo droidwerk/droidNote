@@ -57,6 +57,19 @@ SOURCE_RANK = ("decision", "task", "minutes", "segment")
 RECORD_LANGS = ("pt", "en", "es")
 ACRONYM_CHARS = 3
 WORD_CHARS = 4
+STEM_CHARS = 6  # forma flexionada só casa quando a mais curta (6+ letras) é começo da outra
+# Verbos comuns (pt/en/es, dobrados) que casam com quase toda ata: teste ao vivo de 2026-12-04, "possa" e
+# "passar" lembraram uma reunião sem relação. Só para recall e fact.
+_COMMON_VERBS = frozenset(
+    """
+    possa possam posso podemos podem pode poder pude passar passa passou passam ficar fica ficou ficam fazer
+    faz fez fazem feito tinha tinham temos tenho estar estao esteve estamos falar falou dizer disse diz
+    achar acho achou vamos vai vem vir dar deu ver viu sabe saber sei acontece acontecer existe existir
+    make made does doing going know think said says come came take took want seem seems
+    puede pueden poder hacer hace hizo tener tiene tengo estar estoy vamos decir dice dijo saber creo
+    pasar pasa paso
+    """.split()  # noqa: SIM905 (mesmo formato de sessions._STOPWORDS)
+)
 
 
 @dataclass(frozen=True)
@@ -99,7 +112,16 @@ class Candidate:
 
 
 def _one_line(text: str, limit: int = QUOTE_MAX) -> str:
-    return " ".join(text.split())[:limit]
+    """Uma linha até `limit`, nunca cortada no meio da frase: no último fim de frase (. ; ! ?) da segunda metade,
+    senão na última palavra inteira, com "…" dentro do limite."""
+    line = " ".join(text.split())
+    if len(line) <= limit:
+        return line
+    head = line[: limit + 1]
+    end = max(head.rfind(mark) for mark in (". ", "; ", "! ", "? "))
+    if end >= limit // 2:
+        return head[:end] if head[end] == ";" else head[: end + 1]
+    return line[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
 
 
 def _word_count(text: str) -> int:
@@ -198,7 +220,7 @@ def content_words(text: str, names: Sequence[str] = ()) -> set[str]:
     out: set[str] = set()
     for raw in re.findall(r"[^\W_]+", text):
         for word in task_key(raw).split():
-            if word.isdigit() or word in _STOPWORDS:
+            if word.isdigit() or word in _STOPWORDS or word in _COMMON_VERBS:
                 continue
             if len(word) >= WORD_CHARS or (len(word) == ACRONYM_CHARS and raw.isalpha() and raw.isupper()):
                 out.add(word)
@@ -224,9 +246,16 @@ def minutes_records(session_id: str, started_at: datetime, markdown: str, decisi
     return out
 
 
+def _close(left: str, right: str) -> bool:
+    """Mesma palavra, ou a mais curta (STEM_CHARS+) é começo da outra: "contrato" e "contratos" casam,
+    "possa" e "possibilidade" não. Mais estreito que task_autodone._same: melhor perder que citar errado."""
+    short, long_ = sorted((left, right), key=len)
+    return short == long_ or (len(short) >= STEM_CHARS and long_.startswith(short))
+
+
 def _shared(wanted: set[str], record: Record, names: Sequence[str]) -> int:
     have = content_words(record.text, names)
-    return sum(any(_same(word, other) for other in have) for word in wanted)
+    return sum(any(_close(word, other) for other in have) for word in wanted)
 
 
 def _best(scored: list[tuple[int, Record]]) -> Record | None:
