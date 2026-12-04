@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from app.api.v1.deps import AppContainer, get_container
 from app.application.mindmap import MindMapService, to_markdown
 from app.application.documents import MAX_BYTES, DocumentService
+from app.application.advisor import comment_out
 from app.application.export import export_docx, export_pdf
 from app.application.memory import Memory, MemoryService
 from app.application.search import search_extras
@@ -40,6 +41,7 @@ from app.schemas.api import (
     SessionBulkIn,
     SessionBulkOut,
     SessionCountsOut,
+    AdvisorCommentOut,
     SessionDetailOut,
     SessionOut,
     SessionTagsIn,
@@ -195,6 +197,9 @@ async def get_session(
         segments=[SegmentOut.from_domain(item, names) for item in segments],
         summary=SummaryOut.from_domain(summary) if summary else None,
         participants=[PersonOut.from_domain(item) for item in participants],
+        advisor_comments=[
+            AdvisorCommentOut(**comment_out(item)) for item in await container.store.list_advisor_comments(session_id)
+        ],
     )
 
 
@@ -617,6 +622,18 @@ async def expand_user_note(
     return NoteExpandOut(text=text)
 
 
+@router.delete("/{session_id}/advisor/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_advisor_comment(session_id: str, comment_id: str, request: Request) -> None:
+    container = get_container(request.app)
+    try:
+        await container.sessions.get(session_id)
+    except KeyError:
+        raise _missing(request) from None
+    if not await container.store.delete_advisor_comment(session_id, comment_id):
+        raise _missing(request)
+    await container.bus.publish({"type": "advisor", "session_id": session_id, "removed": [comment_id]})
+
+
 @router.delete("/{session_id}/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user_note(session_id: str, note_id: str, request: Request) -> None:
     container = get_container(request.app)
@@ -761,14 +778,15 @@ async def export_session(
         summary = await container.store.get_summary(session_id)
         people = await container.store.list_people()
         participants = await container.store.list_session_participants(session_id)
+        advisor = await container.store.list_advisor_comments(session_id)
         if format == "pdf":
-            payload = export_pdf(session, segments, summary, people, locale, participants, parts=parts)
+            payload = export_pdf(session, segments, summary, people, locale, participants, parts=parts, advisor=advisor)
             return Response(
                 content=payload,
                 media_type="application/pdf",
                 headers={"Content-Disposition": f'attachment; filename="{filename_base}.pdf"'},
             )
-        payload = export_docx(session, segments, summary, people, locale, participants, parts=parts)
+        payload = export_docx(session, segments, summary, people, locale, participants, parts=parts, advisor=advisor)
         return Response(
             content=payload,
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

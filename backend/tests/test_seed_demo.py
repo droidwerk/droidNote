@@ -171,3 +171,17 @@ async def test_seed_recent_empty_writes_only_the_settings(tmp_path) -> None:
 def test_cli_recent_empty(tmp_path) -> None:
     main(["--data-dir", str(tmp_path / "cli"), "--recent", "empty"])
     assert Settings(data_dir=tmp_path / "cli").db_path.exists()
+
+
+async def test_seed_advisor_adds_three_comments_to_latest(tmp_path) -> None:
+    # Critério C34 da spec do Conselheiro (S2): um comentário por espécie ligada por padrão.
+    data_dir = tmp_path / "demo"
+    ids = await seed(data_dir, advisor=True)
+    store = await _open(data_dir)
+    comments = await store.list_advisor_comments(ids["latest"])
+    assert sorted(c.kind for c in comments) == ["question", "task", "time"]
+    assert all(c.text and "{" not in c.text for c in comments)
+    assert await store.list_advisor_comments(ids["alone"]) == []
+    plain = tmp_path / "plain"
+    plain_ids = await seed(plain)
+    assert await (await _open(plain)).list_advisor_comments(plain_ids["latest"]) == []

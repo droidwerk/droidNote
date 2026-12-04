@@ -86,6 +86,7 @@ async def seed(
     self_mode: str = "set",
     recent: str = "base",
     now: datetime | None = None,
+    advisor: bool = False,
 ) -> dict[str, str]:
     """Grava os dados e devolve os ids das três conversas: previous, latest e alone ({} com recent="empty")."""
     if recent not in RECENT_MODES:
@@ -221,10 +222,12 @@ async def seed(
         ("Carla Mendes", "Ótimo. Então falta só agendar a demonstração com o cliente."),
         ("Carla Mendes", SUGGESTED_QUOTE),
     ]
+    segment_ids = []
     for index, (speaker, text) in enumerate(lines):
+        segment_ids.append(new_id())
         await store.add_segment(
             TranscriptSegment(
-                id=new_id(),
+                id=segment_ids[-1],
                 session_id=latest.id,
                 start_ms=index * 8000,
                 end_ms=index * 8000 + 7000,
@@ -233,7 +236,37 @@ async def seed(
                 speaker_id=people[speaker].id,
             )
         )
+    if advisor:
+        await _advisor_comments(store, latest.id, previous.id, segment_ids[1], now)
     return {"previous": previous.id, "latest": latest.id, "alone": alone.id}
+
+
+async def _advisor_comments(store: SqliteStore, session_id: str, previous_id: str, segment_id: str, now: datetime) -> None:
+    """Três comentários do Conselheiro em `latest`, um por espécie ligada por padrão (critério C34)."""
+    from app.application.advisor_rules import Candidate, render
+    from app.domain.models import AdvisorComment
+
+    task = next(item for item in await store.list_tasks(session_id=previous_id) if not item.done)
+    segment = await store.get_segment(segment_id)
+    candidates = [
+        (Candidate("task", f"task:{task.id}", {"text": task.text}), 60_000),
+        (Candidate("question", f"question:{segment_id}", {"quote": segment.text}, segment.start_ms), 120_000),
+        (Candidate("time", "time:10", {"minutes": 10, "count": 0}), 1_200_000),
+    ]
+    for candidate, at_ms in candidates:
+        await store.add_advisor_comment(
+            AdvisorComment(
+                id=new_id(),
+                session_id=session_id,
+                at_ms=at_ms,
+                kind=candidate.kind,
+                text=render(candidate, "pt"),
+                dedupe_key=candidate.key,
+                origin="rule",
+                created_at=now,
+                seek_ms=candidate.seek_ms,
+            )
+        )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -247,8 +280,11 @@ def main(argv: list[str] | None = None) -> None:
         default="base",
         help="series: mais 17 conversas em séries; empty: só as configurações, sem conversa (ignora --owners e --self)",
     )
+    parser.add_argument("--advisor", action="store_true", help="três comentários do Conselheiro na conversa latest")
     args = parser.parse_args(argv)
-    ids = asyncio.run(seed(args.data_dir, owners=args.owners, self_mode=args.self_mode, recent=args.recent))
+    ids = asyncio.run(
+        seed(args.data_dir, owners=args.owners, self_mode=args.self_mode, recent=args.recent, advisor=args.advisor)
+    )
     print(f"Pronto: {args.data_dir}")
     for name, session_id in ids.items():
         print(f"  {name}: {session_id}")
