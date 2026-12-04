@@ -395,6 +395,25 @@ async def test_c63_log_has_no_text(tmp_path, caplog, path) -> None:
     assert any(f"kind=outside path={path} outcome=shown" in m for m in messages)
 
 
+@pytest.mark.parametrize(
+    ("path", "answer", "payload", "code"),
+    [
+        ("local", '{"geral": false, "sei": false, "resposta": "O limite depende do plano."}', None, "declined"),
+        ("local", "o limite depende", None, "json"),
+        ("cloud", _plain("acesse evil.example agora mesmo"), None, "clean"),
+        ("web", None, SEM_RESPOSTA, "sentinel"),
+        ("web", None, {"output": []}, "no_source"),
+    ],
+)
+async def test_c63_log_filtered_reason(tmp_path, caplog, path, answer, payload, code) -> None:
+    caplog.set_level(logging.DEBUG)
+    env = await _setup(tmp_path, path=path, answers=(answer or GOOD,), payloads=(payload or WEB_GOOD,))
+    await _fire(env)
+    messages = [r.getMessage() + (r.exc_text or "") for r in caplog.records if r.name.startswith("droidnote")]
+    assert any(f"kind=outside path={path} outcome=filtered:{code} " in m for m in messages)
+    assert not any("Arquivo Norte" in m or "depende" in m or "example" in m for m in messages)
+
+
 # ------------------------------------------------------------------------- C64
 
 

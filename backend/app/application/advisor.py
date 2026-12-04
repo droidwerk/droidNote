@@ -382,7 +382,7 @@ class AdvisorService:
             if path == "web":
                 body = advisor_web.build_request(ask, model=self._web.model, **style)
                 payload = await asyncio.wait_for(self._web.responses(body), advisor_web.WEB_BUDGET_S)
-                got = advisor_web.read_answer(payload, locale=locale, names=names)
+                got, why = advisor_web.read_answer_why(payload, locale=locale, names=names)
                 answer = (got.text, got.url) if got else None
             else:
                 raw = await asyncio.wait_for(
@@ -393,7 +393,7 @@ class AdvisorService:
                     ),
                     OUTSIDE_COLD_BUDGET_S if cold else OUTSIDE_BUDGET_S,
                 )
-                text = rules.safe_answer(raw, locale=locale, names=names)
+                text, why = rules.safe_answer_why(raw, locale=locale, names=names)
                 answer = (text, None) if text else None
         except TimeoutError:
             self._fails += 1
@@ -403,7 +403,7 @@ class AdvisorService:
             self._fails += 1
             return None, "error"
         if answer is None:
-            return None, "filtered"
+            return None, f"filtered:{why}"  # só o código, nunca o texto
         self._fails = 0
         return answer, "shown"
 

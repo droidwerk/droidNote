@@ -160,7 +160,10 @@ def _unanswered(inp: RuleInput, *, mine_too: bool):
             continue
         asker = speaker_key(q)
         if any(
-            speaker_key(later) != asker and _word_count(later.text) >= ANSWER_MIN_WORDS
+            speaker_key(later) != asker
+            # Fala sem rótulo na mesma fonte não prova que outra pessoa respondeu.
+            and (later.speaker_id or later.speaker_cluster or later.source != q.source)
+            and _word_count(later.text) >= ANSWER_MIN_WORDS
             for later in segments[index + 1 :]
         ):
             continue
@@ -537,17 +540,23 @@ def cut_sentence(text: str, limit: int) -> str | None:
 
 def safe_answer(raw: str, *, locale: str, names: Sequence[str]) -> str | None:
     """Checagem de saída da resposta simples (os dois motores): JSON com dois `true` literais e um texto limpo."""
+    return safe_answer_why(raw, locale=locale, names=names)[0]
+
+
+def safe_answer_why(raw: str, *, locale: str, names: Sequence[str]) -> tuple[str | None, str]:
+    """Como safe_answer, mais o código curto da recusa para o log (nunca o texto)."""
     try:
         data = json.loads(raw)
     except (TypeError, ValueError):
-        return None
-    if not isinstance(data, dict) or data.get("geral") is not True or data.get("sei") is not True:
-        return None
+        return None, "json"
+    if not isinstance(data, dict) or not isinstance(data.get("resposta", ""), str):
+        return None, "json"
+    if data.get("geral") is not True or data.get("sei") is not True:
+        return None, "declined"
     answer = data.get("resposta")
-    if not isinstance(answer, str):
-        return None
-    text = clean_plain(answer, locale=locale, names=names)
-    return cut_sentence(text, ANSWER_MAX) if text else None
+    text = clean_plain(answer, locale=locale, names=names) if isinstance(answer, str) else None
+    text = cut_sentence(text, ANSWER_MAX) if text else None
+    return (text, "") if text else (None, "clean")
 
 
 def candidates(inp: RuleInput) -> list[Candidate]:

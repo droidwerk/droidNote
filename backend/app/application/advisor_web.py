@@ -79,8 +79,13 @@ def safe_url(url: object) -> str | None:
 
 def read_answer(payload: object, *, locale: str, names: Sequence[str]) -> WebAnswer | None:
     """Checagem de saída da pesquisa: texto simples e um endereço que está nas fontes e foi citado."""
+    return read_answer_why(payload, locale=locale, names=names)[0]
+
+
+def read_answer_why(payload: object, *, locale: str, names: Sequence[str]) -> tuple[WebAnswer | None, str]:
+    """Como read_answer, mais o código curto da recusa para o log (nunca o texto nem o endereço)."""
     if not isinstance(payload, dict) or not isinstance(payload.get("output"), list):
-        return None
+        return None, "no_source"
     items = [item for item in payload["output"] if isinstance(item, dict)]
     sources = set()
     for item in items:
@@ -92,27 +97,25 @@ def read_answer(payload: object, *, locale: str, names: Sequence[str]) -> WebAns
             if url:
                 sources.add(url)
     if not sources:
-        return None
+        return None, "no_source"
     messages = [item for item in items if item.get("type") == "message"]
     content = messages[-1].get("content") if messages else None
     part = content[0] if isinstance(content, list) and content else None
     if not isinstance(part, dict) or not isinstance(part.get("text"), str):
-        return None
+        return None, "no_text"
     annotations = part.get("annotations")
     if not isinstance(annotations, list):
-        return None
+        return None, "no_cite"
     cited = (safe_url(a.get("url")) for a in annotations if isinstance(a, dict) and a.get("type") == "url_citation")
     url = next((item for item in cited if item in sources), None)
     if url is None:
-        return None
+        return None, "no_cite"
     # Antes do clean_plain: ele troca "_" por espaço e o sentinela some.
     if SENTINEL in part["text"]:
-        return None
+        return None, "sentinel"
     text = clean_plain(_MD_LINK.sub(" ", part["text"]), locale=locale, names=names)
-    if not text:
-        return None
-    text = cut_sentence(text, TEXT_MAX)
-    return WebAnswer(text, url) if text else None
+    text = cut_sentence(text, TEXT_MAX) if text else None
+    return (WebAnswer(text, url), "") if text else (None, "clean")
 
 
 _USAGE_INTS = ("day_n", "session_n", "fact_n")
