@@ -162,14 +162,14 @@ async def test_c45_delete_task(tmp_path) -> None:
 
 
 async def test_c45_delete_origin_session(tmp_path) -> None:
-    store, a, b, _task_ = await _two_sessions_with_task_comment(tmp_path)
+    store, a, b, _ = await _two_sessions_with_task_comment(tmp_path)
     await store.delete_session(a.id)
     assert await _keys(store, b.id) == ["time:10"]
     assert (await store.get_session(b.id)) is not None
 
 
 async def test_c45_delete_session_tasks(tmp_path) -> None:
-    store, a, b, _task_ = await _two_sessions_with_task_comment(tmp_path)
+    store, a, b, _ = await _two_sessions_with_task_comment(tmp_path)
     await store.delete_session_tasks(a.id, origin="ai")
     assert await _keys(store, b.id) == ["time:10"]
 
