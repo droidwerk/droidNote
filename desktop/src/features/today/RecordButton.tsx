@@ -14,7 +14,7 @@ interface RecordButtonProps {
   busy: boolean;
   pending: string | null;
   mode: CaptureMode;
-  /** Linha sob o controle: o tipo e, quando há reunião chegando, o nome que a gravação vai ter. */
+  /** Dica do botão (tooltip e leitor de tela): o tipo e, quando há reunião chegando, o nome que a gravação vai ter. */
   hint: string;
   onModeChange: (mode: CaptureMode) => void;
   onStart: () => void;
@@ -22,7 +22,7 @@ interface RecordButtonProps {
   onOpenLive: () => void;
 }
 
-/** "Gravar agora" da tela Hoje: um controle só, com a seta que escolhe o tipo e abre o preparo. */
+/** "Gravar agora" da tela Hoje: um controle só; a metade direita mostra o tipo atual e abre a troca de tipo e o preparo. */
 export function RecordButton({ recording, busy, pending, mode, hint, onModeChange, onStart, onPrepare, onOpenLive }: RecordButtonProps) {
   const t = useT();
   const state = recordControl({ recording, busy, pending });
@@ -92,7 +92,7 @@ export function RecordButton({ recording, busy, pending, mode, hint, onModeChang
   return (
     <div data-tour="today-record" className="record-control">
       <div className="record-split">
-        <button type="button" className="button button-primary" aria-describedby={hintId} disabled={disabled} onClick={onStart}>
+        <button type="button" className="button button-primary" aria-describedby={hintId} title={hint} disabled={disabled} onClick={onStart}>
           <Icon name="mic" size={15} />
           {t("today.record")}
         </button>
@@ -107,12 +107,13 @@ export function RecordButton({ recording, busy, pending, mode, hint, onModeChang
           disabled={disabled}
           onClick={() => setOpen((value) => !value)}
         >
+          <span>{t(`live.${mode}`)}</span>
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="m5.5 8 4.5 4.5L14.5 8" />
           </svg>
         </button>
       </div>
-      <p id={hintId} className="record-hint" title={hint}>
+      <p id={hintId} className="sr-only">
         {hint}
       </p>
       {open

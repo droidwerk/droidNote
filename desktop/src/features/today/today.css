@@ -9,11 +9,8 @@
   align-items: flex-start;
 }
 
-/* "Gravar agora": botão e seta formam um controle só; a linha de dica fica embaixo. */
+/* "Gravar agora": botão e seletor de tipo formam um controle só. */
 .record-control {
-  display: grid;
-  justify-items: end;
-  gap: 4px;
   min-width: 0;
 }
 
@@ -27,8 +24,9 @@
 }
 
 .record-split > .record-caret {
-  width: 36px;
-  padding: 0;
+  gap: 4px;
+  padding: 0 10px 0 12px;
+  font-weight: 500;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
   /* Divisor entre as duas metades, na cor do texto do botão. */
@@ -38,16 +36,6 @@
 .record-split > .button:focus-visible {
   position: relative;
   z-index: 1;
-}
-
-.record-hint {
-  margin: 0;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .record-control .nav-rec {
