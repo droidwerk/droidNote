@@ -154,6 +154,10 @@ async def test_purge_transcript_clears_only_the_quote(tmp_path) -> None:
 NEW_FIELDS = ("done_auto", "done_session_id", "done_session_title", "done_quote")
 
 
+async def _candidate_ids(store: SqliteStore, session_id: str) -> list[str]:
+    return [item.id for item in await task_autodone.load_candidates(store, BriefService(store), session_id)]
+
+
 async def _ticked(store: SqliteStore) -> tuple[Session, Session, TaskItem]:
     """Tarefa da conversa `origin`, marcada sozinha pela conversa `ticker`."""
     origin = await _session(store, "Kickoff")
@@ -256,17 +260,21 @@ async def test_sync_keeps_an_automatic_tick(tmp_path) -> None:
 async def test_sync_never_drops_or_resets_a_reopened_task(tmp_path) -> None:
     # C7, segunda metade.
     store = await _store(tmp_path)
-    origin, _, task = await _ticked(store)
+    origin, ticker, task = await _ticked(store)
+    await store.set_session_participants(ticker.id, [(await store.create_person("Bruno")).id])
+    control = await _task(store, "Ligar para o fornecedor", owner="Bruno")  # tarefa do Bruno é candidata
     tasks = TaskService(store)
     await tasks.update(task.id, done=False)
 
     await tasks.sync_from_summary(origin.id, [ActionItem("enviar PROPOSTA", "Bruno")])  # mesmo texto: mesma linha
     same = await store.get_task(task.id)
     assert same is not None and (same.done, same.auto_reopened) == (False, True)
+    assert await _candidate_ids(store, ticker.id) == [control.id]
 
     await tasks.sync_from_summary(origin.id, [ActionItem("Agendar demo")])  # a ata largou o texto: a linha fica
     kept = await store.get_task(task.id)
     assert kept is not None and (kept.done, kept.auto_reopened) == (False, True)
+    assert await _candidate_ids(store, ticker.id) == [control.id]
 
     # Limite conhecido: texto reescrito é outra tarefa, sem o marcador.
     rows = await tasks.sync_from_summary(origin.id, [ActionItem("Mandar a proposta comercial")])
@@ -377,8 +385,24 @@ def test_one_bad_entry_does_not_spoil_the_valid_one() -> None:
     evidence = _two_tasks()
     raw = 'Claro! {"done": ["1", 7, null, [1], {"n": 1, "quote": "a proposta da acme eu ja enviei ontem a tarde"}]}'
     checked = task_autodone.check_output(raw, evidence)
-    assert [task.id for task, _ in checked.accepted] == [evidence[0].task.id]
+    assert checked.accepted == [(evidence[0].task, SENT)]  # guarda a fala da transcrição, não a do modelo
     assert (checked.returned, checked.dropped) == (5, 4)
+
+
+@pytest.mark.parametrize(
+    ("quote", "stored"),
+    [
+        ("A proposta da Acme eu já enviei ontem à tarde!!! ★ 你好 مرحبا", SENT),
+        ("«A PROPOSTA da Acme, eu já enviei»", "A proposta da Acme eu já enviei"),
+        ("eu já enviei ontem à tarde", "eu já enviei ontem à tarde."),
+        ("roposta da Acme eu já enviei", "proposta da Acme eu já enviei"),  # palavra cortada: vai a palavra inteira
+    ],
+)
+def test_stored_quote_is_transcript_text_never_the_model_string(quote: str, stored: str) -> None:
+    evidence = _two_tasks()
+    checked = task_autodone.check_output(json.dumps({"done": [{"n": 1, "quote": quote}]}), evidence)
+    assert checked.accepted == [(evidence[0].task, stored)]
+    assert stored in SENT
 
 
 def _many(count: int) -> tuple[list[task_autodone.Evidence], str]:
@@ -414,6 +438,8 @@ def test_prompt_has_no_id_and_evidence_fits_the_budget() -> None:
     evidence = task_autodone.build_evidence(tasks, segments, people)
     block = task_autodone.render_evidence(evidence)
     assert evidence and len(block) <= task_autodone.MAX_EVIDENCE_CHARS == 6000
+    # Pontuação empatada: cada tarefa fica com um trecho antes de alguma sair inteira.
+    assert [item.task.id for item in evidence] == [task.id for task in tasks]
     assert all(len(line) <= 330 for line in block.splitlines())  # texto de cada trecho cortado em 300
 
     prompt = TASKS_DONE_PROMPT.format(tasks=block)
@@ -654,6 +680,28 @@ async def test_task_closed_or_removed_during_the_model_call_is_left_alone(tmp_pa
     assert await store.get_task(gone.id) is None
 
 
+@pytest.mark.parametrize("gone", ["deleted", "trashed", "purged"])
+async def test_session_gone_during_the_model_call_ticks_nothing(tmp_path, gone: str) -> None:
+    store = await _store(tmp_path)
+    current, task = await _meeting(store)
+
+    class _Vanishing(_ScriptedLlm):
+        async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
+            if gone == "deleted":
+                await store.delete_session(current.id)
+            elif gone == "trashed":
+                await store.set_session_deleted(current.id, datetime.now(tz=UTC))
+            else:
+                await store.purge_transcript(current.id)
+            return await super().generate_json(prompt, system=system)
+
+    llm = _Vanishing(DONE_1)
+    assert await _service(store, llm).run(current.id) == []
+    assert len(llm.asked(TASKS_DONE_SYSTEM)) == 1
+    saved = await store.get_task(task.id)
+    assert saved is not None and (saved.done, saved.done_quote) == (False, None)
+
+
 async def test_trashed_or_empty_session_does_not_run(tmp_path) -> None:
     # C40, e a borda "transcrição apagada ou vazia".
     store = await _store(tmp_path)
@@ -761,6 +809,25 @@ async def test_auto_tick_failure_never_blocks_the_minutes(app, monkeypatch, capl
     saved = await container.store.get_task(task.id)
     assert saved is not None and saved.done is False
     assert "auto tick skipped" in caplog.text and "proposta" not in caplog.text
+
+
+async def test_timeout_covers_the_model_call_only_so_a_slow_save_still_publishes(app, monkeypatch) -> None:
+    monkeypatch.setattr(task_autodone, "AUTO_TICK_TIMEOUT_S", 0.05)
+    container = _wire(app, _ScriptedLlm(DONE_1))
+    current, task = await _meeting(container.store)
+    queue = await container.bus.subscribe()
+    save = container.store.save_task
+
+    async def slow_save(item: TaskItem) -> TaskItem:
+        await asyncio.sleep(0.2)  # bem mais que o limite
+        return await save(item)
+
+    monkeypatch.setattr(container.store, "save_task", slow_save)
+    await auto_summarize(container, current.id)
+
+    saved = await container.store.get_task(task.id)
+    assert saved is not None and (saved.done, saved.done_auto) == (True, True)
+    assert {"type": "tasks", "session_id": current.id, "auto_done": [task.id]} in _events(queue)
 
 
 async def test_finish_session_without_auto_summary_ends_with_speakers_done(app) -> None:

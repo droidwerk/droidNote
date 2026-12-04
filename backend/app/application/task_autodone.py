@@ -7,6 +7,7 @@ frase copiada; o código confere a frase no trecho daquela tarefa antes de marca
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from dataclasses import dataclass, replace
@@ -18,7 +19,7 @@ from app.application.sessions import _STOPWORDS
 from app.application.summarize import _extract_json, render_transcript
 from app.application.tasks import task_key
 from app.core.logging import get_logger
-from app.domain.models import TaskItem, TranscriptSegment
+from app.domain.models import Session, TaskItem, TranscriptSegment
 from app.domain.ports import LlmPort
 from app.infrastructure.persistence.sqlite import SqliteStore
 
@@ -44,7 +45,7 @@ _OWNER_SPLIT = re.compile(r"[,;&/]|\s+(?:e|and|y|et|und|и)\s+", re.IGNORECASE)
 class Excerpt:
     score: int
     lines: tuple[str, ...]  # "[mm:ss] quem: texto", como vai ao modelo
-    text: str  # as falas sem prefixo, normalizadas, para conferir a frase
+    said: str  # as falas sem prefixo, como foram transcritas, para conferir a frase
 
 
 @dataclass(frozen=True)
@@ -136,14 +137,19 @@ def build_evidence(
                 Excerpt(
                     score=scores[index],
                     lines=tuple(render_transcript(window, people, language).splitlines()),
-                    text=task_key(" ".join(segment.text for segment in window)),
+                    said=" ".join(segment.text for segment in window),
                 )
             )
         if excerpts:
             items.append((task, excerpts))
     while items and len(_render(items)) > budget:
-        # Sai primeiro o trecho mais fraco (no empate, o último).
-        _, at, pos = min((excerpt.score, -at, -pos) for at, (_, found) in enumerate(items) for pos, excerpt in enumerate(found))
+        # Sai primeiro o trecho mais fraco (no empate, o último); o último trecho de uma tarefa só sai
+        # quando todas já estão com um.
+        _, _, at, pos = min(
+            (len(found) == 1, excerpt.score, -at, -pos)
+            for at, (_, found) in enumerate(items)
+            for pos, excerpt in enumerate(found)
+        )
         at, pos = -at, -pos
         del items[at][1][pos]
         if not items[at][1]:
@@ -182,8 +188,27 @@ def _number(value: object) -> int | None:
     return None
 
 
+def _spoken(said: str, folded: str) -> str | None:
+    """As palavras da transcrição que cobrem a frase normalizada; None quando ela não está no trecho."""
+    tokens = said.split()
+    text, spans = "", []
+    for index, token in enumerate(tokens):
+        key = task_key(token)
+        if key:
+            text = f"{text} {key}" if text else key
+            spans.append((len(text) - len(key), len(text), index))
+    at = text.find(folded)
+    if at < 0:
+        return None
+    hit = [index for start, end, index in spans if start < at + len(folded) and end > at]
+    return " ".join(tokens[hit[0] : hit[-1] + 1])
+
+
 def check_output(raw: str, evidence: list[Evidence]) -> Checked:
-    """Aceita só número válido com frase que está mesmo nos trechos daquela tarefa."""
+    """Aceita só número válido com frase que está mesmo nos trechos daquela tarefa.
+
+    A frase guardada sai da transcrição, nunca do texto do modelo: o que aparece entre aspas foi dito.
+    """
     done = _extract_json(raw).get("done")
     entries = done if isinstance(done, list) else []
     accepted: list[tuple[TaskItem, str]] = []
@@ -200,8 +225,11 @@ def check_output(raw: str, evidence: list[Evidence]) -> Checked:
             continue
         folded = task_key(quote)
         item = evidence[number - 1]
-        if len(folded) >= MIN_QUOTE_CHARS and any(folded in excerpt.text for excerpt in item.excerpts):
-            accepted.append((item.task, " ".join(quote.split())))
+        if len(folded) < MIN_QUOTE_CHARS:
+            continue
+        spoken = next(filter(None, (_spoken(excerpt.said, folded) for excerpt in item.excerpts)), None)
+        if spoken:
+            accepted.append((item.task, spoken))
     if len(accepted) > MAX_TICKS:  # modelo pequeno ecoando todas as tarefas
         accepted = []
     return Checked(accepted=accepted, returned=len(entries), dropped=len(entries) - len(accepted))
@@ -231,13 +259,19 @@ class TaskAutoDone:
                 (time.monotonic() - started) * 1000,
             )
 
-    async def _run(self, session_id: str, stats: dict[str, int]) -> list[str]:
+    async def _source(self, session_id: str) -> tuple[Session, list[TranscriptSegment]] | None:
+        """A conversa, se está fora da lixeira e ainda tem transcrição."""
         session = next((item for item in await self._store.list_sessions() if item.id == session_id), None)
-        if session is None:  # foi para a lixeira enquanto a fila esvaziava
-            return []
+        if session is None:
+            return None
         segments = await self._store.list_segments(session_id)
-        if not segments:
+        return (session, segments) if segments else None
+
+    async def _run(self, session_id: str, stats: dict[str, int]) -> list[str]:
+        source = await self._source(session_id)
+        if source is None:  # foi para a lixeira enquanto a fila esvaziava, ou não tem fala
             return []
+        session, segments = source
         candidates = await load_candidates(self._store, self._brief, session_id)
         stats["candidates"] = len(candidates)
         people = {person.id: person.name for person in await self._store.list_people()}
@@ -246,9 +280,16 @@ class TaskAutoDone:
             return []
         block = render_evidence(evidence)
         stats.update(sent=len(evidence), evidence_chars=len(block))
-        raw = await self._llm.generate_json(TASKS_DONE_PROMPT.format(tasks=block), system=TASKS_DONE_SYSTEM)
+        # O limite cobre só o motor: um corte no meio da gravação deixaria tarefa marcada sem aviso.
+        raw = await asyncio.wait_for(
+            self._llm.generate_json(TASKS_DONE_PROMPT.format(tasks=block), system=TASKS_DONE_SYSTEM),
+            timeout=AUTO_TICK_TIMEOUT_S,
+        )
         checked = check_output(raw, evidence)
         stats.update(returned=checked.returned, dropped=checked.dropped)
+        # A conversa pode ter sido apagada durante a chamada: a frase ficaria guardada sem dono.
+        if not checked.accepted or await self._source(session_id) is None:
+            return []
         now = datetime.now(tz=UTC)
         ticked: list[str] = []
         for task, quote in checked.accepted:

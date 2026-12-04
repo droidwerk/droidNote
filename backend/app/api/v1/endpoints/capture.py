@@ -6,7 +6,6 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.api.v1.deps import AppContainer, get_container
-from app.application import task_autodone
 from app.core.i18n import ui_message
 from app.core.logging import get_logger
 from app.core.security import verify_token
@@ -155,8 +154,8 @@ async def auto_tick(container: AppContainer, session_id: str) -> None:
     if service is None:
         return
     try:
-        # O limite é lido do módulo a cada chamada: é um botão de ajuste.
-        ticked = await asyncio.wait_for(service.run(session_id), timeout=task_autodone.AUTO_TICK_TIMEOUT_S)
+        # O limite de tempo (task_autodone.AUTO_TICK_TIMEOUT_S) vale para a chamada ao motor, dentro do serviço.
+        ticked = await service.run(session_id)
         if ticked:
             await container.bus.publish({"type": "tasks", "session_id": session_id, "auto_done": ticked})
     except Exception as exc:
