@@ -546,13 +546,7 @@
   right: 8px;
 }
 
-.shell.is-nav-collapsed .sidebar-section,
-.shell.is-nav-collapsed .sidebar-footer .engine-switch,
-.shell.is-nav-collapsed .sidebar-credit-row {
-  display: none;
-}
-
-.shell.is-nav-collapsed .sidebar-footer {
+.shell.is-nav-collapsed .sidebar-section {
   display: none;
 }
 

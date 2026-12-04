@@ -34,7 +34,7 @@ export const CHAPTERS: TourChapter[] = [
       { id: "menu", selector: tour("nav") },
       { id: "recentes", selector: `${tour("recent")}:has(.session-group)`, fallback: tour("recent") },
       { id: "busca", selector: tour("search") },
-      { id: "motor", selector: tour("engine") },
+      { id: "motor", selector: tour("options") },
     ],
   },
   {

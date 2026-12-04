@@ -496,11 +496,87 @@
   color: var(--faint);
 }
 
+/* Rodapé: um botão "Opções" e o painel que abre acima dele (à direita da barra quando recolhida). */
 .sidebar-footer {
+  position: relative;
   display: grid;
-  gap: 10px;
-  padding: 12px 14px 14px;
+  margin-top: auto;
+  padding: 10px;
   border-top: 1px solid var(--line);
+}
+
+.sidebar-footer .nav-item > span:first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-options-value {
+  flex: none;
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.sidebar-options-menu {
+  position: absolute;
+  z-index: 90;
+  left: 10px;
+  right: 10px;
+  bottom: calc(100% - 4px);
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  animation: pop-in var(--t-med) var(--ease);
+}
+
+.sidebar-options-menu:focus {
+  outline: none;
+}
+
+.sidebar-options-menu > button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.sidebar-options-menu > button:hover,
+.sidebar-options-menu > button:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sidebar-options-label {
+  margin-top: 4px;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.sidebar-options-menu .sidebar-credit-row {
+  padding: 8px 6px 2px;
+}
+
+.shell.is-nav-collapsed .sidebar-footer {
+  padding: 10px 8px;
+}
+
+.shell.is-nav-collapsed .sidebar-options-menu {
+  left: calc(100% + 6px);
+  right: auto;
+  bottom: 8px;
+  width: 232px;
 }
 
 .engine-switch {

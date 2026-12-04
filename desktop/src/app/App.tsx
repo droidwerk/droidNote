@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CommandPalette } from "../features/command/CommandPalette";
 import { CaptureAlertBanner, MEETING_DETECTION_ENABLED, MeetingBanner, type MeetingNotice } from "../features/meeting/MeetingBanner";
 import { SessionSidebarItem } from "../features/session/SessionSidebarItem";
+import { SidebarOptions } from "../features/shell/SidebarOptions";
 import { useSessionActions } from "../features/session/useSessionActions";
 import { WelcomeModal, WhatsNewModal } from "../features/onboarding/Onboarding";
 import { Tour, type TourStart } from "../features/onboarding/Tour";
@@ -28,10 +29,9 @@ import { activeElapsedMs, formatClock } from "../shared/lib/format";
 import { useFlag } from "../shared/lib/useFlag";
 import { useUpdateNotice } from "../shared/lib/useUpdateNotice";
 import { decideOnboarding, LAST_VERSION_KEY, readStored, WELCOME_KEY, writeStored } from "../shared/lib/whatsNew";
-import { AppVersion, BrandLockup, SiteCredit } from "../shared/ui/Brand";
+import { BrandLockup } from "../shared/ui/Brand";
 import { BootScreen } from "../shared/ui/BootScreen";
 import { useConfirm } from "../shared/ui/ConfirmDialog";
-import { EngineSwitch } from "../shared/ui/EngineSwitch";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { StatusStrip } from "../shared/ui/StatusStrip";
 import { useToast } from "../shared/ui/Toast";
@@ -911,8 +911,6 @@ export function App() {
             if (id === "tasks") return <NavButton key={id} icon="tasks" label={t("nav.tasks")} active={view === "tasks"} onClick={() => setView("tasks")} badge={openTasks ? String(openTasks) : undefined} />;
             return <NavButton key={id} icon="chat" label={t("nav.chat")} active={view === "chat"} onClick={() => openChat()} />;
           })}
-          <NavButton icon="settings" label={t("nav.settings")} active={view === "settings"} onClick={() => openSettings()} />
-          <NavButton icon="help" label={t("nav.help")} active={view === "help"} onClick={() => setView("help")} />
         </nav>
         <div data-tour="recent" className="sidebar-section">
           <div className="sidebar-heading">
@@ -950,17 +948,15 @@ export function App() {
             ) : null}
           </div>
         </div>
-        <div className="sidebar-footer">
-          <EngineSwitch
-            value={asrProvider}
-            disabled={providerBusy || capture.recording || pending !== null}
-            onChange={(next) => void switchProvider(next)}
-          />
-          <div className="sidebar-credit-row">
-            <SiteCredit className="sidebar-credit" />
-            <AppVersion />
-          </div>
-        </div>
+        <SidebarOptions
+          engine={asrProvider}
+          engineDisabled={providerBusy || capture.recording || pending !== null}
+          collapsed={navCollapsed}
+          active={view === "settings" || view === "help"}
+          onEngineChange={(next) => void switchProvider(next)}
+          onSettings={() => openSettings()}
+          onHelp={() => setView("help")}
+        />
       </aside>
       <main className="main">
         <StatusStrip
