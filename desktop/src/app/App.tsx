@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CommandPalette } from "../features/command/CommandPalette";
 import { CaptureAlertBanner, MEETING_DETECTION_ENABLED, MeetingBanner, type MeetingNotice } from "../features/meeting/MeetingBanner";
-import { SessionSidebarItem } from "../features/session/SessionSidebarItem";
+import { RecentSeries, type RecentRowContext } from "../features/session/RecentSeries.tsx";
 import { SidebarOptions } from "../features/shell/SidebarOptions";
 import { useSessionActions } from "../features/session/useSessionActions";
 import { WelcomeModal, WhatsNewModal } from "../features/onboarding/Onboarding";
@@ -37,7 +37,6 @@ import { StatusStrip } from "../shared/ui/StatusStrip";
 import { useToast } from "../shared/ui/Toast";
 import { collapseFlag, navItems, sidebarCollapsed, viewAfterBoot, type View } from "./shellRules";
 
-const RECENT_LIMIT = 14;
 /** Janela estreita: a barra lateral fica sempre na forma recolhida. */
 const NARROW_QUERY = "(max-width: 900px)";
 
@@ -835,8 +834,6 @@ export function App() {
     return <Wizard onDone={() => setNeedsWizard(false)} />;
   }
 
-  const recentSessions = sessions.slice(0, RECENT_LIMIT);
-
   const moveSessionToFolder = async (sessionId: string, folderId: string | null) => {
     const assigned = await api.setSessionTags(sessionId, folderId ? [folderId] : []);
     setSessions((current) =>
@@ -864,18 +861,15 @@ export function App() {
     if (mode === "lecture" || mode === "meeting") setMicOnly(false);
   };
 
-  const groups = groupByDay(recentSessions, t);
-
   const renameSidebarSession = async (sessionId: string, title: string) => {
     const updated = await api.renameSession(sessionId, title);
     setSessions((current) => current.map((item) => (item.id === sessionId ? { ...item, title: updated.title } : item)));
   };
 
-  /** Arquivar ou apagar pela barra lateral: a conversa aberta dá lugar à próxima do mesmo dia, senão à anterior, senão a Conversas. */
-  const actOnSidebarRow = async (session: Session, action: SessionBulkAction) => {
-    const group = groups.find((item) => item.items.some((entry) => entry.id === session.id))?.items ?? [];
-    const index = group.findIndex((entry) => entry.id === session.id);
-    const next = group[index + 1] ?? group[index - 1] ?? null;
+  /** Arquivar ou apagar pela barra lateral: a conversa aberta dá lugar à próxima linha visível do mesmo grupo, senão à anterior, senão a Conversas. */
+  const actOnSidebarRow = async (session: Session, action: SessionBulkAction, { visible, groupKey }: RecentRowContext) => {
+    const index = visible.findIndex((entry) => entry.id === session.id);
+    const next = visible[index + 1] ?? visible[index - 1] ?? null;
     const wasOpen = view === "session" && activeId === session.id;
     setRowBusy(session.id);
     const result = await sessionActions.apply([session], action);
@@ -888,9 +882,11 @@ export function App() {
         setView("library");
       }
     }
-    // O foco segue para a linha vizinha, nunca para o body.
+    // O foco segue para a linha vizinha, senão para a linha do grupo, senão para "Conversas"; nunca para o body.
     requestAnimationFrame(() => {
-      const target = next ? document.querySelector<HTMLElement>(`[data-session-row="${next.id}"]`) : null;
+      const target =
+        (next ? document.querySelector<HTMLElement>(`[data-session-row="${next.id}"]`) : null) ??
+        (groupKey ? document.querySelector<HTMLElement>(`[data-recent-group="${groupKey}"] button`) : null);
       (target ?? document.querySelector<HTMLElement>('[data-tour="library"]'))?.focus();
     });
   };
@@ -932,42 +928,19 @@ export function App() {
             return <NavButton key={id} icon="chat" label={t("nav.chat")} active={view === "chat"} onClick={() => openChat()} />;
           })}
         </nav>
-        <div data-tour="recent" className="sidebar-section">
-          <div className="sidebar-heading">
-            <span>{t("nav.recent")}</span>
-          </div>
-          <div className="session-list">
-            {recentSessions.length === 0 ? (
-              <div className="empty-block">{t("nav.emptySessions")}</div>
-            ) : (
-              groups.map((group) => (
-                <div className="session-group" key={group.label}>
-                  <span className="session-group-label">{group.label}</span>
-                  {group.items.map((session) => (
-                    <SessionSidebarItem
-                      key={session.id}
-                      session={session}
-                      folders={tags}
-                      live={capture.recording && capture.session_id === session.id}
-                      busy={rowBusy === session.id}
-                      active={session.id === activeId && view === "session"}
-                      onOpen={() => openSession(session.id)}
-                      onMove={moveSessionToFolder}
-                      onRename={renameSidebarSession}
-                      onAction={(item, action) => void actOnSidebarRow(item, action)}
-                    />
-                  ))}
-                </div>
-              ))
-            )}
-            {sessions.length > recentSessions.length ? (
-              <button type="button" className="sidebar-all" onClick={() => setView("library")}>
-                {t("nav.seeAll", { count: sessions.length })}
-                <Icon name="arrow" size={13} />
-              </button>
-            ) : null}
-          </div>
-        </div>
+        <RecentSeries
+          sessions={sessions}
+          folders={tags}
+          activeId={view === "session" ? activeId : null}
+          liveId={liveSessionId}
+          busyId={rowBusy}
+          onOpen={(sessionId) => openSession(sessionId)}
+          onMove={moveSessionToFolder}
+          onRename={renameSidebarSession}
+          onAction={(item, action, context) => void actOnSidebarRow(item, action, context)}
+          onSeeAll={() => setView("library")}
+          onMore={() => setView("library")}
+        />
         <SidebarOptions
           engine={asrProvider}
           engineDisabled={providerBusy || capture.recording || pending !== null}
@@ -1339,27 +1312,6 @@ function RecordingNav({ label, capture, active, onClick }: { label: string; capt
       <span className="nav-badge">{time}</span>
     </button>
   );
-}
-
-function groupByDay(items: Session[], t: (key: string) => string): { label: string; items: Session[] }[] {
-  const groups: { label: string; items: Session[] }[] = [];
-  const today = new Date();
-  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  const day = 86_400_000;
-  for (const session of items) {
-    const started = new Date(session.started_at);
-    const stamp = new Date(started.getFullYear(), started.getMonth(), started.getDate()).getTime();
-    const label =
-      stamp === startOfToday
-        ? t("days.today")
-        : stamp === startOfToday - day
-          ? t("days.yesterday")
-          : started.toLocaleDateString(document.documentElement.lang || undefined, { day: "2-digit", month: "short", year: started.getFullYear() === today.getFullYear() ? undefined : "numeric" });
-    const last = groups[groups.length - 1];
-    if (last && last.label === label) last.items.push(session);
-    else groups.push({ label, items: [session] });
-  }
-  return groups;
 }
 
 function isSegment(value: unknown): value is Segment {

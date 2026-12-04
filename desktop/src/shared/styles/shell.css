@@ -373,31 +373,88 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 1px;
   padding: 4px 10px 12px;
 }
 
-.session-group {
+/* Recentes por série: título com "Ver todas", linha do grupo, datas do grupo aberto. */
+.sidebar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidebar-heading-link {
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.sidebar-heading-link:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.recent-group {
+  min-width: 0;
+}
+
+.recent-group .session-item-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-chevron {
+  flex: none;
+  margin-left: auto;
+}
+
+.recent-chevron svg {
+  fill: none;
+  stroke-width: 1.5;
+  transition: transform var(--t-fast);
+}
+
+[aria-expanded="true"] > .recent-chevron svg,
+.recent-chevron[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.recent-sub {
   display: grid;
   gap: 1px;
-  padding-bottom: 10px;
+  margin: 2px 0 8px 21px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
 }
 
-.session-group-label {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 8px 10px 5px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--faint);
-  background: linear-gradient(var(--bg-deep) 70%, transparent);
+.recent-sub[hidden] {
+  display: none;
 }
 
-[data-theme="light"] .session-group-label,
-[data-theme="paper"] .session-group-label {
-  background: linear-gradient(var(--surface-2) 70%, transparent);
+.recent-more {
+  justify-self: start;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.recent-more:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .session-entry {
