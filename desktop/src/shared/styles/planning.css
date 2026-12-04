@@ -129,13 +129,22 @@
   cursor: pointer;
 }
 
+/* A marca lateral não depende do foco: com a busca aberta o foco fica no campo. */
 .person-filter-option.is-active {
   background: var(--hover);
   color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .person-filter-option[aria-selected="true"] {
-  color: var(--accent-hi);
+  color: var(--accent-text);
+}
+
+.person-filter-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 /* O foco fica na lista; quem mostra onde ele está é a opção ativa. */
@@ -275,7 +284,7 @@
   padding: 2px 7px;
   border-radius: var(--r-pill);
   background: var(--accent-soft);
-  color: var(--accent-hi);
+  color: var(--accent-text);
   font-size: 10.5px;
   white-space: nowrap;
 }

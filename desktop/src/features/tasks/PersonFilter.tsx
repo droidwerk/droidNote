@@ -177,8 +177,15 @@ export function PersonFilter({ value, label, people, onChange }: PersonFilterPro
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => choose(item.id)}
                   >
-                    <span>{item.label}</span>
-                    {item.count === null ? null : <span className="tab-count is-neutral">{item.count}</span>}
+                    <span className="person-filter-name">
+                      {item.label}
+                      {item.id === value ? <Icon name="check" size={12} /> : null}
+                    </span>
+                    {item.count === null ? null : (
+                      <span className="tab-count is-neutral" aria-label={`${t("tasks.filter_open")}: ${item.count}`}>
+                        {item.count}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>

@@ -19,6 +19,7 @@ notes on GitHub are built from them.
 - The Tasks page has one person filter in place of the row of names, with a search when there are many people. It opens on your own tasks when your name is set on the microphone.
 - "Upcoming meetings" is shorter: a meeting opens only when it has open tasks, and it shows only those tasks. The summary of the previous meeting moved into the call.
 - When a call ends, the Live screen goes back to its clean start and the conversation you just recorded opens by itself, if you were on Live. A note you were still typing is kept.
+- The privacy text now says that, with the OpenAI API on, transcript excerpts are also sent for the task check, together with the text and owner of open tasks from earlier conversations.
 
 ### Fixed
 - The end of the transcript now appears on the conversation page without a reload, also when automatic notes are turned off.

@@ -120,7 +120,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
   });
   // Marcadas pela reunião: fora do filtro de pessoa, para ninguém perder o "Desfazer".
   const autoDone = filter === "open" && person !== null ? autoDoneBlock(items, Date.now(), query) : [];
-  const groups = groupBySession(visible, t("tasks.loose"));
+  const groups = groupBySession(visible, t("tasks.loose"), t("upcoming.untitled"));
 
   const patch = async (task: TaskItem, payload: Partial<Pick<TaskItem, "text" | "owner" | "due" | "done">>) => {
     const previous = items;
@@ -261,7 +261,12 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
                   ) : null}
                 </div>
                 {task.owner ? <span className="task-owner" title={task.owner}>{task.owner}</span> : null}
-                <button type="button" className="tool-btn task-auto-undo" onClick={() => void patch(task, { done: false })}>
+                <button
+                  type="button"
+                  className="tool-btn task-auto-undo"
+                  aria-label={`${t("archive.undo")}: ${task.text}`}
+                  onClick={() => void patch(task, { done: false })}
+                >
                   {t("archive.undo")}
                 </button>
               </li>
@@ -437,7 +442,7 @@ function anchoredDue(due: string, startedAt: string | null, lang: string): strin
   return `${label} · ${at.toLocaleDateString(lang, { day: "2-digit", month: "2-digit" })}`;
 }
 
-function groupBySession(items: TaskItem[], looseTitle: string): Group[] {
+function groupBySession(items: TaskItem[], looseTitle: string, untitled: string): Group[] {
   const groups = new Map<string, Group>();
   for (const item of items) {
     const key = item.session_id ?? "__loose";
@@ -446,7 +451,7 @@ function groupBySession(items: TaskItem[], looseTitle: string): Group[] {
       group = {
         key,
         sessionId: item.session_id,
-        title: item.session_id ? item.session_title ?? "—" : looseTitle,
+        title: item.session_id ? item.session_title ?? untitled : looseTitle,
         startedAt: item.session_started_at,
         items: [],
       };
