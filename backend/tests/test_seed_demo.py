@@ -52,6 +52,13 @@ async def test_seed_default_covers_the_browser_criteria(tmp_path) -> None:
     assert quoted.done_quote in " ".join(seg.text for seg in await store.list_segments(ids["latest"]))
     assert (bare.done_session_id, bare.done_quote) == (None, None)
 
+    # Uma aberta de outra pessoa que a reunião sugere como feita (S1c, C61): frase na fala de `latest`.
+    [suggested] = [task for task in tasks if task.done_suggested]
+    assert not suggested.done and not suggested.done_auto and suggested.owner not in MINE
+    assert suggested.done_session_id == ids["latest"]
+    assert suggested.done_quote and suggested.done_quote != quoted.done_quote
+    assert suggested.done_quote in [seg.text for seg in await store.list_segments(ids["latest"])]
+
     # Conversa com reunião anterior com ata, e conversa sem nenhuma.
     brief = BriefService(store)
     related = (await brief.for_session(ids["latest"])).related

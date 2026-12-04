@@ -47,6 +47,7 @@ SERIES_EXTRA = [
     ("Aula 28/10/2026 19:00", 12, "lecture"),
 ]
 QUOTE = "O contrato assinado eu já enviei ao jurídico ontem à tarde."
+SUGGESTED_QUOTE = "A amostra das embalagens eu acho que já pedi ao fornecedor na sexta."
 
 # O dono do microfone aparece de três jeitos: nome inteiro, primeiro nome e o rótulo da ata.
 MINE = [
@@ -175,6 +176,16 @@ async def seed(
         "Publicar a ata do comitê", "Carla Mendes", previous.id, done=True, done_at=now - timedelta(days=3), done_auto=True
     )
 
+    # Aberta, de outra pessoa, que a reunião sugere como feita: a frase está na fala de `latest`.
+    await task(
+        "Pedir a amostra das embalagens ao fornecedor",
+        "Carla Mendes",
+        previous.id,
+        done_suggested=True,
+        done_session_id=latest.id,
+        done_quote=SUGGESTED_QUOTE,
+    )
+
     minutes = {
         previous.id: (
             "A equipe revisou o andamento do Projeto Atlas e fechou o escopo da primeira entrega.",
@@ -208,6 +219,7 @@ async def seed(
         (MIC_OWNER, "Vamos começar pelas pendências da semana passada."),
         ("Bruno Lima", QUOTE),
         ("Carla Mendes", "Ótimo. Então falta só agendar a demonstração com o cliente."),
+        ("Carla Mendes", SUGGESTED_QUOTE),
     ]
     for index, (speaker, text) in enumerate(lines):
         await store.add_segment(
