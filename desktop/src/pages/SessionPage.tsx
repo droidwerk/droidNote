@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { api } from "../shared/api/client";
 import type { Brief, ChatFocus, NoteTemplate, Person, SessionBulkAction, SessionDetail, Tag } from "../shared/api/types";
 import { UserNotes } from "../features/notes/UserNotes";
+import { AdvisorList } from "../features/advisor/AdvisorList";
 import { BriefCard } from "../features/brief/BriefCard";
 import { MindMapPanel } from "../features/mindmap/MindMapPanel";
 import { MemoryPanel } from "../features/memory/MemoryPanel";
@@ -55,7 +56,7 @@ interface SessionPageProps {
 
 type ExportFormat = "markdown" | "pdf" | "docx" | "json";
 type ExportParts = "all" | "notes" | "transcript";
-type SideTab = "doc" | "notes" | "context" | "mindmap" | "memory" | "voices";
+type SideTab = "doc" | "notes" | "context" | "mindmap" | "memory" | "voices" | "advisor";
 
 const EXPORT_OPTIONS: { format: ExportFormat; label: string; ext: string; filter: string }[] = [
   { format: "markdown", label: "Markdown", ext: "md", filter: "Markdown" },
@@ -279,7 +280,18 @@ export function SessionPage({
   // Na lixeira a conversa é só leitura: sem chat e sem gerar a ata de novo.
   const trashedAt = detail.session.deleted_at ?? null;
   const onAsk = trashedAt ? undefined : onAskProp;
-  const side: SideTab = trashedAt && sideTab === "memory" ? "doc" : sideTab;
+  // Comentários do Conselheiro: só leitura no "doc"; a aba própria existe só quando há algum.
+  const advisorComments = detail.advisor_comments ?? [];
+  const side: SideTab =
+    (trashedAt && sideTab === "memory") || (sideTab === "advisor" && !advisorComments.length) ? "doc" : sideTab;
+  const deleteAdvisor = trashedAt
+    ? undefined
+    : async (commentId: string) => {
+        await api.deleteAdvisorComment(sessionId, commentId);
+        setDetail((current) =>
+          current ? { ...current, advisor_comments: (current.advisor_comments ?? []).filter((item) => item.id !== commentId) } : current,
+        );
+      };
 
   const filtered = query.trim()
     ? segments.filter((item) => item.text.toLowerCase().includes(query.trim().toLowerCase()))
@@ -602,6 +614,9 @@ export function SessionPage({
               <SideTabButton id="memory" icon="memory" label={t("memory.tab")} side={side} onPick={setSide} count={stillOpen ?? undefined} />
             )}
             <SideTabButton id="voices" icon="voice" label={t("voices.title")} side={side} onPick={setSide} count={roster.length} />
+            {advisorComments.length ? (
+              <SideTabButton id="advisor" icon="chat" label={t("advisor.tab")} side={side} onPick={setSide} count={advisorComments.length} />
+            ) : null}
           </div>
           {side === "notes" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
@@ -640,6 +655,10 @@ export function SessionPage({
               />
               {brief ? <BriefCard brief={brief} pendingOnly previous onOpenSession={onOpenSession} onTasksChanged={onTagsChanged} /> : null}
             </div>
+          ) : side === "advisor" ? (
+            <div className="side-body" {...tabPanelProps("side", side)}>
+              <AdvisorList comments={advisorComments} onSeek={cite} onDelete={deleteAdvisor} />
+            </div>
           ) : side === "doc" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
               <NoteDocument
@@ -667,6 +686,12 @@ export function SessionPage({
                   />
                 }
               />
+              {advisorComments.length ? (
+                <section className="advisor-minutes" aria-labelledby="advisor-minutes-title">
+                  <h3 id="advisor-minutes-title">{t("advisor.minutesTitle")}</h3>
+                  <AdvisorList compact comments={advisorComments} onSeek={cite} />
+                </section>
+              ) : null}
             </div>
           ) : (
             <div className="side-body" {...tabPanelProps("side", side)}>

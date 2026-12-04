@@ -14,7 +14,8 @@ import { HelpPage } from "../pages/HelpPage";
 import { LivePage } from "../pages/LivePage";
 import { SessionPage } from "../pages/SessionPage";
 import { SETTINGS_TABS, SettingsPage, type SettingsTab } from "../pages/SettingsPage";
-import { modeFrom, settingsTabFrom, shownMode, type AdvisorMode } from "../features/advisor/advisorRules";
+import { modeFrom, settingsTabFrom, shownMode, unseenCount, type AdvisorMode } from "../features/advisor/advisorRules";
+import { useAdvisorComments } from "../features/advisor/useAdvisorComments";
 import { LibraryPage } from "../pages/LibraryPage";
 import { TasksPage } from "../pages/TasksPage";
 import { TodayPage } from "../pages/TodayPage";
@@ -142,6 +143,18 @@ export function App() {
   const captureIdRef = useRef<string | null>(null);
   captureIdRef.current = captureId;
   const viewRef = useRef<View>(view);
+  // Comentários da gravação em andamento (S2); a bolha tem a sua própria cópia.
+  const advisorShown = shownMode(advisorMode, true);
+  const advisorLive = useAdvisorComments(advisorShown, capture.recording ? capture.session_id : null);
+  const advisorOnEvent = advisorLive.onEvent;
+  // Último momento em que a pessoa estava na tela da gravação: o aviso do topo conta o que veio depois.
+  const [advisorSeenAt, setAdvisorSeenAt] = useState(() => Date.now());
+  useEffect(() => {
+    if (view !== "live") return undefined;
+    setAdvisorSeenAt(Date.now());
+    return () => setAdvisorSeenAt(Date.now());
+  }, [view]);
+  const advisorUnseen = unseenCount({ comments: advisorLive.comments, seenAtMs: advisorSeenAt, mode: advisorShown });
   viewRef.current = view;
   // Único ponto que decide o que o Ao vivo mostra depois de um estado de captura (boot, hello, evento, resposta do stop).
   const applyLive = useCallback((source: LiveSource, event: LiveCaptureEvent) => {
@@ -457,6 +470,7 @@ export function App() {
     if (!ready || needsWizard) return;
     return openTranscriptSocket(
       (event) => {
+        advisorOnEvent(event);
         if (event.type === "hello") {
           const advisor = event.advisor && typeof event.advisor === "object" ? (event.advisor as { mode?: unknown }) : null;
           setAdvisorMode(modeFrom(advisor?.mode));
@@ -637,7 +651,7 @@ export function App() {
         }
       },
     );
-  }, [ready, needsWizard, loadSessions, socketGeneration]);
+  }, [ready, needsWizard, loadSessions, socketGeneration, advisorOnEvent]);
 
   useEffect(() => {
     if (!capture.recording) {
@@ -1087,6 +1101,7 @@ export function App() {
             <button type="button" className="live-banner" onClick={() => setView("live")}>
               <span className="state-led" aria-hidden />
               {t("nav.activeTranscript")}
+              {advisorUnseen ? <span className="live-banner-note">{t("advisor.bannerCount", { count: advisorUnseen })}</span> : null}
               <Icon name="arrow" size={14} />
             </button>
           ) : null}
@@ -1162,8 +1177,16 @@ export function App() {
               summaryRevision={summaryRevision}
               memoryRevision={memoryRevision}
               onOpenSettings={() => openSettings("transcription")}
-              advisorMode={shownMode(advisorMode, false)}
+              advisorMode={advisorShown}
               onOpenAdvisorSettings={() => openSettings("advisor")}
+              advisorComments={advisorLive.comments}
+              advisorBalloon={advisorLive.balloon}
+              onAdvisorDismiss={advisorLive.dismiss}
+              onAdvisorDelete={async (id) => {
+                if (!captureId) return;
+                await api.deleteAdvisorComment(captureId, id);
+                advisorLive.remove(id);
+              }}
               engineProvider={asrProvider}
               onCaptureModeChange={changeCaptureMode}
               onCaptureLanguageChange={(id) => {

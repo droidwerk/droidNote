@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../shared/api/client";
 import type {
+  AdvisorComment,
   Brief,
   CaptureMode,
   CaptureState,
@@ -91,6 +92,10 @@ interface LivePageProps {
   /** Modo do Conselheiro já como aparece na tela (shownMode). */
   advisorMode?: AdvisorMode;
   onOpenAdvisorSettings?: () => void;
+  advisorComments?: AdvisorComment[];
+  advisorBalloon?: AdvisorComment | null;
+  onAdvisorDismiss?: (id: string) => void;
+  onAdvisorDelete?: (id: string) => Promise<void>;
   engineProvider?: Provider;
   onCaptureModeChange: (mode: CaptureMode) => void;
   onCaptureLanguageChange: (id: CaptureLanguage) => void;
@@ -143,6 +148,10 @@ export function LivePage({
   onOpenSettings,
   advisorMode = "off",
   onOpenAdvisorSettings,
+  advisorComments,
+  advisorBalloon,
+  onAdvisorDismiss,
+  onAdvisorDelete,
   engineProvider,
   onCaptureModeChange,
   onCaptureLanguageChange,
@@ -605,7 +614,18 @@ export function LivePage({
                 />
               </div>
             )}
-            {onOpenAdvisorSettings ? <AdvisorStrip mode={advisorMode} sessionId={sessionId} onOpenSettings={onOpenAdvisorSettings} /> : null}
+            {onOpenAdvisorSettings ? (
+              <AdvisorStrip
+                mode={advisorMode}
+                sessionId={sessionId}
+                onOpenSettings={onOpenAdvisorSettings}
+                comments={advisorComments}
+                balloon={advisorBalloon}
+                onDismiss={onAdvisorDismiss}
+                onDelete={onAdvisorDelete}
+                onSeek={cite}
+              />
+            ) : null}
           </aside>
         ) : null}
       </div>

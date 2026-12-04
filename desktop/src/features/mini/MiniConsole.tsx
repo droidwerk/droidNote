@@ -9,8 +9,11 @@ import { activeElapsedMs } from "../../shared/lib/format";
 import { Icon, type IconName } from "../../shared/ui/Icon";
 import { MEETING_DETECTION_ENABLED } from "../meeting/MeetingBanner";
 import { copyConsent } from "../consent/consent";
+import { AdvisorBalloon } from "../advisor/AdvisorBalloon";
+import { AdvisorList } from "../advisor/AdvisorList";
 import { LiveAsk } from "../advisor/LiveAsk";
 import { modeFrom, shownMode, type AdvisorMode } from "../advisor/advisorRules";
+import { useAdvisorComments } from "../advisor/useAdvisorComments";
 
 interface Line {
   id: string;
@@ -69,6 +72,9 @@ export function MiniConsole() {
   const [brief, setBrief] = useState<Brief | null>(null);
   // Modo do Conselheiro: vem do hello e do evento "advisor"; sem o campo, desligado.
   const [advisorMode, setAdvisorMode] = useState<AdvisorMode>("off");
+  const advisorShown = shownMode(advisorMode, true);
+  const advisor = useAdvisorComments(advisorShown, capture?.recording ? capture.session_id ?? null : null);
+  const advisorOnEvent = advisor.onEvent;
   const tail = useRef<HTMLOListElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLButtonElement>(null);
@@ -173,6 +179,7 @@ export function MiniConsole() {
   useEffect(() => {
     if (!ready) return undefined;
     return openTranscriptSocket((event) => {
+      advisorOnEvent(event);
       if (event.type === "capture" || event.type === "hello") {
         setCapture((current) => ({
           ...(current ?? { mic_only: false, warning: null }),
@@ -230,7 +237,7 @@ export function MiniConsole() {
         }
       }
     });
-  }, [ready]);
+  }, [ready, advisorOnEvent]);
 
   // Toda pergunta traz a bolha à frente (desminimiza, mostra, reafirma topmost); respondida, volta ao normal.
   // Só esconde na passagem pergunta -> nada: no mount a bolha pode já estar à vista pelo Rust.
@@ -253,8 +260,16 @@ export function MiniConsole() {
   const recording = Boolean(capture?.recording);
   const paused = recording && Boolean(capture?.paused);
   const sessionId = capture?.session_id ?? null;
-  const card = alert ? "alert" : MEETING_DETECTION_ENABLED && meeting !== null && visible && !recording ? "meeting" : view !== "bubble" && !recording ? "record" : null;
+  // O balão nunca levanta a bolha nem pega o teclado: só aparece se ela já está à vista.
+  const card = alert ? "alert" : recording && advisor.balloon && view !== "panel" ? "advisor" : MEETING_DETECTION_ENABLED && meeting !== null && visible && !recording ? "meeting" : view !== "bubble" && !recording ? "record" : null;
   const panel = view === "panel" && recording && !alert;
+  // "Ver comentários: N" na linha da cápsula: há comentários e nenhum balão à vista.
+  const advisorCount = recording && !advisor.balloon && (advisorShown === "auto" || advisorShown === "quiet") ? advisor.comments.length : 0;
+  const openComments = () => {
+    setPane("ask");
+    setView("panel");
+    void setMiniFocus(true);
+  };
 
   // Cartão de reunião some em 20 s, como o aviso da janela principal; só conta com a bolha à vista.
   const meetingShown = card === "meeting";
@@ -376,6 +391,7 @@ export function MiniConsole() {
       box.current?.querySelector<HTMLElement>(".cap-body-in .cap-btn")?.focus();
       return;
     }
+    if (recording && (card === "advisor" || advisorCount)) setPane("ask");
     setView((current) => (recording ? "panel" : current === "record" ? "bubble" : "record"));
   };
 
@@ -385,11 +401,16 @@ export function MiniConsole() {
     : paused
       ? t("mini.bubblePaused")
       : recording
-        ? t("mini.bubbleRec", { minutes: formatMinutes(locale, Math.max(1, Math.floor(elapsed / 60_000))) })
+        ? t("mini.bubbleRec", { minutes: formatMinutes(locale, Math.max(1, Math.floor(elapsed / 60_000))) }) +
+          (advisorCount ? `. ${t("advisor.seeCount", { count: advisorCount })}` : "")
         : t(card === "record" ? "mini.bubbleIdleClose" : "mini.bubbleIdle");
 
   const cardBody =
-    card === "record" ? (
+    card === "advisor" && advisor.balloon ? (
+      <div className="cap-body-in">
+        <AdvisorBalloon comment={advisor.balloon} where="capsule" onDismiss={advisor.dismiss} onOpen={openComments} />
+      </div>
+    ) : card === "record" ? (
       <div className="cap-body-in" role="group" aria-labelledby="bubble-record-title">
         <div className="cap-card-top">
           <strong id="bubble-record-title">{t("mini.idleTitle")}</strong>
@@ -503,6 +524,9 @@ export function MiniConsole() {
               {t("mini.collapse")}
             </button>
           </header>
+          {advisor.balloon ? (
+            <AdvisorBalloon comment={advisor.balloon} where="capsule" onDismiss={advisor.dismiss} onOpen={() => setPane("ask")} />
+          ) : null}
           <nav className="mini-tabs" role="tablist" aria-label={t("mini.tabsAria")}>
             {(["live", "ask", "context"] as const).map((id, index, all) => (
               <button
@@ -546,8 +570,9 @@ export function MiniConsole() {
             ) : null}
             {pane === "ask" ? (
               <>
-                <LiveAsk key={sessionId ?? "none"} sessionId={sessionId} mode={shownMode(advisorMode, false)} />
-                <AdvisorLine mode={shownMode(advisorMode, false)} />
+                {advisor.comments.length ? <AdvisorList compact comments={advisor.comments} /> : null}
+                <LiveAsk key={sessionId ?? "none"} sessionId={sessionId} mode={advisorShown} />
+                <AdvisorLine mode={advisorShown} />
               </>
             ) : null}
             {pane === "context" ? (
@@ -650,7 +675,7 @@ export function MiniConsole() {
           </footer>
         </div>
       ) : (
-        <div ref={shell} className={`cap-shell ${look}${cardBody ? " is-open" : ""}`}>
+        <div ref={shell} className={`cap-shell ${look}${cardBody ? " is-open" : ""}${advisorCount ? " has-note" : ""}`}>
           <div className="cap-body">{cardBody}</div>
           <button
             ref={bubble}
@@ -680,6 +705,12 @@ export function MiniConsole() {
                   <i />
                   <i />
                 </span>
+                {advisorCount ? (
+                  <span className="cap-note" aria-hidden>
+                    <Icon name="chat" size={12} />
+                    {advisorCount}
+                  </span>
+                ) : null}
                 <span className={look === "is-paused" ? "cap-time is-state" : "cap-time"}>{look === "is-paused" ? t("mini.paused") : formatShort(elapsed)}</span>
               </>
             )}
@@ -693,7 +724,10 @@ export function MiniConsole() {
 /** Linha do Conselheiro sob o "Perguntar". Desligado: o botão traz a janela principal nos ajustes dele. */
 function AdvisorLine({ mode }: { mode: AdvisorMode }) {
   const { t } = useI18n();
-  if (mode !== "off") return <p className="advisor-line">{t("advisor.askLine")}</p>;
+  if (mode !== "off") {
+    const line = mode === "auto" ? "advisor.watching" : mode === "quiet" ? "advisor.quietLine" : "advisor.askLine";
+    return <p className="advisor-line">{t(line)}</p>;
+  }
   const open = async () => {
     await focusMainWindow().catch(() => undefined);
     try {

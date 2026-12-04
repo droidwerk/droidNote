@@ -1,4 +1,5 @@
 import type {
+  AdvisorComment,
   BackendInfo,
   CaptureMode,
   CaptureState,
@@ -221,6 +222,10 @@ export const api = {
   pauseCapture: () => request<CaptureState>("/capture/pause", { method: "POST" }),
   resumeCapture: () => request<CaptureState>("/capture/resume", { method: "POST" }),
   dismissIdleAlert: () => request<unknown>("/capture/idle-alert/dismiss", { method: "POST" }),
+  /** "O que vale notar agora?": regras do Conselheiro, sem modelo. 409 fora da gravação ou desligado. */
+  checkAdvisor: () => request<{ comments: AdvisorComment[] }>("/capture/advisor/check", { method: "POST" }),
+  deleteAdvisorComment: (sessionId: string, commentId: string) =>
+    request<void>(`/sessions/${sessionId}/advisor/${encodeURIComponent(commentId)}`, { method: "DELETE" }),
   sessions: (tagId?: string, scope: SessionScope = "active") => {
     const params = new URLSearchParams({ scope });
     if (tagId) params.set("tag_id", tagId);

@@ -563,3 +563,123 @@
   display: grid;
   gap: 12px;
 }
+
+/* Balão e lista: texto puro, o tempo em mono, ações como botões de texto. */
+.advisor-balloon {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+}
+
+.advisor-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.advisor-meta strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.advisor-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.advisor-balloon-text,
+.advisor-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+button.advisor-balloon-text {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.advisor-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+}
+
+.advisor-acts .mini-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mini-link.is-danger {
+  color: var(--danger);
+}
+
+.advisor-list {
+  display: grid;
+  gap: 8px;
+}
+
+.advisor-list ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.advisor-list li {
+  display: grid;
+  gap: 3px;
+}
+
+.advisor-may-err {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Na faixa da gravação e na bolha a lista rola por dentro. */
+.advisor-scroll,
+.mini-pane .advisor-list {
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.mini-pane .advisor-list {
+  max-height: 160px;
+  margin-bottom: 10px;
+}
+
+.advisor-minutes {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.advisor-minutes h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.advisor-kinds {
+  display: grid;
+  gap: 10px;
+}
+
+.live-banner-note {
+  color: var(--accent-text);
+}

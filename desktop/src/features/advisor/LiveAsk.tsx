@@ -1,24 +1,45 @@
 import { useState } from "react";
 
-import { askChat } from "../../shared/api/client";
+import { api, askChat } from "../../shared/api/client";
+import type { AdvisorComment } from "../../shared/api/types";
 import { useI18n } from "../../shared/i18n";
 import { AiThinking } from "../../shared/ui/AiThinking";
 import { Icon } from "../../shared/ui/Icon";
 import { Markdown } from "../../shared/ui/Markdown";
+import { AdvisorList } from "./AdvisorList";
 import { refusedAsk, type AdvisorMode } from "./advisorRules";
 
 const QUICK_ASKS = ["sofar", "decided", "missed", "suggest"] as const;
 
 /** Perguntas sobre a gravação em andamento: bolha e tela da gravação.
  *  Só o envio do formulário e o clique num atalho perguntam; nada pergunta sozinho.
- *  `mode` ainda não muda nada na S1: a S2 usa para o primeiro atalho. */
-export function LiveAsk({ sessionId }: { sessionId: string | null; mode: AdvisorMode }) {
+ *  Com o Conselheiro ligado, o primeiro atalho roda as regras dele agora (sem modelo). */
+export function LiveAsk({ sessionId, mode }: { sessionId: string | null; mode: AdvisorMode }) {
   const { t, locale } = useI18n();
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [asking, setAsking] = useState(false);
   const [chatId, setChatId] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
+  const [noted, setNoted] = useState<AdvisorComment[] | null>(null);
+  const [noteFail, setNoteFail] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  async function check() {
+    if (checking) return;
+    setChecking(true);
+    setNoteFail(null);
+    try {
+      setNoted((await api.checkAdvisor()).comments);
+    } catch (err) {
+      // 409 (fora da gravação ou desligado) vem com o código fixo: para a pessoa é "nada a notar".
+      const message = err instanceof Error ? err.message : "";
+      if (message === "advisor_unavailable") setNoted([]);
+      else setNoteFail(message || t("chat.fail"));
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function ask(text: string, typed: boolean) {
     const cleaned = text.trim();
@@ -56,12 +77,31 @@ export function LiveAsk({ sessionId }: { sessionId: string | null; mode: Advisor
       {!sessionId ? <p className="mini-empty">{t("mini.askNeedsSession")}</p> : null}
       {sessionId && !answer && !asking ? (
         <div className="mini-quick">
+          {mode !== "off" ? (
+            <button type="button" className="chip" disabled={checking} onClick={() => void check()}>
+              {t("advisor.checkNow")}
+            </button>
+          ) : null}
           {QUICK_ASKS.map((id) => (
             <button key={id} type="button" className="chip" onClick={() => void ask(t(`mini.ask_${id}`), false)}>
               {t(`mini.askLabel_${id}`)}
             </button>
           ))}
         </div>
+      ) : null}
+      {noted ? (
+        noted.length ? (
+          <AdvisorList compact comments={noted} />
+        ) : (
+          <p className="mini-empty" role="status">
+            {t("advisor.nothingNow")}
+          </p>
+        )
+      ) : null}
+      {noteFail ? (
+        <p className="mini-empty" role="alert">
+          {noteFail}
+        </p>
       ) : null}
       {asking && !answer ? <AiThinking compact lines={3} steps={[t("ai.listenBack"), t("ai.answer")]} /> : null}
       {answer ? (
