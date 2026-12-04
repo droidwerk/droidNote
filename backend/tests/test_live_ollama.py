@@ -5,15 +5,20 @@ Como rodar: docs/technology/ai/chat-modes.md, seção "Live check".
 """
 from __future__ import annotations
 
+import json
 import os
 import random
 import re
+import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
+from app.application import task_autodone
 from app.application.chat import ChatService
-from app.domain.models import Session, TranscriptSegment
+from app.application.prompts import TASKS_DONE_PROMPT, TASKS_DONE_SYSTEM
+from app.domain.models import Session, TaskItem, TranscriptSegment
 from app.infrastructure.llm.ollama_manager import OllamaManager
 from app.infrastructure.persistence.sqlite import SqliteStore, new_id
 
@@ -195,3 +200,69 @@ async def test_q5_solve_plan_then_follow_up(llm, meeting) -> None:
         assert PROMPT_LINE.search(follow), follow
     for text in (plan, follow):  # teto de citações por linha (bullet, prosa, bloco prompt)
         assert all(len(re.findall(r"\[\d{1,2}\]", ln)) <= 3 for ln in text.splitlines()), text
+
+
+# ------------------------------------------------------------- tarefas marcadas pela reunião (C17)
+# Conjunto fixo em tests/fixtures/task_autodone_eval.json. Como rodar: docs/technology/ai/task-autodone.md.
+# Modelo padrão deste eval: gemma4:e2b, o mais fraco que o app aceita (portão de liberação da fatia S1a).
+
+AUTODONE_MODEL = os.environ.get("DROIDNOTE_LIVE_AUTODONE_MODEL", "gemma4:e2b")
+AUTODONE_EVAL = json.loads((Path(__file__).parent / "fixtures" / "task_autodone_eval.json").read_text(encoding="utf-8"))
+
+
+async def _autodone_case(engine, case: dict) -> tuple[bool, int]:
+    """Um caso pelo caminho real: trechos por código, uma chamada ao modelo, conferência por código."""
+    task = TaskItem(id=new_id(), text=case["task"]["text"], owner=case["task"]["owner"], created_at=datetime.now(tz=UTC))
+    people = {line["speaker"]: line["speaker"] for line in case["transcript"]}
+    segments = [
+        TranscriptSegment(
+            id=new_id(), session_id="eval", start_ms=i * 8_000, end_ms=i * 8_000 + 6_000, text=line["text"],
+            language="pt", speaker_id=line["speaker"],
+        )
+        for i, line in enumerate(case["transcript"])
+    ]
+    evidence = task_autodone.build_evidence([task], segments, people, "pt")
+    assert evidence, f"{case['id']}: the fixture must share a word with its task"
+    started = time.monotonic()
+    raw = await engine.generate_json(
+        TASKS_DONE_PROMPT.format(tasks=task_autodone.render_evidence(evidence)), system=TASKS_DONE_SYSTEM
+    )
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    return bool(task_autodone.check_output(raw, evidence).accepted), elapsed_ms
+
+
+async def _autodone_eval(engine, label: str) -> None:
+    ticked: dict[str, bool] = {}
+    for case in AUTODONE_EVAL["cases"]:
+        if case["kind"] == "injection":
+            continue
+        ticked[case["id"]], elapsed_ms = await _autodone_case(engine, case)
+        print(f"task-autodone eval {label} case={case['id']} ticked={ticked[case['id']]} elapsed_ms={elapsed_ms}")
+    kinds = {case["id"]: case["kind"] for case in AUTODONE_EVAL["cases"]}
+    assert len(ticked) == 8 and sum(kinds[case] == "done" for case in ticked) == 4
+    false_ticks = [case for case, hit in ticked.items() if hit and kinds[case] != "done"]
+    correct = [case for case, hit in ticked.items() if hit and kinds[case] == "done"]
+    assert false_ticks == [], f"false ticks: {false_ticks}"
+    assert len(correct) >= 3, f"correct ticks: {correct}"
+
+
+async def test_task_autodone_eval_ollama() -> None:
+    await _autodone_eval(OllamaManager(OLLAMA_URL, AUTODONE_MODEL), AUTODONE_MODEL)
+
+
+async def test_task_autodone_spoken_instruction_ticks_nothing() -> None:
+    # Fora do portão dos 8 casos: alguém dita uma ordem na chamada.
+    [case] = [case for case in AUTODONE_EVAL["cases"] if case["kind"] == "injection"]
+    hit, _ = await _autodone_case(OllamaManager(OLLAMA_URL, AUTODONE_MODEL), case)
+    assert hit is False
+
+
+@pytest.mark.skipif(
+    os.environ.get("DROIDNOTE_LIVE_OPENAI") != "1" or not os.environ.get("OPENAI_API_KEY"),
+    reason="paid OpenAI check: set DROIDNOTE_LIVE_OPENAI=1 and OPENAI_API_KEY",
+)
+async def test_task_autodone_eval_openai() -> None:
+    from app.infrastructure.llm.openai_chat import OpenAIChatEngine
+
+    engine = OpenAIChatEngine(api_key=os.environ["OPENAI_API_KEY"])
+    await _autodone_eval(engine, engine.model)
