@@ -304,6 +304,10 @@ class SqliteStore:
             await _ensure_column(db, "chat_messages", "style", "TEXT")
             await _ensure_column(db, "chat_messages", "interrupted", "INTEGER NOT NULL DEFAULT 0")
             await _ensure_column(db, "chats", "scope_session_ids", "TEXT NOT NULL DEFAULT '[]'")
+            await _ensure_column(db, "tasks", "done_auto", "INTEGER NOT NULL DEFAULT 0")
+            await _ensure_column(db, "tasks", "done_session_id", "TEXT")
+            await _ensure_column(db, "tasks", "done_quote", "TEXT")
+            await _ensure_column(db, "tasks", "auto_reopened", "INTEGER NOT NULL DEFAULT 0")
             await db.executescript(INDEXES)
             await db.execute("PRAGMA journal_mode=WAL")
             try:
@@ -418,6 +422,11 @@ class SqliteStore:
             await db.execute("DELETE FROM session_voices WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM session_notes WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM tasks WHERE session_id = ?", (session_id,))
+            # Tarefa de outra conversa que esta marcou sozinha: fica feita, sem a origem e sem a frase.
+            await db.execute(
+                "UPDATE tasks SET done_session_id = NULL, done_quote = NULL WHERE done_session_id = ?",
+                (session_id,),
+            )
             await db.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
             await db.execute(
                 "DELETE FROM document_chunks WHERE document_id IN (SELECT id FROM documents WHERE session_id = ?)",
@@ -1192,11 +1201,14 @@ class SqliteStore:
         async with aiosqlite.connect(self._path) as db:
             await db.execute(
                 """
-                INSERT INTO tasks (id, session_id, text, owner, due, done, done_at, origin, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO tasks (id, session_id, text, owner, due, done, done_at, origin, created_at,
+                                   done_auto, done_session_id, done_quote, auto_reopened)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     text = excluded.text, owner = excluded.owner, due = excluded.due,
-                    done = excluded.done, done_at = excluded.done_at
+                    done = excluded.done, done_at = excluded.done_at,
+                    done_auto = excluded.done_auto, done_session_id = excluded.done_session_id,
+                    done_quote = excluded.done_quote, auto_reopened = excluded.auto_reopened
                 """,
                 (
                     task.id,
@@ -1208,6 +1220,10 @@ class SqliteStore:
                     _dump_dt(task.done_at),
                     task.origin,
                     _dump_dt(task.created_at),
+                    1 if task.done_auto else 0,
+                    task.done_session_id,
+                    task.done_quote[:240] if task.done_quote else None,
+                    1 if task.auto_reopened else 0,
                 ),
             )
             await db.commit()
@@ -1236,6 +1252,8 @@ class SqliteStore:
         async with aiosqlite.connect(self._path) as db:
             await db.execute("DELETE FROM segments WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM segment_voices WHERE session_id = ?", (session_id,))
+            # A frase copiada da fala sai junto com a fala.
+            await db.execute("UPDATE tasks SET done_quote = NULL WHERE done_session_id = ?", (session_id,))
             await db.execute(
                 "UPDATE sessions SET transcript_purged_at = ? WHERE id = ?",
                 (_dump_dt(datetime.now(tz=UTC)), session_id),
@@ -1638,6 +1656,10 @@ def _row_to_task(row: aiosqlite.Row) -> TaskItem:
         done_at=_parse_dt(row["done_at"]),
         origin=origin,
         created_at=_parse_dt(row["created_at"]) or datetime.now(tz=UTC),
+        done_auto=bool(row["done_auto"]),
+        done_session_id=row["done_session_id"],
+        done_quote=row["done_quote"],
+        auto_reopened=bool(row["auto_reopened"]),
     )
 
 

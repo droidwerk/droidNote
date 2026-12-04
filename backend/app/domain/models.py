@@ -66,6 +66,12 @@ class TaskItem:
     done: bool = False
     done_at: datetime | None = None
     origin: Literal["ai", "manual"] = "ai"
+    # Tique automático: a reunião `done_session_id` disse `done_quote`.
+    done_auto: bool = False
+    done_session_id: str | None = None
+    done_quote: str | None = None
+    # A pessoa reabriu um tique automático: esta linha nunca mais é marcada sozinha.
+    auto_reopened: bool = False
 
 
 @dataclass(frozen=True)
