@@ -530,11 +530,28 @@ class MemoryOut(BaseModel):
     pending: list[TaskOut] = Field(default_factory=list)
 
 
+class AdvisorCommentOut(BaseModel):
+    id: str
+    session_id: str
+    at_ms: int
+    seek_ms: int | None = None
+    kind: str
+    text: str
+    origin: str
+    created_at: datetime
+    worded: bool = False
+
+
+class AdvisorCheckOut(BaseModel):
+    comments: list[AdvisorCommentOut] = Field(default_factory=list)
+
+
 class SessionDetailOut(BaseModel):
     session: SessionOut
     segments: list[SegmentOut]
     summary: SummaryOut | None = None
     participants: list[PersonOut] = Field(default_factory=list)
+    advisor_comments: list[AdvisorCommentOut] = Field(default_factory=list)
 
 
 class SessionUpdateIn(BaseModel):
@@ -675,6 +692,9 @@ class SettingsOut(BaseModel):
     # Conselheiro: vem desligado. advisor_heavy é só leitura (modelo local pesa neste PC).
     advisor_mode: Literal["off", "ask", "auto", "quiet"] = "off"
     advisor_heavy: bool = False
+    advisor_kinds: list[str] = Field(default_factory=lambda: ["task", "time", "question"])
+    advisor_max: int = 3
+    advisor_balloon_s: int = 15
 
 
 class SettingsIn(BaseModel):
@@ -705,6 +725,10 @@ class SettingsIn(BaseModel):
     calendar_auto_record: bool | None = None
     calendar_record_busy: bool | None = None
     advisor_mode: Literal["off", "ask", "auto", "quiet"] | None = None
+    # Ids das fatias seguintes (recall, fact, outside) são aceitos e não fazem nada antes delas.
+    advisor_kinds: list[Literal["task", "time", "question", "talk_time", "recall", "fact", "outside"]] | None = Field(default=None, max_length=7)
+    advisor_max: Literal[3, 6, 10] | None = None
+    advisor_balloon_s: Literal[0, 10, 15, 30] | None = None
 
 
 class TestKeyIn(BaseModel):

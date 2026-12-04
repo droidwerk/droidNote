@@ -659,6 +659,14 @@ class SetupService:
             await self._store.set_setting("calendar_record_busy", "1" if payload.calendar_record_busy else "0")
         if payload.advisor_mode is not None:
             await self._store.set_setting("advisor_mode", payload.advisor_mode)
+        if payload.advisor_kinds is not None:
+            # O store guarda as desligadas: uma espécie nova chega no padrão dela.
+            off = [kind for kind in ADVISOR_KINDS if kind not in payload.advisor_kinds]
+            await self._store.set_setting("advisor_kinds_off", json.dumps(off))
+        if payload.advisor_max is not None:
+            await self._store.set_setting("advisor_max", str(payload.advisor_max))
+        if payload.advisor_balloon_s is not None:
+            await self._store.set_setting("advisor_balloon_s", str(payload.advisor_balloon_s))
         if asr_changed:
             self._preload_asr()
 
@@ -710,6 +718,9 @@ class SetupService:
             calendar_record_busy=(await self._store.get_setting("calendar_record_busy")) == "1",
             advisor_mode=await advisor_mode(self._store),
             advisor_heavy=self._advisor_heavy(),
+            advisor_kinds=await advisor_kinds(self._store),
+            advisor_max=await advisor_max(self._store),
+            advisor_balloon_s=await advisor_balloon_s(self._store),
         )
 
     async def _meeting_mode(self) -> str:

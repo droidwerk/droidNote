@@ -9,7 +9,9 @@ from app.api.v1.deps import AppContainer, get_container
 from app.core.i18n import ui_message
 from app.core.logging import get_logger
 from app.core.security import verify_token
-from app.schemas.api import CaptureStartIn, CaptureStateOut, DeviceOut
+from app.application.advisor import comment_out
+from app.application.setup import advisor_mode
+from app.schemas.api import AdvisorCheckOut, AdvisorCommentOut, CaptureStartIn, CaptureStateOut, DeviceOut
 
 router = APIRouter(prefix="/capture", tags=["capture"], dependencies=[Depends(verify_token)])
 log = get_logger("capture.api")
@@ -109,6 +111,23 @@ async def dismiss_idle_alert(request: Request) -> CaptureStateOut:
     capture = get_container(request.app).capture
     await capture.dismiss_idle_alert()
     return _state_out(capture.state)
+
+
+@router.post("/advisor/check", response_model=AdvisorCheckOut)
+async def advisor_check(request: Request) -> AdvisorCheckOut:
+    """"O que vale notar agora?": regras fixas, sem modelo. Erro com texto fixo, log só com o tipo."""
+    container = get_container(request.app)
+    if not container.capture.state.recording or await advisor_mode(container.store) == "off":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="advisor_unavailable")
+    try:
+        comments = await container.advisor.check_now()
+    except Exception as exc:
+        log.warning("advisor check failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=ui_message(container.settings.ui_language, "advisor_failed"),
+        ) from None
+    return AdvisorCheckOut(comments=[AdvisorCommentOut(**comment_out(item)) for item in comments])
 
 
 @router.get("/meeting")
