@@ -318,7 +318,7 @@ HTTP_MESSAGES: dict[str, dict[str, str]] = {
         "advisor_recall_minutes": "Du compte rendu d'une autre réunion : « {quote} »",
         "advisor_recall_task": "Tâche consignée dans une autre réunion : « {quote} »",
         "advisor_recall_segment": "Dit dans une autre réunion : « {quote} »",
-        "advisor_fact_record": "Sur ce nombre, le compte rendu d'une autre réunion dit : « {quote} »",
+        "advisor_fact_record": "Sur ce nombre, une autre réunion a noté : « {quote} »",
         "export_advisor": "Commentaires du Conseiller",
         "export_advisor_note": "Commentaires automatiques. Ils peuvent se tromper.",
         "export_advisor_web": "Source : {url}",

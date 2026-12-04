@@ -187,7 +187,135 @@ def test_c51_no_search_by_person() -> None:
     assert recall_for("o que a Marina decidiu sobre o prazo da proposta?", [prazo], names) is prazo
 
 
+# ------------------------------------------------------------------------- teste ao vivo de 2026-12-04
+
+GATEWAY = ("Foi levantada a possibilidade de criar futuramente um AI gateway para centralizar APIs e apoiar o controle "
+           "de custos; Diego considerou que o passado recente mostra gasto alto com chamadas repetidas.")
+BUSINESS = [Record("minutes", "G", None, text, T0, raw=text) for text in (
+    GATEWAY,
+    "Consultoria virtual contratada para o projeto de dados",
+    "Mentoria corporativa começa em janeiro para os gerentes",
+    "Desempenho do time essencial para renovar o contrato",
+    "Realocação temporária da equipe durante a reforma",
+    "Sentença judicial sobre o produto natural foi recebida",
+)]
+
+
+# Cada pergunta casava pela regra antiga (4 primeiras letras, verbos comuns): "possa" com "possibilidade",
+# "corpo" com "corporativa", "virtude" com "virtual". Melhor perder que citar reunião sem relação.
+@pytest.mark.parametrize("question", [
+    "que possa passar pela nossa cabeça?",
+    "A virtude depende da consciência de cada um?",
+    "O corpo e a mente são a mesma coisa?",
+    "O desejo é a essência do ser humano?",
+    "O tempo da realidade é uma ilusão?",
+    "Existe sentido na natureza das coisas?",
+])
+def test_recall_live_false_positive(question) -> None:
+    assert recall_for(question, BUSINESS) is None
+    assert _found("recall", _inp([_seg(question)], 25, records={"q1": BUSINESS})) == []
+
+
+def test_recall_inflection_still_matches() -> None:
+    plural = Record("decision", "A", None, "Contratos de suporte renovados por dois anos", T0, raw="x")
+    assert recall_for("Os contrato de suporte foi renovado por quanto tempo?", [plural]) is plural
+
+
+def test_quote_never_cut_mid_sentence() -> None:
+    quote = rules._one_line(GATEWAY)
+    assert quote == GATEWAY.split(";")[0] and len(quote) <= rules.QUOTE_MAX
+    words = " ".join(["palavra"] * 40)
+    cut = rules._one_line(words)
+    assert cut.endswith("palavra…") and len(cut) <= rules.QUOTE_MAX
+    long_end = "Fim. " + "x" * 200
+    assert rules._one_line(long_end).endswith("…")  # fim de frase cedo demais: corta na palavra
+    assert rules._one_line("  curta   linha. ") == "curta linha."
+    found = _found("recall", _inp([_seg("Vamos criar um AI gateway para centralizar as APIs?")], 25,
+                                  records={"q1": BUSINESS}))
+    assert found and found[0].params["quote"] == quote
+
+
 def test_fact_for_skips_spoken_records() -> None:
     spoken = Record("segment", "A", "g", "Entrega da proposta ao cliente no dia 15", T0, raw="x")
     assert fact_for(LINE, [spoken]) is None
     assert fact_for(LINE, [DECISION]) is DECISION
+
+
+# ------------------------------------------------------------------ rodada 2 do teste ao vivo de 2026-12-04
+
+# Pares de csq-testes: a regra de 6 letras perdia plurais e verbos curtos.
+@pytest.mark.parametrize("pair", [("custo", "custos"), ("verba", "verbas"), ("custa", "custam"),
+                                  ("prazo", "prazos"), ("contrato", "contratos"), ("proposta", "propostas")])
+def test_close_short_inflections(pair) -> None:
+    left, right = pair
+    assert rules._close(left, right) and rules._close(right, left)
+
+
+@pytest.mark.parametrize("pair", [
+    ("possa", "possibilidade"), ("virtude", "virtual"), ("corpo", "corporativa"), ("desejo", "desempenho"),
+    ("realidade", "realocacao"), ("sentido", "sentenca"), ("politica", "policia"), ("comunicacao", "comunidade"),
+    ("inflacao", "inflacionado"), ("custo", "custodia"),
+])
+def test_close_live_negatives(pair) -> None:
+    left, right = pair
+    assert not rules._close(left, right) and not rules._close(right, left)
+
+
+def test_recall_short_plural_matches() -> None:
+    record = Record("decision", "A", None, "Verbas e custos do projeto aprovados pela diretoria", T0, raw="x")
+    assert recall_for("Qual foi a verba e o custo do projeto?", [record]) is record
+
+
+def test_common_verbs_no_duplicates() -> None:
+    import inspect
+
+    block = inspect.getsource(rules).split("_COMMON_VERBS = frozenset(")[1].split(".split()")[0]
+    words = block.strip().strip('("').split()
+    assert len(words) == len(set(words))
+
+
+AD = ("Com o Triplo Smart Mesh P 2.0 eu gerei um modelo pronto com topologia limpa em poucos minutos "
+      "para os projetos e já levei direto para o Roblox Studio.")
+ASKED = Record("minutes", "B", None, "Qual será o modelo de sustentação dos projetos concluídos e quando haverá uma "
+               "equipe de serviços dedicada? 14:09", T0, raw="x")
+
+
+def test_fact_live_ad_is_silent() -> None:
+    assert numbers(ASKED.text) == frozenset()  # "P 2.0" da fala continua número; o registro não tem nenhum
+    assert fact_for(AD, [ASKED]) is None
+    assert _found("fact", _inp([_seg(AD)], 25, records={"q1": [ASKED]})) == []
+    # Controle: a mesma linha escrita como fato, com número, avisa; como pergunta (com hora no fim), não.
+    said = "O modelo de sustentação dos projetos concluídos terá 40 pessoas"
+    fact = Record("minutes", "B", None, "O modelo de sustentação dos projetos concluídos terá equipe em 2027", T0,
+                  raw="x")
+    assert fact_for(said, [fact]) is fact
+    asks = Record("minutes", "B", None, "Qual o modelo de sustentação dos projetos concluídos em 2027? 14:09", T0,
+                  raw="x")
+    assert fact_for(said, [asks]) is None
+    assert recall_for("Qual o modelo de sustentação dos projetos concluídos?", [ASKED]) is None
+
+
+@pytest.mark.parametrize("text", ["às 14:09", "(02:39)", "[00:06]"])
+def test_numbers_skip_times(text) -> None:
+    assert numbers(text) == frozenset()
+
+
+def test_numbers_keep_real_values() -> None:
+    assert numbers("R$ 1.500 e 2.5 milhões até 15/12") == {"1", "500", "2", "5", "15", "12"}
+    assert numbers("verba de R$ 1.200.000 aprovada") == {"1", "200", "0"}
+
+
+# Par de csq-testes: a regra de versão de 5433523 comia "1.200.000" e o fato sumia.
+def test_fact_money_pair_fires() -> None:
+    decision = Record("decision", "A", None, "O orçamento do projeto de migração foi aprovado em R$ 1.200.000", T0,
+                      raw="x")
+    said = "O orçamento do projeto de migração ficou em 900 mil reais"
+    assert fact_for(said, [decision]) is decision
+    assert _found("fact", _inp([_seg(said)], 25, records={"q1": [decision]})) != []
+
+
+def test_fact_quote_fits_text_max() -> None:
+    for lang in UI_LANGUAGES:
+        for key in ("advisor_fact_record", "advisor_recall_decision", "advisor_recall_minutes",
+                    "advisor_recall_task", "advisor_recall_segment"):
+            assert len(ui_message(lang, key).replace("{quote}", "")) + rules.QUOTE_MAX <= rules.TEXT_MAX, (lang, key)

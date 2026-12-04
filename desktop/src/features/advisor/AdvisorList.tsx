@@ -8,7 +8,7 @@ import { focusAfterDelete, sourceLabel, sourceLink } from "./advisorRules";
 
 export type OpenSource = (sessionId: string, atMs?: number) => void;
 
-/** Linha da reunião de origem, em uma linha: as reticências cortam o título, a data fica sempre à vista.
+/** Linha da reunião de origem: o título quebra em até 2 linhas (o título inteiro no `title`), a data fica à vista.
  *  "Abrir reunião" só na janela principal (quem passa `onOpen`). */
 export function SourceLine({ source, onOpen }: { source: AdvisorSource | null | undefined; onOpen?: OpenSource }) {
   const t = useT();
@@ -19,7 +19,9 @@ export function SourceLine({ source, onOpen }: { source: AdvisorSource | null | 
   const withDate = Boolean(date) && sourceLabel(title, date) !== title;
   return (
     <p className="advisor-source">
-      <span className="advisor-source-title">{title}</span>
+      <span className="advisor-source-title" title={title || undefined}>
+        {title}
+      </span>
       {withDate ? <span className="advisor-source-date">· {date}</span> : null}
       {onOpen ? (
         <button

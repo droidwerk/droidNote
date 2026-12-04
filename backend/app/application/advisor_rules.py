@@ -57,6 +57,19 @@ SOURCE_RANK = ("decision", "task", "minutes", "segment")
 RECORD_LANGS = ("pt", "en", "es")
 ACRONYM_CHARS = 3
 WORD_CHARS = 4
+STEM_CHARS = 6  # palavra de 6+ letras casa com toda palavra que começa com ela
+SUFFIX_MAX = 2  # palavra de 4 ou 5 letras só casa com ela + até 2 letras ("custo" e "custos", não "corporativa")
+# Verbos comuns (pt/en/es, dobrados) que casam com quase toda ata: teste ao vivo de 2026-12-04, "possa" e
+# "passar" lembraram uma reunião sem relação. Só para recall e fact.
+_COMMON_VERBS = frozenset(
+    """
+    possa possam posso podemos podem pode poder pude passar passa passou passam ficar fica ficou ficam fazer
+    faz fez fazem feito tinha tinham temos tenho estar estao esteve estamos falar falou dizer disse diz
+    achar acho achou vamos vai vem vir dar deu ver viu sabe saber sei acontece acontecer existe existir
+    make made does doing going know think said says come came take took want seem seems
+    puede pueden hacer hace hizo tener tiene tengo estoy decir dice dijo creo pasar pasa paso
+    """.split()  # noqa: SIM905 (mesmo formato de sessions._STOPWORDS)
+)
 
 
 @dataclass(frozen=True)
@@ -99,7 +112,16 @@ class Candidate:
 
 
 def _one_line(text: str, limit: int = QUOTE_MAX) -> str:
-    return " ".join(text.split())[:limit]
+    """Uma linha até `limit`, nunca cortada no meio da frase: no último fim de frase (. ; ! ?) da segunda metade,
+    senão na última palavra inteira, com "…" dentro do limite."""
+    line = " ".join(text.split())
+    if len(line) <= limit:
+        return line
+    head = line[: limit + 1]
+    end = max(head.rfind(mark) for mark in (". ", "; ", "! ", "? "))
+    if end >= limit // 2:
+        return head[:end] if head[end] == ";" else head[: end + 1]
+    return line[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
 
 
 def _word_count(text: str) -> int:
@@ -183,9 +205,21 @@ def _talk(inp: RuleInput) -> Candidate | None:
 # ------------------------------------------------------------------ S4: registros de outras conversas
 
 
+# Marca de tempo ("14:09", "(02:39)", "[00:06]") não é número de fato. Versão ("2.0") continua número:
+# decisão do CEO de 2026-12-04, a regra de versão comia "R$ 1.200.000".
+_TIME_MARK = re.compile(r"[\[(]?\b\d{1,2}:\d{2}(?::\d{2})?\b[\])]?")
+
+
 def numbers(text: str) -> frozenset[str]:
-    """Cada sequência de dígitos, sem zero à esquerda: "15/12 às 09h" -> {"15", "12", "9"}."""
+    """Cada sequência de dígitos, sem zero à esquerda, fora marcas de tempo:
+    "15/12 às 09h" -> {"15", "12", "9"}; "dedicada? 14:09" -> {}."""
+    text = _TIME_MARK.sub(" ", text)
     return frozenset(str(int(run)) for run in re.findall(r"\d+", text))
+
+
+def _asks(text: str) -> bool:
+    """Linha que termina em pergunta, mesmo com marca de tempo depois: "...dedicada? 14:09"."""
+    return _TIME_MARK.sub(" ", text).rstrip().endswith("?")
 
 
 def _name_words(names: Sequence[str]) -> set[str]:
@@ -198,7 +232,7 @@ def content_words(text: str, names: Sequence[str] = ()) -> set[str]:
     out: set[str] = set()
     for raw in re.findall(r"[^\W_]+", text):
         for word in task_key(raw).split():
-            if word.isdigit() or word in _STOPWORDS:
+            if word.isdigit() or word in _STOPWORDS or word in _COMMON_VERBS:
                 continue
             if len(word) >= WORD_CHARS or (len(word) == ACRONYM_CHARS and raw.isalpha() and raw.isupper()):
                 out.add(word)
@@ -224,9 +258,21 @@ def minutes_records(session_id: str, started_at: datetime, markdown: str, decisi
     return out
 
 
+def _close(left: str, right: str) -> bool:
+    """Mesma palavra, ou a mais curta é começo da outra e tem STEM_CHARS+ letras ou só perde até SUFFIX_MAX
+    letras: "custo" e "custos", "contrato" e "contratos" casam; "possa" e "possibilidade", "corpo" e
+    "corporativa" não. Mais estreito que task_autodone._same: melhor perder que citar errado."""
+    short, long_ = sorted((left, right), key=len)
+    if short == long_:
+        return True
+    if len(short) < WORD_CHARS or not long_.startswith(short):
+        return False
+    return len(short) >= STEM_CHARS or len(long_) - len(short) <= SUFFIX_MAX
+
+
 def _shared(wanted: set[str], record: Record, names: Sequence[str]) -> int:
     have = content_words(record.text, names)
-    return sum(any(_same(word, other) for other in have) for word in wanted)
+    return sum(any(_close(word, other) for other in have) for word in wanted)
 
 
 def _best(scored: list[tuple[int, Record]]) -> Record | None:
@@ -241,10 +287,8 @@ def recall_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) 
         return None
     scored = []
     for record in records:
-        if record.kind == "segment" and (
-            _word_count(record.text) < SEGMENT_MIN_WORDS or record.text.rstrip().endswith("?")
-        ):
-            continue  # fala curta ou pergunta antiga não é resposta
+        if _asks(record.text) or (record.kind == "segment" and _word_count(record.text) < SEGMENT_MIN_WORDS):
+            continue  # pergunta antiga (ata ou fala) ou fala curta não é resposta
         shared = _shared(wanted, record, names)
         if shared >= RECALL_MIN_SHARED and shared >= RECALL_MIN_RATIO * len(wanted):
             scored.append((shared, record))
@@ -256,8 +300,8 @@ def fact_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) ->
     wanted, said = content_words(text, names), numbers(text)
     scored = []
     for record in records:
-        if record.kind == "segment":
-            continue  # fala antiga é conversa, não registro
+        if record.kind == "segment" or _asks(record.text):
+            continue  # fala antiga é conversa, pergunta não é fato escrito
         written = numbers(record.text)
         if not written or written & said:
             continue
@@ -465,6 +509,8 @@ def clean_plain(text: str, *, locale: str, names: Sequence[str]) -> str | None:
     """Uma linha de texto simples, ou None. Vale para a resposta simples e para a da web."""
     line = next((item for item in text.splitlines() if item.strip()), "")
     line = " ".join(re.sub(r"[\x00-\x1f\x7f*_#{}\"“”]", " ", line).split())
+    # '**digladiar**:' virou 'digladiar :'. O francês mantém o espaço antes de ; : ! ?
+    line = re.sub(r" +([.,…)\]])" if _lang(locale) == "fr" else r" +([.,;:!?…)\]])", r"\1", line)
     if not line:
         return None
     lowered = line.lower()

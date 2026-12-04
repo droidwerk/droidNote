@@ -60,3 +60,14 @@ def test_c61_local_answer_switch(monkeypatch) -> None:
     monkeypatch.setattr(rules, "LOCAL_ANSWER", False)
     assert rules.outside_path(provider="neste_pc", cloud_ok=True, web_on=False, heavy=False, ui_lang="pt") is None
     assert rules.outside_path(provider="openai", cloud_ok=True, web_on=False, heavy=False, ui_lang="pt") == "cloud"
+
+
+# Teste ao vivo de 2026-12-04 (OpenAI): "**digladiar**:" saiu "digladiar :" na tela.
+def test_clean_plain_joins_punctuation() -> None:
+    raw = 'A forma correta é **digladiar**: de corpo e alma subirem ao ringue para "digladiar".'
+    assert rules.clean_plain(raw, locale="pt", names=()) == (
+        "A forma correta é digladiar: de corpo e alma subirem ao ringue para digladiar."
+    )
+    answer = json.dumps({"geral": True, "sei": True, "resposta": raw})
+    assert " :" not in rules.safe_answer(answer, locale="pt", names=())
+    assert rules.clean_plain("Oui, **voilà** : c'est ça.", locale="fr", names=()) == "Oui, voilà : c'est ça."
