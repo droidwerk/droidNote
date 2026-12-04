@@ -153,6 +153,14 @@
   animation: led-pulse 1.6s ease-in-out infinite;
 }
 
+/* Item "Gravando": o ponto fica no lugar do ícone (18px), com a barra aberta, recolhida ou em janela estreita. */
+.nav .nav-item.is-rec .nav-rec {
+  position: static;
+  display: block;
+  flex: none;
+  margin: 0 5px;
+}
+
 .sidebar-section {
   flex: 1;
   min-height: 0;

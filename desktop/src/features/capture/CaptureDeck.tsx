@@ -59,7 +59,7 @@ export function CaptureDeck({
     pending === "start" ? t("live.starting") : pending === "stop" ? t("live.stopping") : recording ? t("live.stop") : t("live.start");
 
   return (
-    <section className={`deck panel deck-${visual}`} aria-label={t("live.title")}>
+    <section className={`deck panel deck-${visual}`} aria-label={recording ? t("live.title") : t("live.prepare")}>
       <div className="deck-core">
         <button
           data-tour="record"

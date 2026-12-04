@@ -9,7 +9,7 @@ interface StatusStripProps {
   noteLabel: string;
   voiceReady: boolean | null;
   onOpenPalette: () => void;
-  /** Em Ao vivo o painel de gravação já diz "Pronto para gravar": o topo não repete. */
+  /** Na tela da gravação, parada ("Preparar gravação") ou gravando, o painel já diz "Pronto para gravar": o topo não repete. */
   hideIdle?: boolean;
 }
 

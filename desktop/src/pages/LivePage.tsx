@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../shared/api/client";
 import type {
   Brief,
-  CalendarEvent,
   CaptureMode,
   CaptureState,
   ChatFocus,
@@ -24,7 +23,6 @@ import { MemoryPanel } from "../features/memory/MemoryPanel";
 import { ContextPanel } from "../features/context/ContextPanel";
 import { SideTabButton } from "./SessionPage";
 import { onTabListKeyDown, tabPanelProps } from "../shared/ui/Tabs";
-import { UpcomingPanel } from "../features/brief/UpcomingPanel";
 import { CaptureDeck } from "../features/capture/CaptureDeck";
 import { TourButton } from "../features/onboarding/Tour";
 import { NoteDocument } from "../features/document/NoteDocument";
@@ -83,8 +81,6 @@ interface LivePageProps {
   tasksRevision: number;
   onTasksChanged: () => void;
   onOpenSession: (sessionId: string) => void;
-  onConnectCalendar: () => void;
-  onRecordEvent: (event: CalendarEvent) => void;
   /** Ata gerada sozinha ao parar: em andamento ("start") ou pronta (muda a revisão). */
   summaryBusySessionId?: string | null;
   summaryRevision?: number;
@@ -136,8 +132,6 @@ export function LivePage({
   tasksRevision,
   onTasksChanged,
   onOpenSession,
-  onConnectCalendar,
-  onRecordEvent,
   summaryBusySessionId = null,
   summaryRevision = 0,
   memoryRevision = 0,
@@ -400,7 +394,8 @@ export function LivePage({
               }}
             />
           ) : (
-            <h1>{t("live.title")}</h1>
+            // tabIndex: "Preparar gravação" do menu de Hoje traz o foco para este título.
+            <h1 tabIndex={-1}>{capture.recording ? t("live.title") : t("live.prepare")}</h1>
           )}
         </div>
         <div className="page-actions">
@@ -434,16 +429,6 @@ export function LivePage({
         onToggle={onToggle}
         toolbar={toolbar}
       />
-
-      {!capture.recording ? (
-        <UpcomingPanel
-          disabled={busy || pending !== null}
-          onRecord={onRecordEvent}
-          onOpenSession={onOpenSession}
-          onConnect={onConnectCalendar}
-          onTasksChanged={onTasksChanged}
-        />
-      ) : null}
 
       {sessionId || capture.recording ? (
       <div className={sessionId ? `workspace is-ai-first${dockMin ? " is-dock-min" : ""}` : "workspace is-solo"}>

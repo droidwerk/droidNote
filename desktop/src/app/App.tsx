@@ -24,6 +24,7 @@ import type { CaptureMode, CaptureState, ChatFocus, Device, IdleAlertKind, Monit
 import { isCaptureLanguage, isUiLanguage, useI18n, type CaptureLanguage } from "../shared/i18n";
 import { idleKind, openMiniPanel, requestAttention, setTrayHint } from "../shared/lib/miniWindow";
 import { mergeSegmentLists } from "../shared/lib/segments";
+import { activeElapsedMs, formatClock } from "../shared/lib/format";
 import { useFlag } from "../shared/lib/useFlag";
 import { useUpdateNotice } from "../shared/lib/useUpdateNotice";
 import { decideOnboarding, LAST_VERSION_KEY, readStored, WELCOME_KEY, writeStored } from "../shared/lib/whatsNew";
@@ -34,7 +35,7 @@ import { EngineSwitch } from "../shared/ui/EngineSwitch";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { StatusStrip } from "../shared/ui/StatusStrip";
 import { useToast } from "../shared/ui/Toast";
-import type { View } from "./shellRules";
+import { navItems, viewAfterBoot, type View } from "./shellRules";
 
 const RECENT_LIMIT = 14;
 
@@ -410,6 +411,8 @@ export function App() {
         if (!cancelled) {
           setCapture(state);
           applyLive("boot", state);
+          // Gravação em curso é o que há para ver; sem ela, fica a tela em que a pessoa já estava.
+          setView((current) => viewAfterBoot(current, state.recording));
         }
       } catch (err) {
         if (!cancelled) {
@@ -829,7 +832,7 @@ export function App() {
     setView("session");
   };
 
-  /** "Gravar" numa linha de Próximas reuniões: a mesma ação em Hoje e em Ao vivo. */
+  /** "Gravar" numa linha de Próximas reuniões, na tela Hoje. */
   const recordEvent = (event: { title: string; end: string }) => {
     setCaptureMode("meeting");
     setMicOnly(false);
@@ -901,11 +904,13 @@ export function App() {
           </button>
         </div>
         <nav data-tour="nav" className="nav" aria-label={t("nav.primary")}>
-          <NavButton icon="calendar" label={t("nav.today")} active={view === "today"} onClick={() => setView("today")} />
-          <NavButton tour="live" icon="console" label={t("nav.live")} active={view === "live"} onClick={() => setView("live")} badge={capture.recording ? "rec" : undefined} />
-          <NavButton tour="library" icon="folder" label={t("nav.library")} active={view === "library"} onClick={() => setView("library")} />
-          <NavButton icon="tasks" label={t("nav.tasks")} active={view === "tasks"} onClick={() => setView("tasks")} badge={openTasks ? String(openTasks) : undefined} />
-          <NavButton icon="chat" label={t("nav.chat")} active={view === "chat"} onClick={() => openChat()} />
+          {navItems(capture.recording).map((id) => {
+            if (id === "recording") return <RecordingNav key={id} label={t("nav.recording")} capture={capture} active={view === "live"} onClick={() => setView("live")} />;
+            if (id === "today") return <NavButton key={id} icon="calendar" label={t("nav.today")} active={view === "today"} onClick={() => setView("today")} />;
+            if (id === "library") return <NavButton key={id} tour="library" icon="folder" label={t("nav.library")} active={view === "library"} onClick={() => setView("library")} />;
+            if (id === "tasks") return <NavButton key={id} icon="tasks" label={t("nav.tasks")} active={view === "tasks"} onClick={() => setView("tasks")} badge={openTasks ? String(openTasks) : undefined} />;
+            return <NavButton key={id} icon="chat" label={t("nav.chat")} active={view === "chat"} onClick={() => openChat()} />;
+          })}
           <NavButton icon="settings" label={t("nav.settings")} active={view === "settings"} onClick={() => openSettings()} />
           <NavButton icon="help" label={t("nav.help")} active={view === "help"} onClick={() => setView("help")} />
         </nav>
@@ -1053,7 +1058,11 @@ export function App() {
               captureMode={captureMode}
               onCaptureModeChange={changeCaptureMode}
               onStart={(args) => void toggle(args)}
-              onPrepare={() => setView("live")}
+              onPrepare={() => {
+                setView("live");
+                // O item de menu que tinha o foco some com a troca de tela: o foco vai para o título do preparo.
+                requestAnimationFrame(() => document.querySelector<HTMLElement>(".console .page-head h1")?.focus());
+              }}
               onOpenLive={() => setView("live")}
               sessions={sessions}
               liveSessionId={capture.recording ? capture.session_id : null}
@@ -1109,12 +1118,10 @@ export function App() {
               tasksRevision={tasksRevision}
               onTasksChanged={() => setTasksRevision((value) => value + 1)}
               onOpenSession={(sessionId) => openSession(sessionId)}
-              onConnectCalendar={() => openSettings("meetings")}
               summaryBusySessionId={summaryBusy}
               summaryRevision={summaryRevision}
               memoryRevision={memoryRevision}
               onOpenSettings={() => openSettings("transcription")}
-              onRecordEvent={recordEvent}
               engineProvider={asrProvider}
               onCaptureModeChange={changeCaptureMode}
               onCaptureLanguageChange={(id) => {
@@ -1169,7 +1176,7 @@ export function App() {
               liveSessionId={capture.recording ? capture.session_id : null}
               onOpenSession={(sessionId) => openSession(sessionId)}
               onChanged={loadSessions}
-              onGoLive={() => setView("live")}
+              onRecordFirst={() => setView("today")}
             />
           ) : null}
           {view === "tasks" ? (
@@ -1219,6 +1226,7 @@ export function App() {
         onOpenChat={() => openChat()}
         onOpenSettings={() => openSettings()}
         onOpenLive={() => setView("live")}
+        onOpenToday={() => setView("today")}
         onOpenTasks={() => setView("tasks")}
       />
       {onboarding?.kind === "welcome" ? (
@@ -1291,7 +1299,28 @@ function NavButton({
     <button data-tour={tour} className={active ? "nav-item is-active" : "nav-item"} aria-current={active ? "page" : undefined} onClick={onClick} type="button" title={label}>
       <Icon name={icon} size={18} />
       <span>{label}</span>
-      {badge === "rec" ? <span className="nav-rec" aria-hidden /> : badge ? <span className={/^\d+$/.test(badge) ? "nav-badge is-count" : "nav-badge"}>{badge}</span> : null}
+      {badge ? <span className={/^\d+$/.test(badge) ? "nav-badge is-count" : "nav-badge"}>{badge}</span> : null}
+    </button>
+  );
+}
+
+/** Item "Gravando" do menu: só existe durante a gravação. O relógio anda aqui dentro, uma vez por segundo, sem redesenhar o App. */
+function RecordingNav({ label, capture, active, onClick }: { label: string; capture: CaptureState; active: boolean; onClick: () => void }) {
+  const { started_at: startedAt = null, paused_ms: pausedMs = 0, paused_at: pausedAt = null } = capture;
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    // Em pausa o tempo fica parado: sem relógio.
+    if (pausedAt) return undefined;
+    const timer = window.setInterval(() => setTick((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [pausedAt]);
+  const time = formatClock(activeElapsedMs(startedAt, pausedMs, pausedAt));
+  // O nome leva o tempo, mas nada é anunciado a cada segundo: sem aria-live e sem role="timer".
+  return (
+    <button className={active ? "nav-item is-rec is-active" : "nav-item is-rec"} aria-current={active ? "page" : undefined} aria-label={`${label} ${time}`} onClick={onClick} type="button" title={label}>
+      <span className="nav-rec" aria-hidden />
+      <span>{label}</span>
+      <span className="nav-badge">{time}</span>
     </button>
   );
 }

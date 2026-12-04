@@ -28,12 +28,12 @@ interface LibraryPageProps {
   liveSessionId: string | null;
   onOpenSession: (sessionId: string) => void;
   onChanged: () => Promise<void> | void;
-  /** Leva para Ao vivo: o estado vazio do primeiro uso oferece gravar. */
-  onGoLive?: () => void;
+  /** Leva para Hoje, onde fica "Gravar agora": o estado vazio do primeiro uso oferece gravar. */
+  onRecordFirst?: () => void;
 }
 
 /** Conversas: pastas à esquerda, lista à direita, seleção (Ctrl, Shift, Ctrl+A) para mover, arquivar ou apagar várias de uma vez. */
-export function LibraryPage({ sessions, folders, liveSessionId, onOpenSession, onChanged, onGoLive }: LibraryPageProps) {
+export function LibraryPage({ sessions, folders, liveSessionId, onOpenSession, onChanged, onRecordFirst }: LibraryPageProps) {
   const { t, locale } = useI18n();
   const confirm = useConfirm();
   const toast = useToast();
@@ -545,8 +545,8 @@ export function LibraryPage({ sessions, folders, liveSessionId, onOpenSession, o
           ) : sessions.length === 0 && !virtual ? (
             <div className="library-empty">
               <strong>{t("library.firstEmpty")}</strong>
-              {onGoLive ? (
-                <Button variant="primary" onClick={onGoLive}>
+              {onRecordFirst ? (
+                <Button variant="primary" onClick={onRecordFirst}>
                   <Icon name="mic" size={15} />
                   {t("library.firstRecord")}
                 </Button>
