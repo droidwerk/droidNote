@@ -18,6 +18,7 @@ import type {
 } from "../shared/api/types";
 import { activeElapsedMs } from "../shared/lib/format";
 import { BriefCard } from "../features/brief/BriefCard";
+import { showBriefDot } from "../features/brief/briefRules";
 import { MindMapPanel } from "../features/mindmap/MindMapPanel";
 import { MemoryPanel } from "../features/memory/MemoryPanel";
 import { ContextPanel } from "../features/context/ContextPanel";
@@ -162,11 +163,21 @@ export function LivePage({
   const [dockMin, toggleDock] = useTranscriptDock();
   const [refining, setRefining] = useState(false);
   const [brief, setBrief] = useState<Brief | null>(null);
+  // Ponto na aba Memória: some depois que a aba é aberta uma vez nesta sessão.
+  const [briefSeen, setBriefSeen] = useState(false);
   const elapsedMs = useElapsed(capture);
 
   useEffect(() => {
     setSide(capture.recording ? "notes" : "doc");
   }, [capture.recording]);
+
+  useEffect(() => {
+    setBriefSeen(false);
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (side === "brief") setBriefSeen(true);
+  }, [side, sessionId]);
 
   // Briefing da sessão: reuniões parecidas (título ou pessoas) e o que ficou pendente.
   useEffect(() => {
@@ -505,7 +516,19 @@ export function LivePage({
               <SideTabButton id="notes" icon="edit" label={t("notes.tab")} side={side} onPick={setSide} />
               <SideTabButton id="context" icon="attach" label={t("context.tab")} side={side} onPick={setSide} />
               <SideTabButton id="mindmap" icon="mindmap" label={t("mindmap.tab")} side={side} onPick={setSide} />
-              <SideTabButton id="brief" icon="memory" label={t("memory.tab")} side={side} onPick={setSide} count={brief?.pending.length} />
+              <SideTabButton
+                id="brief"
+                icon="memory"
+                label={t("memory.tab")}
+                side={side}
+                onPick={setSide}
+                count={brief?.pending.length}
+                dot={
+                  showBriefDot({ recording: capture.recording, relatedCount: brief?.related.length ?? 0, seen: briefSeen })
+                    ? t("brief.hasPrevious")
+                    : undefined
+                }
+              />
               <SideTabButton id="voices" icon="voice" label={t("voices.title")} side={side} onPick={setSide} count={roster.length} />
             </div>
             {side === "notes" ? (
@@ -568,7 +591,7 @@ export function LivePage({
                   onOpenSession={onOpenSession}
                   onTasksChanged={onTasksChanged}
                 />
-                {brief ? <BriefCard brief={brief} pendingOnly onOpenSession={onOpenSession} onTasksChanged={onTasksChanged} /> : null}
+                {brief ? <BriefCard brief={brief} pendingOnly previous onOpenSession={onOpenSession} onTasksChanged={onTasksChanged} /> : null}
               </div>
             ) : (
               <div className="side-body" {...tabPanelProps("side", side)}>

@@ -72,6 +72,7 @@ export function SideTabButton<T extends string>({
   side,
   onPick,
   count,
+  dot,
 }: {
   id: T;
   icon: IconName;
@@ -79,6 +80,8 @@ export function SideTabButton<T extends string>({
   side: T;
   onPick: (id: T) => void;
   count?: number;
+  /** Ponto de aviso na aba; o texto é o nome acessível do ponto. */
+  dot?: string;
 }) {
   return (
     <button
@@ -95,6 +98,7 @@ export function SideTabButton<T extends string>({
       <Icon name={icon} size={15} />
       <span className="tab-label">{label}</span>
       {count ? <span className="tab-count">{count}</span> : null}
+      {dot ? <span className="tab-dot" role="img" aria-label={dot} title={dot} /> : null}
     </button>
   );
 }

@@ -981,6 +981,15 @@ textarea::placeholder {
   color: var(--text-soft);
 }
 
+/* Aviso de conteúdo novo numa aba ainda não aberta. */
+.tab-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 /* Menus flutuantes */
 .popover,
 .export-menu-list,
