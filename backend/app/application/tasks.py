@@ -79,7 +79,17 @@ class TaskService:
         if "due" in given:
             task = replace(task, due=_clean(due))
         if done is not None and done != task.done:
-            task = replace(task, done=done, done_at=datetime.now(tz=UTC) if done else None)
+            # Tique ou reabertura da pessoa: deixa de ser automático. Reabrir um tique
+            # automático marca a linha para nunca mais ser marcada sozinha.
+            task = replace(
+                task,
+                done=done,
+                done_at=datetime.now(tz=UTC) if done else None,
+                done_auto=False,
+                done_session_id=None,
+                done_quote=None,
+                auto_reopened=task.auto_reopened or task.done_auto,
+            )
         return await self._store.save_task(task)
 
     async def delete(self, task_id: str) -> None:
@@ -121,7 +131,8 @@ class TaskService:
             kept.add(task.id)
             await self._store.save_task(task)
         for item in existing:
-            if item.id not in kept and not item.done:
+            # Tarefa que a pessoa reabriu depois de um tique automático fica, como a feita fica.
+            if item.id not in kept and not item.done and not item.auto_reopened:
                 await self._store.delete_task(item.id)
         return await self._store.list_tasks(session_id=session_id)
 

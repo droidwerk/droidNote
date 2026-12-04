@@ -19,7 +19,10 @@ def _service(request: Request) -> TaskService:
 async def to_out(request: Request, items: list[TaskItem]) -> list[TaskOut]:
     store = get_container(request.app).store
     sessions = {item.id: item for item in await store.list_sessions()}
-    return [TaskOut.from_domain(item, sessions.get(item.session_id or "")) for item in items]
+    return [
+        TaskOut.from_domain(item, sessions.get(item.session_id or ""), sessions.get(item.done_session_id or ""))
+        for item in items
+    ]
 
 
 @router.get("", response_model=list[TaskOut])

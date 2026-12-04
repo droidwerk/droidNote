@@ -374,10 +374,21 @@ class TaskOut(BaseModel):
     session_id: str | None = None
     session_title: str | None = None
     session_started_at: datetime | None = None
+    done_auto: bool = False
+    done_session_id: str | None = None
+    # Nulo quando a conversa que marcou saiu (apagada ou na lixeira).
+    done_session_title: str | None = None
+    done_quote: str | None = None
 
     @classmethod
-    def from_domain(cls, task: TaskItem, session: Session | None = None) -> TaskOut:
+    def from_domain(
+        cls, task: TaskItem, session: Session | None = None, done_session: Session | None = None
+    ) -> TaskOut:
         return cls(
+            done_auto=task.done_auto,
+            done_session_id=task.done_session_id,
+            done_session_title=done_session.title if done_session else None,
+            done_quote=task.done_quote,
             id=task.id,
             text=task.text,
             owner=task.owner,
