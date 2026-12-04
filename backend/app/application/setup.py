@@ -32,6 +32,7 @@ from app.core.hardware import (
     vram_gb,
 )
 from app.core.user_errors import explain
+from app.application.advisor_web import WEB_DAY_MAX, WEB_SESSION_MAX
 from app.domain.models import ADVISOR_KINDS, SetupComponentStatus, SetupStatus
 from app.domain.ports import AsrPort, AudioCapturePort, SessionRepository
 from app.infrastructure.asr.openai_engine import CLOUD_ASR_MODELS, normalize_cloud_asr_model
@@ -80,6 +81,21 @@ async def advisor_max(store: SessionRepository) -> int:
 
 async def advisor_balloon_s(store: SessionRepository) -> int:
     return await _advisor_int(store, "advisor_balloon_s", ADVISOR_BALLOON_VALUES, 15)
+
+
+ADVISOR_TONES = ("neutral", "direct", "warm")
+ADVISOR_LENGTHS = ("short", "normal")
+
+
+async def advisor_style(store: SessionRepository) -> tuple[str, str, str]:
+    """(instruções, tom, tamanho) da resposta de fora (S5). Valor guardado fora da lista volta ao padrão."""
+    tone = await store.get_setting("advisor_tone")
+    length = await store.get_setting("advisor_length")
+    return (
+        (await store.get_setting("advisor_instructions")) or "",
+        tone if tone in ADVISOR_TONES else "neutral",
+        length if length in ADVISOR_LENGTHS else "short",
+    )
 
 
 async def migrate_cloud_model_setting(
@@ -667,6 +683,17 @@ class SetupService:
             await self._store.set_setting("advisor_max", str(payload.advisor_max))
         if payload.advisor_balloon_s is not None:
             await self._store.set_setting("advisor_balloon_s", str(payload.advisor_balloon_s))
+        if self._settings.provider != "openai":
+            # Pesquisa só existe com o motor OpenAI; ao voltar para ele, a pessoa liga de novo vendo o preço.
+            await self._store.set_setting("advisor_web", "0")
+        elif payload.advisor_web is not None:
+            await self._store.set_setting("advisor_web", "1" if payload.advisor_web else "0")
+        if payload.advisor_instructions is not None:
+            await self._store.set_setting("advisor_instructions", payload.advisor_instructions.strip())
+        if payload.advisor_tone is not None:
+            await self._store.set_setting("advisor_tone", payload.advisor_tone)
+        if payload.advisor_length is not None:
+            await self._store.set_setting("advisor_length", payload.advisor_length)
         if asr_changed:
             self._preload_asr()
 
@@ -685,6 +712,7 @@ class SetupService:
         ui_language = normalize_ui_language(ui_language or self._settings.ui_language)
         self._settings.ui_language = ui_language
         calendar = (await self._store.get_setting("calendar_ics_url")) or ""
+        instructions, tone, length = await advisor_style(self._store)
         return SettingsOut(
             whisper_model=self._settings.whisper_model,
             ollama_model=self._llm.local.model,
@@ -721,6 +749,12 @@ class SetupService:
             advisor_kinds=await advisor_kinds(self._store),
             advisor_max=await advisor_max(self._store),
             advisor_balloon_s=await advisor_balloon_s(self._store),
+            advisor_web=(await self._store.get_setting("advisor_web")) == "1",
+            advisor_web_day_max=WEB_DAY_MAX,
+            advisor_web_session_max=WEB_SESSION_MAX,
+            advisor_instructions=instructions,
+            advisor_tone=tone,
+            advisor_length=length,
         )
 
     async def _meeting_mode(self) -> str:

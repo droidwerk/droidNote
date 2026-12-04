@@ -113,7 +113,7 @@ async def test_c25_check_error_is_fixed_text(client: AsyncClient, live, caplog, 
 
 async def test_c28_settings_round_trip_and_defaults(client: AsyncClient) -> None:
     out = (await client.get("/setup/settings", headers=auth())).json()
-    assert out["advisor_kinds"] == ["task", "time", "question", "recall", "fact"]  # S4: seis espécies, talk_time off
+    assert out["advisor_kinds"] == ["task", "time", "question", "recall", "fact", "outside"]  # S5: talk_time off
     assert out["advisor_max"] == 3 and out["advisor_balloon_s"] == 15
 
     body = {"advisor_kinds": ["question", "talk_time"], "advisor_max": 10, "advisor_balloon_s": 0}
@@ -133,10 +133,52 @@ async def test_c28_stored_off_list_and_bad_values(client: AsyncClient, app) -> N
     await store.set_setting("advisor_max", "7")
     await store.set_setting("advisor_balloon_s", "x")
     out = (await client.get("/setup/settings", headers=auth())).json()
-    assert out["advisor_kinds"] == ["time", "question", "recall", "fact"]  # C73: espécie nova chega ligada
+    assert out["advisor_kinds"] == ["time", "question", "recall", "fact", "outside"]  # C73: espécie nova chega ligada
     assert out["advisor_max"] == 3 and out["advisor_balloon_s"] == 15
     await store.set_setting("advisor_kinds_off", "{")
-    assert (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"] == ["task", "time", "question", "recall", "fact"]
+    assert (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"] == [
+        "task", "time", "question", "recall", "fact", "outside"]
+
+
+# ------------------------------------------------------------ C68 (ajustes da S5)
+
+
+async def _put(client: AsyncClient, body: dict) -> dict:
+    assert (await client.put("/setup/settings", headers=auth(), json=body)).status_code == 200
+    return (await client.get("/setup/settings", headers=auth())).json()
+
+
+async def test_c68_advisor_web_settings(client: AsyncClient, app) -> None:
+    store = app.state.container.store
+    out = (await client.get("/setup/settings", headers=auth())).json()
+    assert out["advisor_web"] is False  # ausente lê como desligado
+    assert out["advisor_web_day_max"] == 20 and out["advisor_web_session_max"] == 5
+    assert "advisor_web_max" not in out
+
+    assert (await _put(client, {"provider": "openai", "advisor_web": True}))["advisor_web"] is True
+    assert (await _put(client, {"advisor_web": False}))["advisor_web"] is False
+    assert (await _put(client, {"advisor_web": True}))["advisor_web"] is True
+    # Trocar para o motor local desliga e não volta sozinho.
+    assert (await _put(client, {"provider": "neste_pc"}))["advisor_web"] is False
+    assert await store.get_setting("advisor_web") == "0"
+    assert (await _put(client, {"provider": "openai"}))["advisor_web"] is False
+    # Motor local com advisor_web true: aceito, guarda desligado.
+    assert (await _put(client, {"provider": "neste_pc", "advisor_web": True}))["advisor_web"] is False
+
+    before = await store.get_setting("advisor_web_max")
+    out = await _put(client, {"advisor_web_max": 10})
+    assert "advisor_web_max" not in out and await store.get_setting("advisor_web_max") == before
+
+
+async def test_c68_style_settings_round_trip(client: AsyncClient) -> None:
+    out = (await client.get("/setup/settings", headers=auth())).json()
+    assert out["advisor_instructions"] == "" and out["advisor_tone"] == "neutral" and out["advisor_length"] == "short"
+    body = {"advisor_instructions": "  Respostas bem curtas.  ", "advisor_tone": "warm", "advisor_length": "normal"}
+    out = await _put(client, body)
+    assert out["advisor_instructions"] == "Respostas bem curtas."
+    assert out["advisor_tone"] == "warm" and out["advisor_length"] == "normal"
+    for bad in ({"advisor_tone": "rude"}, {"advisor_length": "long"}, {"advisor_instructions": "x" * 501}):
+        assert (await client.put("/setup/settings", headers=auth(), json=bad)).status_code == 422
 
 
 # ------------------------------------------------------------------------- C46

@@ -242,8 +242,9 @@ async def seed(
 
 
 async def _advisor_comments(store: SqliteStore, session_id: str, previous_id: str, segment_id: str, now: datetime) -> None:
-    """Comentários do Conselheiro em `latest`: um por espécie ligada por padrão (critério C34) e, da S4, um
-    `recall` cuja fonte é uma tarefa da conversa `previous` (critério C59)."""
+    """Comentários do Conselheiro em `latest`: um por espécie ligada por padrão (critério C34), da S4 um
+    `recall` cuja fonte é uma tarefa da conversa `previous` (critério C59) e, da S5, duas respostas de fora
+    (critério C70)."""
     from app.application.advisor_rules import Candidate, Record, render
     from app.domain.models import AdvisorComment
 
@@ -278,6 +279,25 @@ async def _advisor_comments(store: SqliteStore, session_id: str, previous_id: st
                 quote=candidate.params["quote"] if source else None,
             ),
             source_text=candidate.source,
+        )
+    # S5 (critério C70): uma resposta da web com a fonte e uma resposta simples. Gravadas como vieram, sem rótulo.
+    for key, at_ms, text, url in (
+        ("question:seed-web", 240_000, "O limite é de dez pastas por conta no plano gratuito.", "https://learn.example.com/a"),
+        ("question:seed-plain", 300_000, "Um gigabyte tem mil megabytes no sistema decimal.", None),
+    ):
+        await store.add_advisor_comment(
+            AdvisorComment(
+                id=new_id(),
+                session_id=session_id,
+                at_ms=at_ms,
+                kind="outside",
+                text=text,
+                dedupe_key=key,
+                origin="rule",
+                created_at=now,
+                source_kind="web" if url else None,
+                source_url=url,
+            )
         )
 
 

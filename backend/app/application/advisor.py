@@ -1,8 +1,10 @@
-"""Conselheiro durante a gravação (spec docs/specs/advisor.md, S2 e S4).
+"""Conselheiro durante a gravação (spec docs/specs/advisor.md, S2, S4 e S5).
 
 Um laço permanente: a cada ADVISOR_TICK_S olha a gravação e, nos modos auto e quiet, grava no máximo um
 comentário por regra fixa. S4: busca local nos registros de outras conversas (AdvisorRecall), uma vez por fala.
-Nenhum modelo de IA é chamado aqui (bloco legal L3). Log só com ids e espécie.
+S5: uma pergunta pública sem resposta pode ganhar uma resposta de fora, uma chamada só, no motor que a pessoa
+escolheu (local ou OpenAI) ou na pesquisa da OpenAI; só sai a pergunta que passou no portão de saída. Log só com
+ids, espécie, caminho e resultado; nunca a pergunta, a resposta ou o endereço.
 """
 
 from __future__ import annotations
@@ -15,13 +17,22 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.application import advisor_rules as rules
+from app.application import advisor_web
 from app.application.advisor_recall import AdvisorRecall
+from app.application.prompts import ADVISOR_OUTSIDE_SYSTEM, advisor_outside_prompt, advisor_style
 from app.application.setup import advisor_kinds, advisor_max, advisor_mode
+from app.application.setup import advisor_style as stored_style
 from app.core.logging import get_logger
 from app.domain.models import AdvisorComment, TaskItem, TranscriptSegment
 from app.infrastructure.persistence.sqlite import new_id
 
 ADVISOR_TICK_S = 10.0
+# S5, resposta de fora. Lidos no módulo na hora da chamada (os testes trocam).
+OUTSIDE_MAX_TOKENS = 120
+OUTSIDE_BUDGET_S = 20.0
+OUTSIDE_COLD_BUDGET_S = 60.0  # só a primeira chamada local da gravação: o modelo costuma estar fora da memória
+MODEL_CALLS_MAX = 5  # por gravação, todos os caminhos juntos
+FAILS_MAX = 3  # falhas seguidas (erro ou tempo), qualquer caminho, desligam a resposta de fora na gravação
 
 log = get_logger("advisor")
 
@@ -70,6 +81,10 @@ class AdvisorService:
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], datetime] = lambda: datetime.now(tz=UTC),
         recall: AdvisorRecall | None = None,
+        llm=None,
+        web=None,
+        chat=None,
+        heavy: Callable[[], bool] = lambda: False,
     ) -> None:
         self._store = store
         self._bus = bus
@@ -88,6 +103,17 @@ class AdvisorService:
         self._lang: str | None = None
         self._looked: set[str] = set()  # falas já buscadas nesta gravação
         self._records: dict[str, list[rules.Record]] = {}
+        # S5. Em memória, por gravação; os tetos da pesquisa (dinheiro) ficam no store.
+        self._llm = llm
+        self._web = web
+        self._chat = chat
+        self._heavy = heavy
+        self._counted: str | None = None
+        self._calls = 0
+        self._fails = 0
+        self._local_off = False
+        self._local_used = False
+        self._tried: set[str] = set()
 
     async def run(self) -> None:
         while True:
@@ -116,6 +142,10 @@ class AdvisorService:
             self._meeting = session is not None and session.capture_mode == "meeting"
             self._lang = session.language if session is not None else None
             self._looked, self._records = set(), {}
+            if session_id != self._counted:  # a pausa não zera os tetos da gravação
+                self._counted, self._calls, self._fails = session_id, 0, 0
+                self._local_off = self._local_used = False
+                self._tried = set()
             self._pending = []
             if self._meeting and self._brief is not None:
                 try:
@@ -144,7 +174,7 @@ class AdvisorService:
             and segment.id not in self._looked
             and rules.lookup_wanted(segment, kinds, self._lang)
         ]
-        names = [person.name for person in await self._store.list_people()]
+        names = inp.names
         if wanted:
             try:
                 sources = await self._recall.load(exclude=session_id)
@@ -160,7 +190,7 @@ class AdvisorService:
                         log.warning("advisor recall failed: %s", type(exc).__name__)
                 self._records[segment.id] = found
                 self._looked.add(segment.id)
-        return replace(inp, records=self._records, names=names)
+        return replace(inp, records=self._records)
 
     def _forget(self, candidate: rules.Candidate) -> None:
         """Insert recusado: a fonte mudou ou saiu. A fala volta a ser buscada no próximo tique."""
@@ -168,7 +198,7 @@ class AdvisorService:
         self._records.pop(segment_id, None)
         self._looked.discard(segment_id)
 
-    async def _input(self, session_id: str, *, asked: bool) -> rules.RuleInput:
+    async def _input(self, session_id: str, *, asked: bool, outside_path: str | None = None) -> rules.RuleInput:
         segments = await self._store.list_segments(session_id)
         self_id = await self._store.get_setting("self_person_id") or ""
         owner = bool(self_id) and await self._store.get_person(self_id) is not None
@@ -186,29 +216,40 @@ class AdvisorService:
             pending=self._pending,
             minutes_left=left,
             asked=asked,
+            names=[person.name for person in await self._store.list_people()],
             lang=self._lang or "",
+            outside_path=outside_path,
         )
 
     async def _store_comment(
-        self, session_id: str, candidate: rules.Candidate, *, at_ms: int, origin: str
+        self,
+        session_id: str,
+        candidate: rules.Candidate,
+        *,
+        at_ms: int,
+        origin: str,
+        answer: tuple[str, str | None] | None = None,
     ) -> AdvisorComment | None:
         """Grava pelo insert guardado e relê pela leitura que junta a origem (título e data de hoje). None quando
-        nada foi gravado ou quando a origem foi para a lixeira entre o insert e a leitura (sem evento)."""
+        nada foi gravado ou quando a origem foi para a lixeira entre o insert e a leitura (sem evento).
+        `answer`: a resposta de fora (texto e endereço da web ou None), gravada como veio, sem modelo de texto."""
         record = candidate.record
+        url = answer[1] if answer else None
         comment = AdvisorComment(
             id=new_id(),
             session_id=session_id,
             at_ms=at_ms,
             kind=candidate.kind,
-            text=rules.render(candidate, self._ui_language()),
+            text=answer[0] if answer else rules.render(candidate, self._ui_language()),
             dedupe_key=candidate.key,
             origin=origin,
             created_at=self._wall(),
             seek_ms=candidate.seek_ms,
-            source_kind=record.kind if record else None,
+            source_kind=record.kind if record else ("web" if url else None),
             source_session_id=record.session_id if record else None,
             source_id=record.source_id if record else None,
             source_ms=record.ms if record else None,
+            source_url=url,
             quote=str(candidate.params.get("quote")) if record else None,
         )
         if not await self._store.add_advisor_comment(comment, source_text=candidate.source):
@@ -230,18 +271,19 @@ class AdvisorService:
         self._busy = True
         try:
             kinds = await advisor_kinds(self._store)
-            inp = await self._lookup(session_id, await self._input(session_id, asked=False), kinds)
+            path = await self._outside_path() if "outside" in kinds else None
+            inp = await self._input(session_id, asked=False, outside_path=path)
+            inp = await self._lookup(session_id, inp, kinds)
             history = await self._store.list_advisor_history(session_id)
-            chosen = rules.pick(
-                rules.candidates(inp),
-                history,
-                kinds=kinds,
-                max_total=await advisor_max(self._store),
-                now_ms=inp.now_ms,
-            )
+            max_total = await advisor_max(self._store)
+            found = [c for c in rules.candidates(inp) if not (c.kind == "outside" and c.key in self._tried)]
+            chosen = rules.pick(found, history, kinds=kinds, max_total=max_total, now_ms=inp.now_ms)
             if chosen is None:
                 return None
-            comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin="rule")
+            if chosen.kind == "outside":
+                comment = await self._outside(session_id, chosen, inp, found, history, kinds, max_total)
+            else:
+                comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin="rule")
             if comment is not None:
                 await self._publish(comment, silent=mode == "quiet")
             return comment
@@ -255,7 +297,8 @@ class AdvisorService:
             return []
         self._busy = True
         try:
-            kinds = await advisor_kinds(self._store)
+            # Pedido da pessoa nunca chama modelo: a resposta de fora é só do tique automático.
+            kinds = [kind for kind in await advisor_kinds(self._store) if kind != "outside"]
             if self._capture.asr_busy():  # transcrição atrasada: só o que não depende da fala recente
                 kinds = [kind for kind in kinds if kind in ("task", "time")]
             inp = await self._lookup(session_id, await self._input(session_id, asked=True), kinds)
@@ -269,6 +312,100 @@ class AdvisorService:
             return out
         finally:
             self._busy = False
+
+    # ------------------------------------------------------------------ S5: resposta de fora
+
+    async def _outside_path(self) -> str | None:
+        if self._llm is None:
+            return None
+        key = (await self._store.get_setting("asr_api_key") or "").strip()
+        accepted = await self._store.get_setting("openai_disclaimer_accepted") == "1"
+        return rules.outside_path(
+            provider=getattr(self._llm, "provider", "neste_pc"),  # o roteador já normaliza
+            cloud_ok=bool(key) and accepted,
+            web_on=self._web is not None and await self._store.get_setting("advisor_web") == "1",
+            heavy=self._heavy(),
+            ui_lang=self._ui_language(),
+        )
+
+    async def _outside(
+        self, session_id: str, chosen: rules.Candidate, inp: rules.RuleInput, found, history, kinds, max_total: int
+    ) -> AdvisorComment | None:
+        """Os seis passos da spec: portões, chamada, checagem de saída, a regra de novo, gravar ou o modelo fixo."""
+        path = inp.outside_path or ""
+        start = self._clock()
+        answer, outcome = await self._call(session_id, chosen.ask or "", path, inp.names)
+        comment = None
+        self._tried.add(chosen.key)  # uma pergunta nunca custa duas chamadas
+        if answer is not None:
+            fresh = await self._input(session_id, asked=False, outside_path=inp.outside_path)
+            if any(c.kind == "outside" and c.key == chosen.key for c in rules.candidates(fresh)):
+                comment = await self._store_comment(
+                    session_id, chosen, at_ms=inp.now_ms, origin="rule", answer=answer
+                )
+            else:
+                outcome = "stale"  # alguém respondeu enquanto o modelo escrevia
+        ms = int((self._clock() - start) * 1000)
+        log.info("advisor call session=%s kind=outside path=%s outcome=%s ms=%d", session_id, path, outcome, ms)
+        if answer is not None:
+            return comment
+        fallback = next((c for c in found if c.kind == "question" and c.key == chosen.key), None)
+        if fallback and rules.pick([fallback], history, kinds=kinds, max_total=max_total, now_ms=inp.now_ms):
+            return await self._store_comment(session_id, fallback, at_ms=inp.now_ms, origin="rule")
+        return None
+
+    async def _call(self, session_id: str, ask: str, path: str, names) -> tuple[tuple[str, str | None] | None, str]:
+        """Uma chamada, ou nenhuma. Devolve (resposta, resultado para o log)."""
+        if (
+            self._capture.asr_busy()
+            or getattr(self._chat, "active", 0)
+            or self._calls >= MODEL_CALLS_MAX
+            or self._fails >= FAILS_MAX
+            or (path == "local" and self._local_off)
+        ):
+            return None, "skipped"
+        locale = self._ui_language()
+        instructions, tone, length = await stored_style(self._store)
+        style = advisor_style(locale, tone, length)
+        if path == "web":
+            today = self._wall().astimezone().date().isoformat()
+            usage = advisor_web.spend(
+                await self._store.get_setting("advisor_web_usage"), today=today, session_id=session_id, fact=False
+            )
+            if usage is None:
+                return None, "capped"
+            await self._store.set_setting("advisor_web_usage", usage)  # contado antes do await
+        cold = path == "local" and not self._local_used
+        self._local_used = self._local_used or path == "local"
+        self._calls += 1
+        try:
+            if path == "web":
+                body = advisor_web.build_request(ask, model=self._web.model, **style)
+                payload = await asyncio.wait_for(self._web.responses(body), advisor_web.WEB_BUDGET_S)
+                got = advisor_web.read_answer(payload, locale=locale, names=names)
+                answer = (got.text, got.url) if got else None
+            else:
+                raw = await asyncio.wait_for(
+                    self._llm.generate_json(
+                        advisor_outside_prompt(ask, instructions=instructions),
+                        system=ADVISOR_OUTSIDE_SYSTEM.format(**style),
+                        max_tokens=OUTSIDE_MAX_TOKENS,
+                    ),
+                    OUTSIDE_COLD_BUDGET_S if cold else OUTSIDE_BUDGET_S,
+                )
+                text = rules.safe_answer(raw, locale=locale, names=names)
+                answer = (text, None) if text else None
+        except TimeoutError:
+            self._fails += 1
+            self._local_off = self._local_off or cold
+            return None, "timeout"
+        except Exception:  # a mensagem pode ter a pergunta: o log fica só com o resultado
+            self._fails += 1
+            return None, "error"
+        if answer is None:
+            return None, "filtered"
+        self._fails = 0
+        return answer, "shown"
 
     async def _publish(self, comment: AdvisorComment, *, silent: bool) -> None:
         await self._bus.publish(

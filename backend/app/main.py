@@ -192,9 +192,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         container.memory = memory
         # Modelo local leve nunca marca sozinho: tudo vira sugestão.
         container.autodone = TaskAutoDone(llm, store, brief, light=lambda: is_light_model(llm.is_cloud, llm.local.model))
-        # Conselheiro: regras fixas, sem modelo (S2); busca local nos registros de outras conversas (S4).
+        # Conselheiro: regras fixas (S2); busca local nos registros de outras conversas (S4); resposta de fora no
+        # motor escolhido e, com a chave ligada e o motor OpenAI, a pesquisa na internet (S5).
         container.advisor = AdvisorService(
-            store, bus, capture, brief, ui_language=lambda: resolved.ui_language, recall=AdvisorRecall(store)
+            store,
+            bus,
+            capture,
+            brief,
+            ui_language=lambda: resolved.ui_language,
+            recall=AdvisorRecall(store),
+            llm=llm,
+            web=llm.openai,
+            chat=container.chat,
+            heavy=container.setup._advisor_heavy,
         )
         container.mindmaps = MindMapService(store, llm, memory)
         container.documents = DocumentService(store, resolved.data_dir / "tmp")

@@ -138,8 +138,15 @@ def advisor_markdown(comments: Sequence[AdvisorComment], locale: str | None) -> 
     if not comments:
         return ""
     lines = [f"## {ui_message(locale, 'export_advisor')}", ui_message(locale, "export_advisor_note"), ""]
-    lines += [f"- [{_clock(item.at_ms)}] {item.text}" for item in comments]
+    lines += [f"- [{_clock(item.at_ms)}] {item.text}{_web_source(item, locale)}" for item in comments]
     return "\n".join(lines)
+
+
+def _web_source(item: AdvisorComment, locale: str | None) -> str:
+    """S5: o endereço guardado (já reconstruído por advisor_web.safe_url) como texto simples, nunca link vivo."""
+    if item.source_kind != "web" or not item.source_url:
+        return ""
+    return f" ({ui_message(locale, 'export_advisor_web').format(url=item.source_url)})"
 
 
 def _notes_with_advisor(summary: Summary | None, advisor: Sequence[AdvisorComment], locale: str | None) -> str:

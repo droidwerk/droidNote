@@ -148,9 +148,10 @@ async def test_c23_gates(tmp_path, block) -> None:
 # ------------------------------------------------------------------------- C24
 
 
-def test_c24_no_model_no_emotion() -> None:
-    assert "llm" not in inspect.signature(AdvisorService.__init__).parameters
-    for name in ("advisor.py", "advisor_rules.py", "advisor_recall.py"):
+def test_c24_no_emotion() -> None:
+    # Da S5 em diante a parte da assinatura (sem `llm`) é trocada pelo C62 e C64 (spec, nota do C24).
+    assert "llm" in inspect.signature(AdvisorService.__init__).parameters
+    for name in ("advisor.py", "advisor_rules.py", "advisor_recall.py", "advisor_web.py"):
         source = (APP / name).read_text(encoding="utf-8")
         assert "app.infrastructure.llm" not in source
         assert not re.search(r"voices|rms|monitor|energy|emotion", source)
@@ -382,7 +383,7 @@ async def test_c55_recall_tick_stores_and_publishes_once(tmp_path, caplog) -> No
     for secret in (ASK, "Entrega da proposta", "ZZ-TITLE-A", NOTES_A.strip()):
         assert not any(secret in r.getMessage() for r in records)
     assert any("kind=recall" in r.getMessage() for r in records)
-    assert "llm" not in inspect.signature(AdvisorService.__init__).parameters
+    # S5: o serviço ganha `llm` (C24 trocado pelo C62 e C64); sem llm, o recall não chama modelo nenhum.
 
 
 async def test_c55_kinds_off_modes_busy_and_failure(tmp_path) -> None:

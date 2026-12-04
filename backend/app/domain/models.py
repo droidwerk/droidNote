@@ -94,7 +94,7 @@ class TranscriptSegment:
 
 
 # Espécies de comentário do Conselheiro (S2, S4). Lista fixa: o store recusa outra.
-ADVISOR_KINDS = ("task", "time", "question", "talk_time", "recall", "fact")
+ADVISOR_KINDS = ("task", "time", "question", "talk_time", "recall", "fact", "outside")
 ADVISOR_ORIGINS = ("rule", "asked")
 ADVISOR_SOURCE_KINDS = ("decision", "minutes", "task", "segment", "web")
 

@@ -179,13 +179,17 @@ async def test_seed_advisor_adds_comments_to_latest(tmp_path) -> None:
     ids = await seed(data_dir, advisor=True)
     store = await _open(data_dir)
     comments = await store.list_advisor_comments(ids["latest"])
-    assert sorted(c.kind for c in comments) == ["question", "recall", "task", "time"]
+    assert sorted(c.kind for c in comments) == ["outside", "outside", "question", "recall", "task", "time"]
     assert all(c.text and "{" not in c.text for c in comments)
+    # C70 (S5): uma resposta da web com a fonte e uma resposta simples, sem rótulo.
+    web, plain_answer = sorted((c for c in comments if c.kind == "outside"), key=lambda c: c.source_kind or "")[::-1]
+    assert web.source_kind == "web" and web.source_url == "https://learn.example.com/a"
+    assert plain_answer.source_kind is None and plain_answer.source_url is None
     [recall] = [c for c in comments if c.kind == "recall"]
     assert recall.source_session_id == ids["previous"] and recall.source_kind == "task"
     assert recall.source_title and recall.quote in recall.text
     await store.set_session_deleted(ids["previous"], datetime.now(tz=UTC))
-    assert len(await store.list_advisor_comments(ids["latest"])) == 3
+    assert len(await store.list_advisor_comments(ids["latest"])) == 5
     assert await store.list_advisor_comments(ids["alone"]) == []
     plain = tmp_path / "plain"
     plain_ids = await seed(plain)

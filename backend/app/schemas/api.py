@@ -702,9 +702,18 @@ class SettingsOut(BaseModel):
     # Conselheiro: vem desligado. advisor_heavy é só leitura (modelo local pesa neste PC).
     advisor_mode: Literal["off", "ask", "auto", "quiet"] = "off"
     advisor_heavy: bool = False
-    advisor_kinds: list[str] = Field(default_factory=lambda: ["task", "time", "question", "recall", "fact"])
+    advisor_kinds: list[str] = Field(
+        default_factory=lambda: ["task", "time", "question", "recall", "fact", "outside"]
+    )
     advisor_max: int = 3
     advisor_balloon_s: int = 15
+    # S5: "Pesquisar na internet" (só com o motor OpenAI) e os tetos que a dica mostra (só leitura).
+    advisor_web: bool = False
+    advisor_web_day_max: int = 20
+    advisor_web_session_max: int = 5
+    advisor_instructions: str = ""
+    advisor_tone: Literal["neutral", "direct", "warm"] = "neutral"
+    advisor_length: Literal["short", "normal"] = "short"
 
 
 class SettingsIn(BaseModel):
@@ -739,6 +748,11 @@ class SettingsIn(BaseModel):
     advisor_kinds: list[Literal["task", "time", "question", "talk_time", "recall", "fact", "outside"]] | None = Field(default=None, max_length=7)
     advisor_max: Literal[3, 6, 10] | None = None
     advisor_balloon_s: Literal[0, 10, 15, 30] | None = None
+    # Com o motor que não é OpenAI fica guardado desligado, mesmo vindo true.
+    advisor_web: bool | None = None
+    advisor_instructions: str | None = Field(default=None, max_length=500)
+    advisor_tone: Literal["neutral", "direct", "warm"] | None = None
+    advisor_length: Literal["short", "normal"] | None = None
 
 
 class TestKeyIn(BaseModel):

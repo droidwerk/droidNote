@@ -261,3 +261,30 @@ async def test_c57_c31_recall_mark_not_in_prompts(tmp_path) -> None:
     prompts = chat_llm.prompts + sum_llm.prompts + memory._llm.prompts
     assert prompts and not any("ZZ-RECALL-MARK" in prompt for prompt in prompts)
     assert "ZZ-RECALL-MARK" not in (await store.get_summary(current.id)).notes_markdown
+
+
+# ------------------------------------------------------------------------- C57 (fonte da web, S5)
+
+WEB_TEXT = "O limite é de dez pastas no plano gratuito."
+WEB_URL = "https://learn.example.com/a"
+
+
+async def test_c57_web_source_is_plain_text(tmp_path) -> None:
+    store, current = await _with_comments(tmp_path)
+    web = AdvisorComment(id=new_id(), session_id=current.id, at_ms=45 * 60_000, kind="outside", text=WEB_TEXT,
+                         dedupe_key="question:w", origin="rule", created_at=datetime.now(tz=UTC),
+                         source_kind="web", source_url=WEB_URL)
+    assert await store.add_advisor_comment(web)
+    line = f"- [45:00] {WEB_TEXT} (Fonte: {WEB_URL})"
+    assert line in await SessionService(store).export_markdown(current.id, "pt", parts="notes")
+    session = await store.get_session(current.id)
+    segments = await store.list_segments(current.id)
+    summary = await store.get_summary(current.id)
+    comments = await store.list_advisor_comments(current.id)
+    word = export_docx(session, segments, summary, [], "pt", parts="notes", advisor=comments)
+    assert f"{WEB_TEXT} (Fonte: {WEB_URL})" in _docx_text(word)
+    assert not any("hyperlink" in rel.reltype for rel in docx.Document(io.BytesIO(word)).part.rels.values())
+    pdf = export_pdf(session, segments, summary, [], "pt", parts="notes", advisor=comments)
+    assert "learn.example.com/a" in _pdf_text(pdf)
+    for page in pypdf.PdfReader(io.BytesIO(pdf)).pages:
+        assert not [a for a in (page.get("/Annots") or []) if a.get_object().get("/Subtype") == "/Link"]
