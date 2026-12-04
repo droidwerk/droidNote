@@ -1,0 +1,193 @@
+"""Conselheiro S4, regras puras de recall e fact (spec docs/specs/advisor.md: C49, C50, C51). Tudo inventado."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from app.application import advisor_rules as rules
+from app.application import sessions
+from app.application.advisor_rules import (
+    Record,
+    RuleInput,
+    candidates,
+    content_words,
+    fact_for,
+    minutes_records,
+    numbers,
+    recall_for,
+    record_lang,
+    render,
+)
+from app.application.task_autodone import _words
+from app.core.i18n import UI_LANGUAGES, ui_message
+from app.domain.models import TranscriptSegment
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "advisor_recall_eval.json").read_text(encoding="utf-8"))
+T0 = datetime.fromisoformat("2026-11-01T10:00:00+00:00")
+
+
+def _records() -> list[Record]:
+    out: list[Record] = []
+    for sid, conv in FIXTURE["conversations"].items():
+        started = datetime.fromisoformat(conv["started_at"])
+        out += minutes_records(sid, started, conv["notes"], conv["decisions"])
+        out += [Record("task", sid, tid, text, started, raw=text) for tid, text in conv["tasks"]]
+        out += [Record("segment", sid, gid, text, started, ms=0, raw=text) for gid, text in conv["segments"]]
+    return out
+
+
+RECORDS = _records()
+
+
+def _seg(text: str, *, sid: str = "q1", end_s: float = 10, lang: str | None = "pt", source: str = "loopback"):
+    return TranscriptSegment(id=sid, session_id="NOW", start_ms=int(end_s * 1000) - 3000, end_ms=int(end_s * 1000),
+                             text=text, speaker_cluster="v1", source=source, language=lang)
+
+
+def _inp(segments, now_s: float, *, records=None, asked=False, names=(), lang="pt", mine=lambda s: False):
+    return RuleInput(segments=segments, now_ms=int(now_s * 1000), mine=mine, can_tell_user=True, pending=(),
+                     minutes_left=None, asked=asked, records=records or {s.id: RECORDS for s in segments},
+                     names=names, lang=lang)
+
+
+def _found(kind: str, inp: RuleInput):
+    return [c for c in candidates(inp) if c.kind == kind]
+
+
+# ------------------------------------------------------------------------- C49
+
+CASES = FIXTURE["cases"]
+
+
+def test_c49_fixture_shape() -> None:
+    assert len(CASES) >= 24
+    assert sum(c["expect"] is None for c in CASES) >= 12
+    kinds = {c["expect"][0] for c in CASES if c["expect"]}
+    assert kinds == {"decision", "minutes", "task", "segment"}
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
+def test_c49_recall_eval(case) -> None:
+    found = _found("recall", _inp([_seg(case["q"], lang=case["lang"])], 25))
+    if case["expect"] is None:
+        assert found == []
+        return
+    assert len(found) == 1
+    record = found[0].record
+    assert [record.kind, record.session_id, record.text] == case["expect"]
+    assert found[0].key == "question:q1" and found[0].source == record.raw
+
+
+def test_c49_timing_asked_and_own_question() -> None:
+    q = "A entrega da proposta ao cliente ficou para qual dia?"
+    assert _found("recall", _inp([_seg(q)], 19)) == []  # 9 s
+    assert len(_found("recall", _inp([_seg(q)], 20))) == 1  # 10 s
+    assert _found("recall", _inp([_seg(q)], 191)) == []  # 181 s
+    assert len(_found("recall", _inp([_seg(q)], 10, asked=True))) == 1
+    mine = _inp([_seg(q, source="mic")], 25, mine=lambda s: s.source == "mic")
+    assert [c.key for c in _found("recall", mine)] == ["question:q1"]
+
+
+def test_c49_content_words_and_lang() -> None:
+    words = content_words("o Arquivo Norte aceita RAG pela API nova?", [])
+    assert {"rag", "api"} <= words and not any(len(w) <= 2 for w in words)
+    assert not {"rag", "api"} & content_words("o arquivo aceita rag pela api?", [])
+    der = content_words("Der Termin ist fix", [])
+    assert "termin" in der and not {"der", "ist"} & der
+    assert record_lang("pt-BR", "") == "pt"
+    assert record_lang(None, "es") == "es"
+    assert record_lang("de", "pt") is None
+    assert record_lang(None, "") is None and record_lang(None, "auto") is None
+    assert _words("RAG API") == set()  # a regra de tarefas não mudou
+    assert "con" not in sessions._STOPWORDS  # a lista de busca não foi editada (só a regra das siglas protege)
+
+
+def test_c49_minutes_records() -> None:
+    conv = FIXTURE["conversations"]["A"]
+    found = minutes_records("A", T0, conv["notes"], conv["decisions"])
+    texts = {r.text: r.kind for r in found}
+    assert texts["Entrega da proposta ao cliente no dia 15"] == "decision"
+    assert texts["Migração do servidor de arquivos adiada para janeiro"] == "minutes"
+    assert "Cronograma lançamento definido" not in texts and "Decisões" not in texts
+    assert all(r.raw is conv["notes"] for r in found)
+
+
+# ------------------------------------------------------------------------- C50
+
+DECISION = Record("decision", "A", None, "Entrega da proposta ao cliente no dia 15", T0, raw="ata")
+LINE = "a entrega da proposta ao cliente ficou para o dia 20 então"
+
+
+def test_c50_fact_fires_and_renders() -> None:
+    found = _found("fact", _inp([_seg(LINE)], 25, records={"q1": [DECISION]}))
+    assert len(found) == 1 and found[0].key == "fact:q1"
+    assert render(found[0], "pt") == "Sobre esse número, o registro de outra reunião diz: “Entrega da proposta ao cliente no dia 15”"
+
+
+@pytest.mark.parametrize(("line", "record", "now_s", "lang"), [
+    ("a entrega da proposta ao cliente ficou para o dia 15 então", DECISION, 25, "pt"),  # número em comum
+    ("a entrega da proposta ao cliente ficou para semana que vem", DECISION, 25, "pt"),  # sem número
+    (LINE, Record("decision", "A", None, "Entrega da proposta ao cliente na sexta", T0, raw="x"), 25, "pt"),
+    ("a entrega da proposta ficou para o dia 20 de novo", DECISION, 25, "pt"),  # 2 palavras em comum
+    ("a entrega da proposta ao cliente ficou para o dia 20?", DECISION, 25, "pt"),
+    ("entrega proposta cliente dia 20", DECISION, 25, "pt"),  # 5 palavras
+    (LINE, Record("segment", "A", "g", "Entrega da proposta ao cliente no dia 15 combinado", T0, raw="x"), 25, "pt"),
+    (LINE, DECISION, 19, "pt"),  # menos de 10 s
+    (LINE, DECISION, 25, "de"),  # idioma fora
+])
+def test_c50_fact_silent(line, record, now_s, lang) -> None:
+    assert _found("fact", _inp([_seg(line, lang=lang)], now_s, records={"q1": [record]})) == []
+
+
+def test_c50_numbers() -> None:
+    assert numbers("15/12 às 09h") == {"15", "12", "9"}
+
+
+STEMS = ("errad", "errou", "incorret", "wrong", "incorrect", "mistake", "equivoc", "falsch", "faux", "sbagli", "ошиб")
+KEYS = ("advisor_recall_decision", "advisor_recall_minutes", "advisor_recall_task", "advisor_recall_segment",
+        "advisor_fact_record")
+
+
+@pytest.mark.parametrize("locale", sorted(UI_LANGUAGES))
+def test_c50_templates(locale) -> None:
+    for key in KEYS:
+        template = ui_message(locale, key)
+        assert template != key and not any(stem in template.casefold() for stem in STEMS)
+    for kind in ("decision", "minutes", "task", "segment"):
+        record = Record(kind, "A", None, "x" * 400, T0, raw="r")
+        for rule_kind in ("recall", "fact"):
+            text = render(rules.Candidate(rule_kind, "k", {"quote": "{x} " + "y" * 400}, 0, "r", record), locale)
+            assert "{" not in text.replace("{x}", "") and len(text) <= rules.TEXT_MAX
+
+
+def test_c50_no_speaker_name() -> None:
+    names = ["Marina Prado"]
+    seg = TranscriptSegment(id="q1", session_id="NOW", start_ms=0, end_ms=10_000, text=LINE, speaker_id="p-marina",
+                            language="pt")
+    for found in (_found("fact", _inp([seg], 25, records={"q1": [DECISION]}, names=names)),
+                  _found("recall", _inp([_seg("A entrega da proposta ao cliente ficou para qual dia?")], 25,
+                                        names=names))):
+        assert found and not re.search("marina|prado", render(found[0], "pt"), re.IGNORECASE)
+
+
+# ------------------------------------------------------------------------- C51
+
+
+def test_c51_no_search_by_person() -> None:
+    names = ["Marina Prado"]
+    assert "marina" not in content_words("o que a Marina decidiu sobre o prazo?", names)
+    person = Record("minutes", "A", None, "Marina vai revisar o contrato", T0, raw="x")
+    assert recall_for("o que a Marina Prado achou disso tudo?", [person], names) is None
+    prazo = Record("decision", "A", None, "Prazo da proposta decidido: dia 15", T0, raw="x")
+    assert recall_for("o que a Marina decidiu sobre o prazo da proposta?", [prazo], names) is prazo
+
+
+def test_fact_for_skips_spoken_records() -> None:
+    spoken = Record("segment", "A", "g", "Entrega da proposta ao cliente no dia 15", T0, raw="x")
+    assert fact_for(LINE, [spoken]) is None
+    assert fact_for(LINE, [DECISION]) is DECISION

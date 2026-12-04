@@ -142,6 +142,46 @@ def test_c18_pick() -> None:
     assert pick([talk, task], [], kinds=ALL, max_total=6, now_ms=now) == task
 
 
+# ------------------------------------------------------------------------- C56 (S4)
+
+SEVEN = ("task", "time", "question", "talk_time", "recall", "fact", "outside")
+
+
+def test_c56_pick_answer_kinds() -> None:
+    now = 60 * MIN
+    recall = Candidate("recall", "question:q", {"quote": "x"})
+    task = Candidate("task", "task:9", {"text": "x"})
+    assert pick([recall], [_row("task", "task:1", now - 30_000)], kinds=ALL, max_total=6, now_ms=now) == recall
+    assert pick([task], [_row("recall", "question:r", now - 30_000)], kinds=ALL, max_total=6, now_ms=now) is None
+    assert pick([recall], [_row("recall", "question:r", now - 59_000)], kinds=ALL, max_total=6, now_ms=now) is None
+    assert pick([recall], [_row("recall", "question:r", now - 60_000)], kinds=ALL, max_total=6, now_ms=now) == recall
+    three = [_row("time", f"k{i}", 0) for i in range(3)]
+    assert pick([recall], three, kinds=ALL, max_total=3, now_ms=now) is None
+    for kind in ("question", "recall", "outside"):
+        taken = [_row(kind, "question:Q", 0)]
+        same = [Candidate(k, "question:Q", {"quote": "x"}) for k in ("question", "recall", "outside")]
+        assert pick(same, taken, kinds=SEVEN, max_total=6, now_ms=now) is None
+    facts = [_row("fact", f"fact:{i}", i * 200_000) for i in range(3)]
+    assert pick([Candidate("fact", "fact:9", {"quote": "x"})], facts, kinds=ALL, max_total=10, now_ms=now) is None
+    order = [Candidate(k, f"{k}:x", {"quote": "x", "minutes": 4, "text": "x", "count": 0})
+             for k in reversed(rules.PRIORITY)]
+    picked = []
+    while (chosen := pick(order, [], kinds=SEVEN, max_total=10, now_ms=now)) is not None:
+        picked.append(chosen.kind)
+        order = [c for c in order if c is not chosen]
+    assert picked == ["time", "fact", "recall", "outside", "question", "task", "talk_time"]
+
+
+def test_c56_hidden_row_still_counts() -> None:
+    # Linha cuja origem está na lixeira: list_advisor_comments esconde (C53), o histórico não. pick usa o histórico.
+    now = 60 * MIN
+    hidden = [_row("recall", "question:Q", 0)]
+    again = Candidate("recall", "question:Q", {"quote": "x"})
+    task = Candidate("task", "task:9", {"text": "x"})
+    assert pick([again, task], hidden, kinds=ALL, max_total=6, now_ms=now) == task
+    assert pick([again, task], hidden, kinds=ALL, max_total=1, now_ms=now) is None
+
+
 def test_pick_asked_no_cap_three_max() -> None:
     found = [Candidate("talk_time", "talk:a", {"minutes": 4}), Candidate("task", "task:9", {"text": "x"}),
              Candidate("question", "question:a", {"quote": "x"}), Candidate("time", "time:10", {"minutes": 9})]
