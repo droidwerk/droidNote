@@ -348,7 +348,8 @@
   height: 18px;
   padding: 0;
   border-radius: 5px;
-  border: 1.5px solid var(--line-strong);
+  /* --faint, não --line-strong: borda de controle precisa de 3:1 sobre o painel nos três temas. */
+  border: 1.5px solid var(--faint);
   background: transparent;
   color: var(--accent-ink);
   transition: background var(--t-fast), border-color var(--t-fast);

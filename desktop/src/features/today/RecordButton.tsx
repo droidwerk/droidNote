@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { recordControl } from "../../app/shellRules.ts";
@@ -27,6 +27,7 @@ export function RecordButton({ recording, busy, pending, mode, hint, onModeChang
   const t = useT();
   const state = recordControl({ recording, busy, pending });
   const [open, setOpen] = useState(false);
+  const hintId = useId();
   const caretRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -91,7 +92,7 @@ export function RecordButton({ recording, busy, pending, mode, hint, onModeChang
   return (
     <div data-tour="today-record" className="record-control">
       <div className="record-split">
-        <button type="button" className="button button-primary" disabled={disabled} onClick={onStart}>
+        <button type="button" className="button button-primary" aria-describedby={hintId} disabled={disabled} onClick={onStart}>
           <Icon name="mic" size={15} />
           {t("today.record")}
         </button>
@@ -111,7 +112,9 @@ export function RecordButton({ recording, busy, pending, mode, hint, onModeChang
           </svg>
         </button>
       </div>
-      <p className="record-hint">{hint}</p>
+      <p id={hintId} className="record-hint" title={hint}>
+        {hint}
+      </p>
       {open
         ? createPortal(
             <div ref={menuRef} className="session-row-menu popover" role="menu" aria-label={t("today.recordOptions")} onKeyDown={onMenuKey}>

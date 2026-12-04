@@ -89,7 +89,16 @@ export function SidebarOptions({ engine, engineDisabled, collapsed, active, onEn
           <span className="sidebar-options-label">{t("nav.optionsEngine")}</span>
           {/* ponytail: cada botão do motor é uma parada de Tab e as setas não fazem nada (como já era);
               o padrão de rádio com uma parada e setas entra dentro do EngineSwitch, para todo lugar que o usa. */}
-          <EngineSwitch value={engine} disabled={engineDisabled} onChange={onEngineChange} />
+          <EngineSwitch
+            value={engine}
+            disabled={engineDisabled}
+            // O foco vai para "Opções" antes da troca: se abrir o diálogo de confirmação, o painel fecha
+            // e o diálogo devolve o foco para um botão que continua na tela.
+            onChange={(value) => {
+              buttonRef.current?.focus();
+              onEngineChange(value);
+            }}
+          />
           <div className="sidebar-credit-row">
             <SiteCredit className="sidebar-credit" />
             <AppVersion />

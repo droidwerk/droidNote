@@ -61,7 +61,7 @@ export function TodayPage({
   const lang = bcp47(locale);
   const toast = useToast();
   const mic = useMicName();
-  // null: ainda não respondeu. Um pedido que falha deixa a lista que já estava na tela.
+  // null: ainda não respondeu, ou o último pedido falhou (sem linha e sem "Ver todas").
   const [open, setOpen] = useState<TaskItem[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [ticking, setTicking] = useState<string | null>(null);
@@ -70,6 +70,7 @@ export function TodayPage({
   const recentTitleId = useId();
   const recentLinkId = useId();
   const tasksPanel = useRef<HTMLElement>(null);
+  const pageTitle = useRef<HTMLHeadingElement>(null);
   /** Posição da linha que acabou de sair: o foco vai para quem ocupa o lugar dela. */
   const focusAfter = useRef<number | null>(null);
   // Agenda de 36 h que o painel de reuniões já carregou: "Gravar agora" lê daqui, sem um segundo pedido.
@@ -95,7 +96,11 @@ export function TodayPage({
         setOpen(items);
         setFailed(false);
       })
-      .catch(() => alive && setFailed(true));
+      .catch(() => {
+        if (!alive) return;
+        setOpen(null);
+        setFailed(true);
+      });
     return () => {
       alive = false;
     };
@@ -111,7 +116,8 @@ export function TodayPage({
     if (index === null) return;
     focusAfter.current = null;
     const panel = tasksPanel.current;
-    if (!panel) return;
+    // Última tarefa de uma pasta sem conversa: o painel sai da tela e o foco vai para o título da página.
+    if (!panel) return pageTitle.current?.focus();
     const boxes = panel.querySelectorAll<HTMLElement>(".task-check");
     const target = boxes[index] ?? boxes[index - 1] ?? panel.querySelector<HTMLElement>(".today-all") ?? panel.querySelector<HTMLElement>("h2");
     target?.focus();
@@ -140,7 +146,9 @@ export function TodayPage({
     <div className="page today-page">
       <header className="page-head">
         <div className="page-head-copy">
-          <h1>{t("nav.today")}</h1>
+          <h1 ref={pageTitle} tabIndex={-1}>
+            {t("nav.today")}
+          </h1>
           <p className="muted today-date">{today}</p>
         </div>
         <div className="page-actions">
@@ -182,7 +190,8 @@ export function TodayPage({
               aria-busy={loading || undefined}
             >
               <div className="panel-head">
-                <h2 id={tasksTitleId} tabIndex={-1}>
+                {/* Carregando: o título guarda o lugar sem aparecer, para não trocar de texto quando a resposta chega. */}
+                <h2 id={tasksTitleId} tabIndex={-1} style={loading ? { visibility: "hidden" } : undefined}>
                   {tasks?.mine ? t("today.myTasks") : t("today.openTasks")}
                 </h2>
                 {tasks && tasks.total > 0 ? (

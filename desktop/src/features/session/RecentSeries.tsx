@@ -31,7 +31,7 @@ interface RecentSeriesProps {
 }
 
 const chevron = (
-  <svg className="recent-chevron-icon" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+  <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <path d="m5.5 8 4.5 4.5L14.5 8" />
   </svg>
 );
@@ -154,7 +154,7 @@ export function RecentSeries({ sessions, folders, activeId, liveId, busyId, onOp
                   </button>
                 )}
               </div>
-              <div id={listId} className="recent-sub" hidden={!open}>
+              <div id={listId} className="recent-sub" role="group" aria-label={name} hidden={!open}>
                 {open ? visible.map((session) => row(session, { visible, groupKey: group.key }, series ? "date" : "title")) : null}
                 {open && rest > 0 ? (
                   // ponytail: a busca de Conversas casa um trecho do título; uma gravação da série com outro nome
