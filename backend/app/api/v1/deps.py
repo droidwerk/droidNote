@@ -19,6 +19,7 @@ from app.application.sessions import SessionService
 from app.application.setup import SetupService
 from app.application.speakers import SpeakersService
 from app.application.summarize import SummarizeService
+from app.application.task_autodone import TaskAutoDone
 from app.application.voices import VoiceService
 from app.core.config import Settings
 from app.infrastructure.llm.router import LlmRouter
@@ -46,6 +47,7 @@ class AppContainer:
     documents: DocumentService | None = None
     mindmaps: MindMapService | None = None
     memory: MemoryService | None = None
+    autodone: TaskAutoDone | None = None
 
 
 def get_container(app: FastAPI) -> AppContainer:

@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.api.v1.deps import AppContainer, get_container
+from app.application import task_autodone
 from app.core.i18n import ui_message
 from app.core.logging import get_logger
 from app.core.security import verify_token
@@ -148,6 +149,21 @@ async def finish_session(container: AppContainer, session_id: str) -> None:
     await auto_summarize(container, session_id)
 
 
+async def auto_tick(container: AppContainer, session_id: str) -> None:
+    """Ata pronta: tarefas antigas que a conversa deu como feitas são marcadas. Falha aqui nunca segura a ata."""
+    service = container.autodone
+    if service is None:
+        return
+    try:
+        # O limite é lido do módulo a cada chamada: é um botão de ajuste.
+        ticked = await asyncio.wait_for(service.run(session_id), timeout=task_autodone.AUTO_TICK_TIMEOUT_S)
+        if ticked:
+            await container.bus.publish({"type": "tasks", "session_id": session_id, "auto_done": ticked})
+    except Exception as exc:
+        # Só o tipo do erro: a mensagem do motor pode trazer texto da conversa.
+        log.warning("auto tick skipped session=%s error=%s", session_id, type(exc).__name__)
+
+
 async def compare_memory(container: AppContainer, session_id: str) -> None:
     """Ata pronta: a memória da série ("o que mudou desde a última vez") sai logo depois."""
     memory = container.memory
@@ -186,6 +202,7 @@ async def auto_summarize(container: AppContainer, session_id: str) -> None:
         log.exception("auto summary failed session=%s", session_id)
         await container.bus.publish({"type": "summary", "status": "error", "session_id": session_id})
         return
+    await auto_tick(container, session_id)  # antes da memória: ela compara com as tarefas já marcadas
     await compare_memory(container, session_id)
     await container.bus.publish({"type": "summary", "status": "done", "session_id": session_id})
     await container.bus.publish({"type": "tasks", "session_id": session_id})

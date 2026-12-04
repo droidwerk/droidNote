@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from httpx import AsyncClient
 
+from app.api.v1.endpoints.capture import auto_summarize, finish_session
 from app.application import task_autodone
 from app.application.brief import BriefService
-from app.application.prompts import TASKS_DONE_PROMPT, TASKS_DONE_SYSTEM
+from app.application.memory import MemoryService
+from app.application.prompts import MEMORY_SYSTEM, TASKS_DONE_PROMPT, TASKS_DONE_SYSTEM
+from app.application.summarize import SummarizeService
 from app.application.tasks import TaskService
 from app.domain.models import ActionItem, Session, TaskItem, TranscriptSegment
 from app.infrastructure.persistence.sqlite import SqliteStore, new_id
 from tests.conftest import auth
+from tests.fakes import FakeLlm
 
 OLD_TASKS = """
 CREATE TABLE tasks (
@@ -505,3 +511,276 @@ async def test_candidates_without_a_mic_owner(tmp_path, self_id: str | None) -> 
     assert set(await _candidate_texts(store, current.id)) == {
         "da série", "de Bruno Lima", "de Você", "de Diego e Bruno", "arquivada", "solta",
     }
+
+
+# ------------------------------------------------------------- B4: o passo depois da ata
+
+DONE_1 = json.dumps({"done": [{"n": 1, "quote": SENT}]})
+MEMORY_REPLY = json.dumps({"language": "pt", "resolved": [], "still_open": [], "changed": [], "new_items": [], "watch": []})
+
+
+class _ScriptedLlm(FakeLlm):
+    """Responde conforme o pedido (ata, tarefas feitas, memória) e guarda o que recebeu."""
+
+    def __init__(self, done: str = '{"done": []}', *, delay: float = 0.0, fail: bool = False) -> None:
+        super().__init__()
+        self.done = done
+        self.delay = delay
+        self.fail = fail
+        self.calls: list[tuple[str | None, str]] = []
+
+    async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
+        self.calls.append((system, prompt))
+        if system == TASKS_DONE_SYSTEM:
+            if self.fail:
+                raise RuntimeError("motor caiu")
+            await asyncio.sleep(self.delay)
+            return self.done
+        return MEMORY_REPLY if system == MEMORY_SYSTEM else self.payload
+
+    def asked(self, system: str) -> list[str]:
+        return [prompt for used, prompt in self.calls if used == system]
+
+
+async def _ready() -> SimpleNamespace:
+    return SimpleNamespace(summarize_ready=True, llm=SimpleNamespace(message=""))
+
+
+async def _meeting(store: SqliteStore, lines: tuple[str, ...] = (SENT, FILLER, PLAN)) -> tuple[Session, TaskItem]:
+    """Conversa de hoje, com fala gravada, e uma tarefa aberta da conversa anterior da mesma série."""
+    previous = await _session(store, "Semanal Atlas", days_ago=7)
+    task = await _task(store, "Enviar a proposta para a Acme", session_id=previous.id, owner="Bruno")
+    current = await _session(store, "Semanal Atlas")
+    for index, text in enumerate(lines):
+        await store.add_segment(_seg(index, text, current.id))
+    return current, task
+
+
+def _service(store: SqliteStore, llm: FakeLlm) -> task_autodone.TaskAutoDone:
+    return task_autodone.TaskAutoDone(llm, store, BriefService(store))
+
+
+def _wire(app, llm: FakeLlm):
+    """O contêiner de teste com o mesmo motor falso na ata, na memória e no passo de tarefas."""
+    container = app.state.container
+    container.setup.status = _ready
+    brief = BriefService(container.store)
+    container.memory = MemoryService(llm, container.store, brief)
+    container.summarize = SummarizeService(llm, container.store, TaskService(container.store), memory=container.memory)
+    container.autodone = task_autodone.TaskAutoDone(llm, container.store, brief)
+    return container
+
+
+def _events(queue) -> list[dict]:
+    out = []
+    while not queue.empty():
+        out.append(queue.get_nowait())
+    return out
+
+
+async def test_run_ticks_the_task_with_session_and_quote(client: AsyncClient, app) -> None:
+    # C2, e C9 no pedido que o motor recebeu de verdade.
+    store = app.state.container.store
+    current, task = await _meeting(store)
+    llm = _ScriptedLlm(DONE_1)
+
+    assert await _service(store, llm).run(current.id) == [task.id]
+
+    saved = await store.get_task(task.id)
+    assert saved is not None and saved.done_at is not None
+    assert (saved.done, saved.done_auto, saved.done_session_id, saved.done_quote) == (True, True, current.id, SENT)
+    assert saved.auto_reopened is False
+    [row] = [row for row in (await client.get("/tasks", headers=auth())).json() if row["id"] == task.id]
+    assert (row["done"], row["done_auto"], row["done_session_id"]) == (True, True, current.id)
+    assert (row["done_session_title"], row["done_quote"]) == ("Semanal Atlas", SENT)
+
+    [prompt] = llm.asked(TASKS_DONE_SYSTEM)
+    assert "Tarefa 1: Enviar a proposta para a Acme (Bruno)" in prompt and SENT in prompt
+    for secret in [task.id, current.id, task.session_id]:
+        assert secret not in prompt
+
+
+async def test_no_candidate_or_no_shared_word_never_calls_the_model(tmp_path) -> None:
+    # C5.
+    store = await _store(tmp_path)
+    llm = _ScriptedLlm(DONE_1)
+    alone = await _session(store, "Conversa sem tarefas")
+    await store.add_segment(_seg(0, SENT, alone.id))
+    assert await _service(store, llm).run(alone.id) == []
+
+    current, task = await _meeting(store, lines=(FILLER, "Depois falamos do almoço de sexta."))
+    assert await _service(store, llm).run(current.id) == []
+    assert llm.calls == []
+    saved = await store.get_task(task.id)
+    assert saved is not None and saved.done is False
+
+
+async def test_a_reopened_task_is_never_ticked_again(tmp_path) -> None:
+    # C6, parte "não marca de novo": nem a mesma conversa, nem outra.
+    store = await _store(tmp_path)
+    current, task = await _meeting(store)
+    llm = _ScriptedLlm(DONE_1)
+    service = _service(store, llm)
+    assert await service.run(current.id) == [task.id]
+    await TaskService(store).update(task.id, done=False)
+    later = await _session(store, "Semanal Atlas")
+    await store.add_segment(_seg(0, SENT, later.id))
+    llm.calls.clear()
+
+    for session in (current, later):
+        assert task.id not in [item.id for item in await task_autodone.load_candidates(store, BriefService(store), session.id)]
+        assert await service.run(session.id) == []
+    assert llm.calls == []
+    saved = await store.get_task(task.id)
+    assert saved is not None and (saved.done, saved.done_auto, saved.auto_reopened) == (False, False, True)
+
+
+async def test_task_closed_or_removed_during_the_model_call_is_left_alone(tmp_path) -> None:
+    store = await _store(tmp_path)
+    current, task = await _meeting(store)
+    gone = await _task(store, "Mandar a proposta revisada", session_id=task.session_id, owner="Bruno")
+    answer = [{"n": 1, "quote": SENT}, {"n": 2, "quote": SENT}]
+
+    class _Racing(_ScriptedLlm):
+        async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
+            # Enquanto o motor pensa, a pessoa marca uma tarefa e apaga a outra.
+            await TaskService(store).update(task.id, done=True)
+            await store.delete_task(gone.id)
+            return await super().generate_json(prompt, system=system)
+
+    assert await _service(store, _Racing(json.dumps({"done": answer}))).run(current.id) == []
+    saved = await store.get_task(task.id)
+    assert saved is not None and (saved.done, saved.done_auto, saved.done_quote) == (True, False, None)
+    assert await store.get_task(gone.id) is None
+
+
+async def test_trashed_or_empty_session_does_not_run(tmp_path) -> None:
+    # C40, e a borda "transcrição apagada ou vazia".
+    store = await _store(tmp_path)
+    current, task = await _meeting(store)
+    llm = _ScriptedLlm(DONE_1)
+    await store.purge_transcript(current.id)
+    assert await _service(store, llm).run(current.id) == []
+
+    current, _ = await _meeting(store)
+    await store.set_session_deleted(current.id, datetime.now(tz=UTC))
+    assert await _service(store, llm).run(current.id) == []
+    assert await _service(store, llm).run("sessao-que-nao-existe") == []
+    assert llm.calls == []
+    assert all(not item.done for item in await store.list_tasks())
+
+
+async def test_run_logs_counts_and_no_text(tmp_path, caplog) -> None:
+    store = await _store(tmp_path)
+    current, task = await _meeting(store)
+    with caplog.at_level("INFO", logger="droidnote"):
+        await _service(store, _ScriptedLlm(DONE_1)).run(current.id)
+
+    [line] = [record.getMessage() for record in caplog.records if record.name == "droidnote.tasks.autodone"]
+    assert f"session={current.id} candidates=1 sent=1" in line
+    assert "returned=1 accepted=1 dropped=0 elapsed_ms=" in line
+    for private in ["proposta", "Acme", "Bruno", "enviei", task.id]:
+        assert private not in caplog.text
+
+
+async def test_auto_summarize_ticks_and_publishes_one_event_before_the_memory(app) -> None:
+    # C12 e C38.
+    container = _wire(app, llm := _ScriptedLlm(DONE_1))
+    current, task = await _meeting(container.store)
+    queue = await container.bus.subscribe()
+
+    await auto_summarize(container, current.id)
+
+    events = _events(queue)
+    ticked = {"type": "tasks", "session_id": current.id, "auto_done": [task.id]}
+    assert [event for event in events if "auto_done" in event] == [ticked]
+    kinds = [(event["type"], event.get("status")) for event in events]
+    assert kinds == [("summary", "start"), ("tasks", None), ("memory", "start"), ("memory", "done"), ("summary", "done"), ("tasks", None)]
+    assert events[-1] == {"type": "tasks", "session_id": current.id}  # o evento antigo segue igual
+
+    memory = await container.memory.recall(current.id)
+    assert (memory.generated, memory.stale) == (True, False)
+    assert len(llm.asked(MEMORY_SYSTEM)) == 1 and len(llm.asked(TASKS_DONE_SYSTEM)) == 1
+
+
+async def test_auto_summarize_that_ticks_nothing_publishes_no_auto_done(app) -> None:
+    # C12, segunda metade.
+    container = _wire(app, llm := _ScriptedLlm('{"done": []}'))
+    current, task = await _meeting(container.store)
+    queue = await container.bus.subscribe()
+
+    await auto_summarize(container, current.id)
+
+    assert len(llm.asked(TASKS_DONE_SYSTEM)) == 1
+    assert all("auto_done" not in event for event in _events(queue))
+    saved = await container.store.get_task(task.id)
+    assert saved is not None and saved.done is False
+
+
+async def test_auto_tick_only_runs_in_the_automatic_step(client: AsyncClient, app) -> None:
+    # C10.
+    container = _wire(app, llm := _ScriptedLlm(DONE_1))
+    store = container.store
+    current, task = await _meeting(store)
+
+    await store.set_setting("auto_summary", "0")
+    await auto_summarize(container, current.id)
+    assert llm.calls == []
+
+    # Ata pedida à mão, com candidata e palavras em comum: o passo não roda.
+    response = await client.post(f"/sessions/{current.id}/summarize", headers=auth())
+    assert response.status_code == 200 and llm.calls
+    assert all(TASKS_DONE_SYSTEM not in f"{system}\n{prompt}" for system, prompt in llm.calls)
+
+    # Já existe ata: a etapa automática não faz nada.
+    await store.set_setting("auto_summary", "1")
+    llm.calls.clear()
+    await auto_summarize(container, current.id)
+    assert llm.calls == []
+    assert await store.get_task(task.id) == task
+
+
+@pytest.mark.parametrize("failure", ["raises", "timeout"])
+async def test_auto_tick_failure_never_blocks_the_minutes(app, monkeypatch, caplog, failure: str) -> None:
+    # C11.
+    llm = _ScriptedLlm(DONE_1, fail=failure == "raises", delay=5.0 if failure == "timeout" else 0.0)
+    monkeypatch.setattr(task_autodone, "AUTO_TICK_TIMEOUT_S", 0.01 if failure == "timeout" else 90)
+    container = _wire(app, llm)
+    current, task = await _meeting(container.store)
+    queue = await container.bus.subscribe()
+
+    with caplog.at_level("INFO", logger="droidnote"):
+        await auto_summarize(container, current.id)
+
+    events = _events(queue)
+    assert {"type": "summary", "status": "done", "session_id": current.id} in events
+    assert all("auto_done" not in event for event in events)
+    assert await container.store.get_summary(current.id) is not None
+    if failure == "raises":  # com 0,01 s o corte pode chegar antes mesmo da chamada ao motor
+        assert len(llm.asked(TASKS_DONE_SYSTEM)) == 1
+    saved = await container.store.get_task(task.id)
+    assert saved is not None and saved.done is False
+    assert "auto tick skipped" in caplog.text and "proposta" not in caplog.text
+
+
+async def test_finish_session_without_auto_summary_ends_with_speakers_done(app) -> None:
+    # C45: o evento do qual a página da conversa depende para recarregar o fim da transcrição.
+    container = app.state.container
+    store = container.store
+    await store.set_setting("auto_summary", "0")
+    session = await _session(store, "Daily")
+    await store.add_segment(_seg(0, FILLER, session.id))
+    queue = await container.bus.subscribe()
+    published_before_drain: list[int] = []
+
+    async def drained(session_id: str) -> None:
+        published_before_drain.append(queue.qsize())
+
+    container.capture.wait_drain = drained
+    await finish_session(container, session.id)
+
+    events = _events(queue)
+    assert published_before_drain == [0]  # nada sai antes de a fila esvaziar
+    assert events[-1] == {"type": "speakers", "status": "done", "session_id": session.id}
+    assert all(event["type"] != "summary" for event in events)
+    assert await store.get_summary(session.id) is None

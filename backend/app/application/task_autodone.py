@@ -8,14 +8,21 @@ frase copiada; o código confere a frase no trecho daquela tarefa antes de marca
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 
 from app.application.brief import BriefService
+from app.application.prompts import TASKS_DONE_PROMPT, TASKS_DONE_SYSTEM
 from app.application.sessions import _STOPWORDS
 from app.application.summarize import _extract_json, render_transcript
 from app.application.tasks import task_key
+from app.core.logging import get_logger
 from app.domain.models import TaskItem, TranscriptSegment
+from app.domain.ports import LlmPort
 from app.infrastructure.persistence.sqlite import SqliteStore
+
+log = get_logger("tasks.autodone")
 
 # Botões de ajuste.
 MAX_CANDIDATES = 12
@@ -198,3 +205,60 @@ def check_output(raw: str, evidence: list[Evidence]) -> Checked:
     if len(accepted) > MAX_TICKS:  # modelo pequeno ecoando todas as tarefas
         accepted = []
     return Checked(accepted=accepted, returned=len(entries), dropped=len(entries) - len(accepted))
+
+
+# ------------------------------------------------------------------ o passo depois da ata
+
+
+class TaskAutoDone:
+    def __init__(self, llm: LlmPort, store: SqliteStore, brief: BriefService) -> None:
+        self._llm = llm
+        self._store = store
+        self._brief = brief
+
+    async def run(self, session_id: str) -> list[str]:
+        """Marca as tarefas que esta conversa deu como feitas. Devolve os ids marcados."""
+        started = time.monotonic()
+        stats = {"candidates": 0, "sent": 0, "evidence_chars": 0, "returned": 0, "accepted": 0, "dropped": 0}
+        try:
+            return await self._run(session_id, stats)
+        finally:
+            # Só contagens: nada de texto de tarefa, frase ou nome no log.
+            log.info(
+                "auto tick session=%s candidates=%d sent=%d evidence_chars=%d returned=%d accepted=%d dropped=%d elapsed_ms=%d",
+                session_id,
+                *stats.values(),
+                (time.monotonic() - started) * 1000,
+            )
+
+    async def _run(self, session_id: str, stats: dict[str, int]) -> list[str]:
+        session = next((item for item in await self._store.list_sessions() if item.id == session_id), None)
+        if session is None:  # foi para a lixeira enquanto a fila esvaziava
+            return []
+        segments = await self._store.list_segments(session_id)
+        if not segments:
+            return []
+        candidates = await load_candidates(self._store, self._brief, session_id)
+        stats["candidates"] = len(candidates)
+        people = {person.id: person.name for person in await self._store.list_people()}
+        evidence = build_evidence(candidates, segments, people, session.language)
+        if not evidence:  # o caso comum: nenhuma chamada ao modelo
+            return []
+        block = render_evidence(evidence)
+        stats.update(sent=len(evidence), evidence_chars=len(block))
+        raw = await self._llm.generate_json(TASKS_DONE_PROMPT.format(tasks=block), system=TASKS_DONE_SYSTEM)
+        checked = check_output(raw, evidence)
+        stats.update(returned=checked.returned, dropped=checked.dropped)
+        now = datetime.now(tz=UTC)
+        ticked: list[str] = []
+        for task, quote in checked.accepted:
+            # Lê de novo: a pessoa pode ter marcado, reaberto ou apagado a tarefa durante a chamada.
+            fresh = await self._store.get_task(task.id)
+            if fresh is None or fresh.done or fresh.auto_reopened:
+                continue
+            await self._store.save_task(
+                replace(fresh, done=True, done_at=now, done_auto=True, done_session_id=session_id, done_quote=quote)
+            )
+            ticked.append(fresh.id)
+        stats["accepted"] = len(ticked)
+        return ticked
