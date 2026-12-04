@@ -8,6 +8,7 @@ export const fr: Messages = {
     save: "Enregistrer",
     saving: "Enregistrement…",
     saved: "Enregistré",
+    offline: "Impossible de joindre DroidNote. Il redémarre peut-être ; réessayez dans un instant.",
     delete: "Supprimer",
     retry: "Réessayer",
     loading: "Chargement…",

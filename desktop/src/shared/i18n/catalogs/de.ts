@@ -8,6 +8,7 @@ export const de: Messages = {
     save: "Speichern",
     saving: "Speichern…",
     saved: "Gespeichert",
+    offline: "DroidNote ist gerade nicht erreichbar. Vielleicht startet es neu; gleich erneut versuchen.",
     delete: "Löschen",
     retry: "Erneut versuchen",
     loading: "Laden…",
