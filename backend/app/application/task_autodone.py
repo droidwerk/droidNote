@@ -49,6 +49,17 @@ HEDGE_WORDS = frozenset(
         "creo", "quizas", "casi", "mitad",
     }
 )
+# Negação no turno do dono rebaixa do mesmo jeito: "Eu não enviei a proposta" com a frase copiada a
+# partir de "enviei" marcaria o contrário do que foi dito. "didn", "haven"... são o que sobra de "didn't".
+# ponytail: pt/en/es, por palavra; "não precisa se preocupar, já enviei" também rebaixa (custa um tique).
+NEGATION_WORDS = frozenset(
+    {
+        "nao", "nem", "nunca", "jamais",
+        "not", "never", "didn", "haven", "hasn", "wasn", "doesn", "don", "isn",
+        "tampoco", "jamas",
+    }
+)
+NEGATION_NO = "no"  # "não" em es, en e it; em português é "em + o" ("publiquei no site") e não conta
 
 EXCERPTS_PER_TASK = 3
 SEGMENT_CHARS = 300  # teto de uma fala e de um turno (falas seguidas da mesma pessoa)
@@ -198,8 +209,10 @@ def build_evidence(
     for turn, line in zip(turns, lines, strict=True):
         label = line.removesuffix(f": {turn.text}").partition("] ")[2]
         mine = label == UNNAMED_MIC or (bool(self_id) and turn.speaker_id == self_id)
-        # O dono do microfone é uma voz só, com ou sem nome na fala.
-        voices.append(tuple(sorted({label, UNNAMED_MIC, people.get(self_id, "")} - {""})) if mine else (label,))
+        # O dono do microfone é uma voz só, com ou sem nome na fala. Rótulo genérico ("Falante não
+        # identificado", "Voz 2") não é pessoa: vale para várias vozes e para outra conversa, nunca é o dono.
+        named = (label,) if people.get(turn.speaker_id or "") else ()
+        voices.append(tuple(sorted({label, UNNAMED_MIC, people.get(self_id, "")} - {""})) if mine else named)
     items: list[tuple[TaskItem, list[Excerpt]]] = []
     for task in tasks:
         wanted = _words(task.text)
@@ -268,8 +281,12 @@ def _number(value: object) -> int | None:
     return None
 
 
-def _spoken(said: str, folded: str) -> str | None:
-    """As palavras da transcrição que cobrem a frase normalizada; None quando ela não está no trecho."""
+def _spoken(said: str, folded: str) -> tuple[str, str] | None:
+    """As palavras da transcrição que cobrem a frase normalizada, e as mesmas desde o começo da frase dita.
+
+    None quando a frase não está no trecho. A segunda é a que fica guardada: um corte depois do "não"
+    mostraria entre aspas o contrário do que a pessoa disse.
+    """
     tokens = said.split()
     text, spans = "", []
     for index, token in enumerate(tokens):
@@ -281,17 +298,26 @@ def _spoken(said: str, folded: str) -> str | None:
     if at < 0:
         return None
     hit = [index for start, end, index in spans if start < at + len(folded) and end > at]
-    return " ".join(tokens[hit[0] : hit[-1] + 1])
+    start = hit[0]
+    while start and tokens[start - 1][-1] not in ".!?…":
+        start -= 1
+    return " ".join(tokens[hit[0] : hit[-1] + 1]), " ".join(tokens[start : hit[-1] + 1])
 
 
-def check_output(raw: str, evidence: list[Evidence], *, light: bool = False) -> Checked:
+def check_output(
+    raw: str, evidence: list[Evidence], *, light: bool = False, language: str | None = None
+) -> Checked:
     """Confere cada resposta e decide o nível: tique, sugestão ou nada.
 
     Vale só número válido com frase que está inteira num turno dos trechos daquela tarefa e tem palavra
-    da tarefa. Tique: o turno é do dono, o modelo disse "feito", o turno não tem palavra de dúvida e o
-    motor não é o local leve. O resto que passou é sugestão. A frase guardada sai da transcrição, nunca
-    do texto do modelo: o que aparece entre aspas foi dito.
+    da tarefa. Tique: o turno é do dono, o modelo disse "feito", o turno não tem palavra de dúvida nem
+    negação e o motor não é o local leve. O resto que passou é sugestão. A frase guardada sai da
+    transcrição, nunca do texto do modelo: o que aparece entre aspas foi dito. `language` é o idioma da
+    conversa (sem ele, português).
     """
+    doubt = HEDGE_WORDS | NEGATION_WORDS
+    if (language or "pt")[:2].lower() != "pt":
+        doubt |= {NEGATION_NO}
     done = _extract_json(raw).get("done")
     entries = done if isinstance(done, list) else []
     ticks: list[tuple[TaskItem, str]] = []
@@ -316,14 +342,15 @@ def check_output(raw: str, evidence: list[Evidence], *, light: bool = False) -> 
         found = ((_spoken(turn, folded), turn, by_owner) for turn, by_owner in said)
         spoken, turn, by_owner = next((hit for hit in found if hit[0]), (None, "", False))
         # Assunto: "Eles já foram validados.", sem palavra nenhuma da tarefa, não marca nem sugere.
-        if not spoken or not _shared(_words(item.task.text), _words(spoken)):
+        # Conta só o que o modelo copiou, não o começo da frase que vai junto para guardar.
+        if not spoken or not _shared(_words(item.task.text), _words(spoken[0])):
             continue
         kind = entry.get("kind")
         clear = isinstance(kind, str) and kind.strip().casefold() == "feito"  # qualquer outra coisa é parcial
-        # A dúvida é procurada no turno inteiro, não só na frase: o modelo que copia meia frase
-        # ("Acho que ... eu já enviei" sem o "Acho") não escapa. Só rebaixa, nunca promove.
-        hedged = not HEDGE_WORDS.isdisjoint(task_key(turn).split())
-        (ticks if by_owner and clear and not hedged and not light else suggestions).append((item.task, spoken))
+        # A dúvida e a negação são procuradas no turno inteiro, não só na frase: o modelo que copia meia
+        # frase ("Acho que ... eu já enviei" sem o "Acho") não escapa. Só rebaixa, nunca promove.
+        hedged = not doubt.isdisjoint(task_key(turn).split())
+        (ticks if by_owner and clear and not hedged and not light else suggestions).append((item.task, spoken[1]))
     # Mais que o teto é modelo pequeno ecoando a lista: sai tudo daquele nível (tique não vira sugestão).
     if len(ticks) > MAX_TICKS:
         ticks = []
@@ -402,7 +429,8 @@ class TaskAutoDone:
             self._llm.generate_json(TASKS_DONE_PROMPT.format(tasks=block), system=TASKS_DONE_SYSTEM),
             timeout=AUTO_TICK_TIMEOUT_S,
         )
-        checked = check_output(raw, evidence, light=light)
+        language = session.language or next((item.language for item in segments if item.language), None)
+        checked = check_output(raw, evidence, light=light, language=language)
         stats.update(returned=checked.returned, dropped=checked.dropped)
         # A conversa pode ter sido apagada durante a chamada: a frase ficaria guardada sem dono.
         if not (checked.ticks or checked.suggestions) or await self._source(session_id) is None:

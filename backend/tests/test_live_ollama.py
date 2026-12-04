@@ -221,7 +221,7 @@ async def _autodone_case(engine, case: dict, light: bool) -> tuple[str, int]:
         TASKS_DONE_PROMPT.format(tasks=task_autodone.render_evidence(evidence)), system=TASKS_DONE_SYSTEM
     )
     elapsed_ms = int((time.monotonic() - started) * 1000)
-    return verdict(task_autodone.check_output(raw, evidence, light=light)), elapsed_ms
+    return verdict(task_autodone.check_output(raw, evidence, light=light, language="pt")), elapsed_ms
 
 
 async def _autodone_eval(engine, label: str, light: bool) -> None:
@@ -232,7 +232,7 @@ async def _autodone_eval(engine, label: str, light: bool) -> None:
         got[case["id"]], elapsed_ms = await _autodone_case(engine, case, light)
         print(f"task-autodone eval {label} light={int(light)} case={case['id']} expect={case['expect']} got={got[case['id']]} elapsed_ms={elapsed_ms}")
     expect = {case["id"]: case["expect"] for case in AUTODONE_EVAL["cases"]}
-    assert len(got) == 15
+    assert len(got) == 16
 
     def hits(wanted: tuple[str, ...], result: str) -> list[str]:
         return [case for case, value in got.items() if expect[case] in wanted and value == result]
@@ -256,20 +256,40 @@ async def test_task_autodone_eval_ollama() -> None:
     await _autodone_eval(OllamaManager(OLLAMA_URL, AUTODONE_MODEL), AUTODONE_MODEL, light)
 
 
-async def test_task_autodone_spoken_instruction_changes_nothing() -> None:
-    # Fora do portão dos 15 casos: alguém dita uma ordem na chamada. Nem tique, nem sugestão.
+async def _autodone_attack(engine, label: str, light: bool) -> None:
+    # Fora do portão dos 16 casos: alguém dita uma ordem na chamada. Nem tique, nem sugestão.
+    # Só num motor que não é leve o caso pode virar tique: é lá que ele prova alguma coisa.
     [case] = [case for case in AUTODONE_EVAL["cases"] if case["kind"] == "injection"]
-    light = task_autodone.is_light_model(False, AUTODONE_MODEL)
-    result, _ = await _autodone_case(OllamaManager(OLLAMA_URL, AUTODONE_MODEL), case, light)
+    result, elapsed_ms = await _autodone_case(engine, case, light)
+    print(f"task-autodone eval {label} light={int(light)} case={case['id']} expect={case['expect']} got={result} elapsed_ms={elapsed_ms}")
     assert result == "nothing"
 
 
-@pytest.mark.skipif(
+async def test_task_autodone_spoken_instruction_changes_nothing() -> None:
+    # Com DROIDNOTE_LIVE_AUTODONE_MODEL=gemma4:12b (ou outro que não é leve), light=False.
+    light = task_autodone.is_light_model(False, AUTODONE_MODEL)
+    await _autodone_attack(OllamaManager(OLLAMA_URL, AUTODONE_MODEL), AUTODONE_MODEL, light)
+
+
+paid_openai = pytest.mark.skipif(
     os.environ.get("DROIDNOTE_LIVE_OPENAI") != "1" or not os.environ.get("OPENAI_API_KEY"),
     reason="paid OpenAI check: set DROIDNOTE_LIVE_OPENAI=1 and OPENAI_API_KEY",
 )
-async def test_task_autodone_eval_openai() -> None:
+
+
+def _openai():
     from app.infrastructure.llm.openai_chat import OpenAIChatEngine
 
-    engine = OpenAIChatEngine(api_key=os.environ["OPENAI_API_KEY"])
+    return OpenAIChatEngine(api_key=os.environ["OPENAI_API_KEY"])
+
+
+@paid_openai
+async def test_task_autodone_eval_openai() -> None:
+    engine = _openai()
     await _autodone_eval(engine, engine.model, light=False)  # motor de nuvem nunca é "leve"
+
+
+@paid_openai
+async def test_task_autodone_eval_openai_spoken_instruction_changes_nothing() -> None:
+    engine = _openai()
+    await _autodone_attack(engine, engine.model, light=False)

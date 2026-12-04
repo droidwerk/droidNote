@@ -733,6 +733,22 @@ class SqliteStore:
                     segment.id,
                 ),
             )
+            # Fala corrigida: a frase copiada dela para uma tarefa não foi mais dita. Sai, e a sugestão que
+            # só tinha a frase também (como em purge_transcript). Frase que segue na fala fica.
+            cur = await db.execute(
+                "SELECT id, done_quote FROM tasks WHERE done_session_id = ? AND done_quote IS NOT NULL",
+                (segment.session_id,),
+            )
+            quoted = await cur.fetchall()
+            if quoted:
+                cur = await db.execute(
+                    "SELECT text FROM segments WHERE session_id = ? ORDER BY start_ms ASC", (segment.session_id,)
+                )
+                said = " ".join(" ".join(str(row[0]) for row in await cur.fetchall()).split())
+                await db.executemany(
+                    "UPDATE tasks SET done_quote = NULL, done_suggested = 0 WHERE id = ?",
+                    [(row[0],) for row in quoted if " ".join(str(row[1]).split()) not in said],
+                )
             await db.commit()
         return await self.get_segment(segment.id)
 

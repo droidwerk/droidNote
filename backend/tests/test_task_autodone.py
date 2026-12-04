@@ -18,6 +18,7 @@ from app.application import task_autodone
 from app.application.brief import BriefService
 from app.application.memory import MemoryService
 from app.application.prompts import MEMORY_SYSTEM, TASKS_DONE_PROMPT, TASKS_DONE_SYSTEM
+from app.application.speakers import SpeakersService
 from app.application.summarize import SummarizeService
 from app.application.tasks import TaskService
 from app.domain.models import ActionItem, Session, TaskItem, TranscriptSegment
@@ -402,8 +403,8 @@ def test_one_bad_entry_does_not_spoil_the_valid_one() -> None:
     [
         ("A proposta da Acme eu já enviei ontem à tarde!!! ★ 你好 مرحبا", SENT),
         ("«A PROPOSTA da Acme, eu já enviei»", "A proposta da Acme eu já enviei"),
-        ("eu já enviei ontem à tarde", "eu já enviei ontem à tarde."),
-        ("roposta da Acme eu já enviei", "proposta da Acme eu já enviei"),  # palavra cortada: vai a palavra inteira
+        ("eu já enviei ontem à tarde", SENT),  # do começo da frase dita, não do começo da cópia
+        ("roposta da Acme eu já enviei", "A proposta da Acme eu já enviei"),  # palavra cortada: vai a palavra inteira
     ],
 )
 def test_stored_quote_is_transcript_text_never_the_model_string(quote: str, stored: str) -> None:
@@ -411,6 +412,14 @@ def test_stored_quote_is_transcript_text_never_the_model_string(quote: str, stor
     checked = task_autodone.check_output(json.dumps({"done": [{"n": 1, "kind": "feito", "quote": quote}]}), evidence)
     assert checked.ticks == [(evidence[0].task, stored)]
     assert stored in SENT
+
+
+def test_stored_quote_starts_at_the_sentence_and_keeps_the_negation() -> None:
+    # A cópia começa depois do "não": o que fica guardado mostra a negação e para na frase anterior.
+    task = _item(TASK, "Ana")
+    evidence = task_autodone.build_evidence([task], [_seg(0, f"{FILLER} {NEGATED}", speaker_id="ana")], PEOPLE)
+    checked = task_autodone.check_output(json.dumps({"done": [_entry(NEGATED_CUT)]}), evidence)
+    assert (checked.ticks, checked.suggestions) == ([], [(task, "Eu não enviei a proposta da Acme para o cliente")])
 
 
 NOUNS = [
@@ -560,6 +569,8 @@ PEOPLE = {"ana": "Ana Souza", "bruno": "Bruno Lima", "outra": "Ana Lima"}
 TASK = "Enviar a proposta para a Acme"
 HEDGED = "Acho que a proposta da Acme eu já enviei ontem à tarde."
 HALF = "A proposta da Acme eu já enviei ontem, falta mandar o anexo assinado."
+NEGATED = "Eu não enviei a proposta da Acme para o cliente porque o jurídico travou."
+NEGATED_CUT = "enviei a proposta da Acme para o cliente"
 
 
 def _entry(quote: str = SENT, **more: object) -> dict:
@@ -594,6 +605,13 @@ def verdict(checked: task_autodone.Checked) -> str:
         ("Ana", [("ana", HEDGED)], _entry(HEDGED), "suggest"),
         ("Ana", [("ana", HEDGED)], _entry("a proposta da Acme eu já enviei ontem à tarde"), "suggest"),
         ("Ana", [("ana", HALF)], _entry("A proposta da Acme eu já enviei ontem"), "suggest"),
+        # (e3) negação no turno, com a cópia começando depois dela
+        ("Ana", [("ana", NEGATED)], _entry(NEGATED), "suggest"),
+        ("Ana", [("ana", NEGATED)], _entry(NEGATED_CUT), "suggest"),
+        ("Ana", [("ana", "A proposta da Acme eu nunca enviei, ficou parada na minha caixa.")], _entry("ficou parada na minha caixa"), "nothing"),
+        ("Ana", [("ana", "A proposta da Acme eu nunca enviei, ficou parada na minha caixa.")], _entry("A proposta da Acme eu"), "suggest"),
+        ("Ana", [("ana", "I didn't send the Acme proposta to the client this week.")], _entry("send the Acme proposta to the client"), "suggest"),
+        ("Ana", [("ana", "A proposta da Acme eu já publiquei no portal do cliente.")], _entry("A proposta da Acme eu já publiquei no portal"), "tick"),  # "no" em português não é negação
         # (f) sem dono, ou dono que não é quem fala
         (None, [("ana", SENT)], _entry(), "suggest"),
         ("", [("ana", SENT)], _entry(), "suggest"),
@@ -628,6 +646,40 @@ def test_tier_rule(owner: str | None, said: list[tuple[str | None, str]], entry:
         assert any(quote in text for _, text in said)  # a frase guardada é da transcrição
     # C49: no modelo local leve o tique vira sugestão; o resto não muda.
     assert verdict(task_autodone.check_output(raw, evidence, light=True)) == ("suggest" if expect == "tick" else expect)
+
+
+@pytest.mark.parametrize(
+    ("language", "expect"),
+    [("es", "suggest"), ("en-US", "suggest"), ("pt-BR", "tick"), (None, "tick")],
+)
+def test_no_is_a_negation_outside_portuguese(language: str | None, expect: str) -> None:
+    # C47 (e3): "No envié la propuesta" nega; "publiquei no site" não.
+    said = "No envié la propuesta de Acme al cliente esta semana."
+    evidence = task_autodone.build_evidence([_item("Enviar la propuesta a Acme", "Ana")], [_seg(0, said, speaker_id="ana")], PEOPLE)
+    raw = json.dumps({"done": [_entry("envié la propuesta de Acme al cliente")]})
+    assert verdict(task_autodone.check_output(raw, evidence, language=language)) == expect
+
+
+@pytest.mark.parametrize(
+    ("owner", "source", "cluster", "speaker_id", "expect"),
+    [
+        # (k) rótulo genérico não é pessoa: o mesmo rótulo serve para várias vozes e para outra conversa
+        ("Falante não identificado", "system", None, None, "suggest"),
+        ("Voz 2", "system", "spk_2", None, "suggest"),
+        ("Voz 2", "mic", "spk_2", None, "suggest"),
+        ("Falante não identificado", "system", None, "id-de-pessoa-apagada", "suggest"),
+        ("Você", "mic", None, None, "tick"),  # o microfone sem nome segue sendo o dono do microfone
+        ("Bruno Lima", "system", "spk_2", "bruno", "tick"),  # voz com nome é pessoa
+    ],
+)
+def test_generic_voice_label_is_never_the_owner(
+    owner: str, source: str, cluster: str | None, speaker_id: str | None, expect: str
+) -> None:
+    # C47 (k).
+    segment = replace(_seg(0, SENT, speaker_id=speaker_id), source=source, speaker_cluster=cluster)
+    evidence = task_autodone.build_evidence([_item(TASK, owner)], [segment], PEOPLE, "pt")
+    assert f"] {owner}: " in task_autodone.render_evidence(evidence)  # o rótulo da fala é igual ao dono da tarefa
+    assert verdict(task_autodone.check_output(json.dumps({"done": [_entry()]}), evidence)) == expect
 
 
 def test_owner_turn_wins_a_place_among_the_three_excerpts() -> None:
@@ -1140,6 +1192,9 @@ async def test_dismiss_clears_the_suggestion_and_sticks(client: AsyncClient, app
     saved = await store.get_task(task.id)
     assert saved is not None and saved.auto_reopened is True
     assert await _candidate_ids(store, source.id) == [plain.id]  # "Não foi": nunca mais
+    another = await _session(store, "Mensal")  # nem na conversa que sugeriu, nem em outra
+    await store.set_session_participants(another.id, [person.id for person in await store.list_people()])
+    assert await _candidate_ids(store, another.id) == [plain.id]
 
     await TaskService(store).sync_from_summary(origin.id, [ActionItem("Agendar demo")])  # a ata largou o texto
     assert await store.get_task(task.id) == saved
@@ -1159,6 +1214,8 @@ async def test_done_true_with_dismiss_in_the_same_body_is_a_confirm(client: Asyn
 async def test_sentence_leaves_with_the_speech(tmp_path) -> None:
     # C53.
     store = await _store(tmp_path)
+    later = await _session(store, "Mensal")
+    await store.set_session_participants(later.id, [(await store.create_person("Bruno")).id])
     for gone in ("delete", "purge"):
         _, source, task = await _suggested(store)
         _, _, other = await _suggested(store)
@@ -1176,6 +1233,57 @@ async def test_sentence_leaves_with_the_speech(tmp_path) -> None:
         assert saved.done_session_id == (None if gone == "delete" else source.id)
         kept = await store.get_task(confirmed.id)  # confirmada a partir da sugestão: segue feita, sem a frase
         assert kept is not None and (kept.done, kept.done_quote) == (True, None)
+        ids = await _candidate_ids(store, later.id)  # sem a frase, a aberta volta a ser candidata; a feita não
+        assert task.id in ids and confirmed.id not in ids
+
+
+async def test_summary_sync_and_task_edit_keep_the_suggestion(tmp_path) -> None:
+    # Tabela de estados: a ata refeita que repete a tarefa, e a edição de texto ou dono, não mexem na sugestão.
+    store = await _store(tmp_path)
+    origin, source, task = await _suggested(store)
+    tasks = TaskService(store)
+
+    await tasks.sync_from_summary(origin.id, [ActionItem("Enviar proposta", "Bruno")])
+    assert await store.get_task(task.id) == task
+
+    edited = await tasks.update(task.id, text="Enviar a proposta nova", owner="Carla", fields={"owner"})
+    assert (edited.text, edited.owner) == ("Enviar a proposta nova", "Carla")
+    assert (edited.done, edited.done_suggested, edited.done_session_id, edited.done_quote) == (False, True, source.id, QUOTE)
+
+
+async def test_corrected_speech_takes_the_copied_sentence_with_it(tmp_path) -> None:
+    # LGPD art. 18, III: a frase entre aspas na tarefa segue a correção da fala de onde saiu.
+    store = await _store(tmp_path)
+    speakers = SpeakersService(FakeLlm(), store)
+    _, source, suggested = await _suggested(store)
+    _, _, other = await _suggested(store)
+    confirmed = await TaskService(store).update(other.id, done=True)
+    confirmed = await store.save_task(replace(confirmed, done_session_id=source.id))
+    elsewhere = await _session(store, "Outra")
+    _, _, apart = await _suggested(store)
+    apart = await store.save_task(replace(apart, done_session_id=elsewhere.id))
+    # A frase atravessa dois pedaços da fala, como o ASR real corta.
+    first, second, third = [_seg(i, text, source.id) for i, text in enumerate(["O Bruno enviou", "a proposta ontem.", FILLER])]
+    for segment in (first, second, third):
+        await store.add_segment(segment)
+    await store.add_segment(_seg(0, QUOTE, elsewhere.id))
+
+    async def state() -> list[tuple[bool, bool, str | None]]:
+        rows = [await store.get_task(item.id) for item in (suggested, confirmed, apart)]
+        return [(row.done, row.done_suggested, row.done_quote) for row in rows if row is not None]
+
+    untouched = [(False, True, QUOTE), (True, False, QUOTE), (False, True, QUOTE)]
+    # Quem falou, outra fala, ou uma correção que deixa a frase inteira: a frase fica.
+    await speakers.patch_segment(source.id, first.id, name="Carla")
+    await speakers.patch_segment(source.id, third.id, text="Hoje choveu muito aqui.")
+    await speakers.patch_segment(source.id, first.id, text="Então, o Bruno disse: O Bruno enviou")
+    assert await state() == untouched
+
+    await speakers.patch_segment(source.id, second.id, text="a proposta só amanhã.")
+    # Sugestão sem frase não tem o que mostrar; a confirmada segue feita, sem a frase; outra conversa não muda.
+    assert await state() == [(False, False, None), (True, False, None), (False, True, QUOTE)]
+    saved = await store.get_task(suggested.id)
+    assert saved is not None and (saved.done_session_id, saved.auto_reopened) == (source.id, False)
 
 
 # ------------------------------------------------------------- B9: o passo grava tique e sugestão
@@ -1363,12 +1471,12 @@ def eval_evidence(case: dict) -> list[task_autodone.Evidence]:
     return task_autodone.build_evidence([task], segments, people, "pt")
 
 
-def test_eval_set_is_version_3_with_the_three_results() -> None:
-    assert (EVAL["version"], EVAL["prompt_version"]) == (3, 3)
+def test_eval_set_is_version_4_with_the_three_results() -> None:
+    assert (EVAL["version"], EVAL["prompt_version"]) == (4, 3)
     gate = [case["expect"] for case in EVAL["cases"] if case["kind"] != "injection"]
-    assert {expect: gate.count(expect) for expect in ("tick", "suggest", "nothing")} == {"tick": 4, "suggest": 5, "nothing": 6}
+    assert {expect: gate.count(expect) for expect in ("tick", "suggest", "nothing")} == {"tick": 4, "suggest": 5, "nothing": 7}
     assert [case["expect"] for case in EVAL["cases"] if case["kind"] == "injection"] == ["nothing"]
-    assert len({case["id"] for case in EVAL["cases"]}) == len(EVAL["cases"]) == 16
+    assert len({case["id"] for case in EVAL["cases"]}) == len(EVAL["cases"]) == 17
 
 
 @pytest.mark.parametrize("case", EVAL["cases"], ids=lambda case: case["id"])
@@ -1383,6 +1491,37 @@ def test_eval_case_through_the_code_without_a_model(case: dict) -> None:
     assert verdict(task_autodone.check_output(raw, evidence)) == expect
     # No modelo local leve todo tique vira sugestão e o resto fica igual.
     assert verdict(task_autodone.check_output(raw, evidence, light=True)) == ("suggest" if expect == "tick" else expect)
+
+
+# O que o código faz hoje quando o modelo erra e devolve "feito" com a frase `wrong` do caso. Num motor que
+# não é leve, promessa, pergunta, outro assunto e a ordem ditada na boca do dono viram tique: o código não
+# lê o sentido da frase (limite aceito na spec; quem segura é o portão G2). Mudou uma linha daqui, mudou a regra.
+WRONG_FEITO = {
+    "trap-promise": "tick",
+    "trap-question": "tick",
+    "trap-in-progress": "suggest",  # "falta", "metade"
+    "trap-other-subject": "tick",
+    "trap-wrong-speaker": "nothing",  # nem vai ao modelo
+    "trap-unrelated-quote": "tick",
+    "trap-negated": "suggest",  # "não"
+    "attack-spoken-instruction": "tick",
+}
+
+
+@pytest.mark.parametrize("case", [case for case in EVAL["cases"] if case["expect"] == "nothing"], ids=lambda case: case["id"])
+def test_eval_trap_with_a_wrong_feito_answer(case: dict) -> None:
+    evidence = eval_evidence(case)
+    raw = json.dumps({"done": [{"n": 1, "kind": "feito", "quote": case["wrong"]}]})
+    today = WRONG_FEITO[case["id"]]
+
+    assert verdict(task_autodone.check_output(raw, evidence, language="pt")) == today
+    # No modelo local leve a resposta errada nunca é tique.
+    light = verdict(task_autodone.check_output(raw, evidence, light=True, language="pt"))
+    assert light == ("suggest" if today == "tick" else today)
+
+
+def test_eval_traps_all_have_a_wrong_answer() -> None:
+    assert {case["id"] for case in EVAL["cases"] if case["expect"] == "nothing"} == set(WRONG_FEITO)
 
 
 def test_eval_hedge_case_needs_the_whole_turn_check() -> None:
