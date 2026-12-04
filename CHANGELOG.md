@@ -30,6 +30,7 @@ notes on GitHub are built from them.
 - "Upcoming meetings" is shorter: a meeting opens only when it has open tasks, and it shows only those tasks. The summary of the previous meeting moved into the call.
 - When a call ends, the Live screen goes back to its clean start and the conversation you just recorded opens by itself, if you were on Live. A note you were still typing is kept.
 - The privacy text now says that, with the OpenAI API on, transcript excerpts are also sent for the task check, together with the text and owner of open tasks from earlier conversations.
+- The bubble's meeting panel opens larger, so comments, quick questions and their sources fit without scrolling as much. Drag its edge to make it bigger or smaller; it opens at that size the next time.
 
 ### Fixed
 - The end of the transcript now appears on the conversation page without a reload, also when automatic notes are turned off.
