@@ -5,8 +5,10 @@ Uso (a partir de backend/):
     uv run --frozen python scripts/seed_demo.py --data-dir <pasta vazia ou nova>
     uv run --frozen python scripts/seed_demo.py --data-dir <pasta> --owners 3
     uv run --frozen python scripts/seed_demo.py --data-dir <pasta> --self none|dangling|no-open-task
+    uv run --frozen python scripts/seed_demo.py --data-dir <pasta> --recent series|empty
 
 Depois suba o backend com DROIDNOTE_DATA_DIR=<pasta>. Nenhum nome, frase ou reunião aqui é real.
+Toda pasta sai com o assistente de configuração já concluído, para o app abrir direto na tela.
 O script nunca escreve na pasta do app instalado nem na de desenvolvimento, nem em pasta com arquivos.
 """
 
@@ -24,7 +26,26 @@ from app.infrastructure.persistence.sqlite import SqliteStore, new_id
 
 MIC_OWNER = "Ana Souza"
 SELF_MODES = ("set", "none", "dangling", "no-open-task")
+RECENT_MODES = ("base", "series", "empty")
 SERIES_TITLE = "Semanal Projeto Atlas"
+DAILY_TITLE = "Daily Squad Codex"
+CALL_TITLE = "Call com fornecedor de áudio"
+# --recent series: título, há quantos dias, modo. As duas do dia (Daily e Call) entram à parte.
+SERIES_EXTRA = [
+    *[(DAILY_TITLE, days, "meeting") for days in (1, 2, 3, 4)],
+    ("Revisão de Sprint 13", 2, "meeting"),
+    ("Revisão de Sprint 12", 16, "meeting"),
+    ("Planejamento Trimestral", 5, "meeting"),
+    ("Planejamento Trimestral", 35, "meeting"),
+    ("Comitê de Produto", 6, "meeting"),
+    ("Comitê de Produto", 13, "meeting"),
+    ("Clube de Leitura", 20, "meeting"),
+    ("Clube de Leitura", 27, "meeting"),
+    # Títulos padrão (palavra + data + hora): a tela não pode tratá-los como série.
+    ("Reunião 29/10/2026 12:18", 10, "meeting"),
+    ("Reunião 30/10/2026 09:02", 11, "meeting"),
+    ("Aula 28/10/2026 19:00", 12, "lecture"),
+]
 QUOTE = "O contrato assinado eu já enviei ao jurídico ontem à tarde."
 
 # O dono do microfone aparece de três jeitos: nome inteiro, primeiro nome e o rótulo da ata.
@@ -57,14 +78,29 @@ def _check_folder(data_dir: Path) -> None:
         raise SystemExit(f"Recusado: {data_dir} não está vazia. Use uma pasta nova.")
 
 
-async def seed(data_dir: Path, *, owners: int = MAX_OWNERS, self_mode: str = "set") -> dict[str, str]:
-    """Grava os dados e devolve os ids das três conversas: previous, latest e alone."""
-    if not 3 <= owners <= MAX_OWNERS or self_mode not in SELF_MODES:
+async def seed(
+    data_dir: Path,
+    *,
+    owners: int = MAX_OWNERS,
+    self_mode: str = "set",
+    recent: str = "base",
+    now: datetime | None = None,
+) -> dict[str, str]:
+    """Grava os dados e devolve os ids das três conversas: previous, latest e alone ({} com recent="empty")."""
+    if recent not in RECENT_MODES:
+        raise SystemExit(f"Use --recent em {RECENT_MODES}.")
+    if recent != "empty" and (not 3 <= owners <= MAX_OWNERS or self_mode not in SELF_MODES):
         raise SystemExit(f"Use --owners de 3 a {MAX_OWNERS} e --self em {SELF_MODES}.")
     _check_folder(data_dir)
     store = SqliteStore(Settings(data_dir=data_dir).db_path)
     await store.initialize()
-    now = datetime.now(tz=UTC)
+    now = (now or datetime.now(tz=UTC)).astimezone(UTC)
+
+    # Sem estas duas o app abre o assistente de configuração e nenhuma tela aparece.
+    await store.set_setting("disclaimer_accepted", "1")
+    await store.set_setting("setup_complete", "1")
+    if recent == "empty":
+        return {}
 
     people = {name: await store.create_person(name) for name in (MIC_OWNER, "Bruno Lima", "Carla Mendes")}
     if self_mode == "dangling":
@@ -74,9 +110,12 @@ async def seed(data_dir: Path, *, owners: int = MAX_OWNERS, self_mode: str = "se
     # As tarefas já estão gravadas aqui: o backend não precisa importá-las das atas ao subir.
     await store.set_setting(BACKFILL_KEY, "1")
 
-    async def session(title: str, days_ago: int, participants: bool) -> Session:
-        started = now - timedelta(days=days_ago)
-        item = Session(new_id(), title, started, started + timedelta(minutes=30), "stopped", language="pt")
+    async def session(
+        title: str, days_ago: int, participants: bool, *, mode: str = "meeting", started: datetime | None = None
+    ) -> Session:
+        started = started or now - timedelta(days=days_ago)
+        ended = min(started + timedelta(minutes=30), now)
+        item = Session(new_id(), title, started, ended, "stopped", language="pt", capture_mode=mode)  # type: ignore[arg-type]
         await store.create_session(item)
         if participants:
             await store.set_session_participants(item.id, [person.id for person in people.values()])
@@ -86,6 +125,15 @@ async def seed(data_dir: Path, *, owners: int = MAX_OWNERS, self_mode: str = "se
     latest = await session(SERIES_TITLE, 1, True)
     # Sem participantes e com outro título: nenhuma conversa se liga a esta.
     alone = await session("Entrevista com fornecedor de embalagens", 3, False)
+
+    if recent == "series":
+        for title, days_ago, mode in SERIES_EXTRA:
+            await session(title, days_ago, False, mode=mode)
+        # As duas de hoje ficam dentro do dia local e antes de agora, mesmo logo depois da meia-noite.
+        midnight = now.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+        since = now - midnight
+        await session(CALL_TITLE, 0, False, started=midnight + since / 4)
+        await session(DAILY_TITLE, 0, False, started=midnight + since / 2)
 
     actions: dict[str, list[ActionItem]] = {previous.id: [], latest.id: [], alone.id: []}
 
@@ -181,8 +229,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--data-dir", type=Path, required=True, help="pasta nova ou vazia; nunca a do app")
     parser.add_argument("--owners", type=int, default=MAX_OWNERS, help=f"donos nas tarefas abertas, de 3 a {MAX_OWNERS}")
     parser.add_argument("--self", dest="self_mode", choices=SELF_MODES, default="set", help="quem está no microfone")
+    parser.add_argument(
+        "--recent",
+        choices=RECENT_MODES,
+        default="base",
+        help="series: mais 17 conversas em séries; empty: só as configurações, sem conversa (ignora --owners e --self)",
+    )
     args = parser.parse_args(argv)
-    ids = asyncio.run(seed(args.data_dir, owners=args.owners, self_mode=args.self_mode))
+    ids = asyncio.run(seed(args.data_dir, owners=args.owners, self_mode=args.self_mode, recent=args.recent))
     print(f"Pronto: {args.data_dir}")
     for name, session_id in ids.items():
         print(f"  {name}: {session_id}")

@@ -10,7 +10,7 @@ from app.application.brief import BriefService
 from app.application.tasks import TaskService
 from app.core.config import Settings
 from app.infrastructure.persistence.sqlite import SqliteStore
-from scripts.seed_demo import MIC_OWNER, main, seed
+from scripts.seed_demo import MIC_OWNER, RECENT_MODES, SELF_MODES, main, seed
 
 MINE = {"Ana Souza", "Ana", "Você"}
 
@@ -108,4 +108,59 @@ def test_cli_requires_data_dir_and_seeds(tmp_path) -> None:
     with pytest.raises(SystemExit):
         main([])
     main(["--data-dir", str(tmp_path / "cli"), "--owners", "3", "--self", "none"])
+    assert Settings(data_dir=tmp_path / "cli").db_path.exists()
+
+
+# --- Tarefa S1 da spec today-screen-sidebar-series: assistente desligado, --recent e a regra do dia 0.
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"self_mode": mode} for mode in SELF_MODES] + [{"recent": mode} for mode in RECENT_MODES],
+    ids=lambda options: "-".join(options.values()),
+)
+async def test_seed_turns_the_setup_wizard_off_in_every_mode(tmp_path, options: dict[str, str]) -> None:
+    await seed(tmp_path / "demo", **options)
+    store = await _open(tmp_path / "demo")
+    assert await store.get_setting("disclaimer_accepted") == "1"
+    assert await store.get_setting("setup_complete") == "1"
+
+
+async def test_seed_recent_series_adds_17_sessions(tmp_path) -> None:
+    ids = await seed(tmp_path / "demo", recent="series")
+    store = await _open(tmp_path / "demo")
+    sessions = await store.list_sessions()
+    assert len(sessions) == 20
+    assert set(ids) == {"previous", "latest", "alone"}
+    assert set(ids.values()) <= {item.id for item in sessions}
+    titles = [item.title for item in sessions]
+    assert titles.count("Daily Squad Codex") == 5
+    # A Daily do dia é a conversa mais nova da pasta.
+    assert max(sessions, key=lambda item: item.started_at).title == "Daily Squad Codex"
+    [lecture] = [item for item in sessions if item.capture_mode == "lecture"]
+    assert lecture.title == "Aula 28/10/2026 19:00"
+
+
+async def test_seed_day_zero_sessions_stay_inside_today_right_after_midnight(tmp_path) -> None:
+    now = datetime.now().astimezone().replace(hour=0, minute=10, second=0, microsecond=0)
+    await seed(tmp_path / "demo", recent="series", now=now)
+    store = await _open(tmp_path / "demo")
+    today = [item for item in await store.list_sessions() if item.started_at.astimezone(now.tzinfo).date() == now.date()]
+    assert all(item.started_at < now and item.ended_at and item.ended_at <= now for item in today)
+    call, daily = sorted(today, key=lambda item: item.started_at)
+    assert (call.title, daily.title) == ("Call com fornecedor de áudio", "Daily Squad Codex")
+    assert call.started_at < daily.started_at
+
+
+async def test_seed_recent_empty_writes_only_the_settings(tmp_path) -> None:
+    assert await seed(tmp_path / "demo", recent="empty", owners=99, self_mode="whatever") == {}
+    store = await _open(tmp_path / "demo")
+    assert await store.list_sessions() == []
+    assert await store.list_tasks() == []
+    assert await store.list_people() == []
+    assert not await store.get_setting("self_person_id")
+
+
+def test_cli_recent_empty(tmp_path) -> None:
+    main(["--data-dir", str(tmp_path / "cli"), "--recent", "empty"])
     assert Settings(data_dir=tmp_path / "cli").db_path.exists()
