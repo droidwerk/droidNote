@@ -61,7 +61,6 @@ export const en: Messages = {
     primary: "Main",
     chat: "Chat",
     settings: "Preferences",
-    conversations: "Conversations",
     emptySessions: "No conversations yet. Click Record now to create the first one.",
     activeTranscript: "A transcription is in progress",
     help: "Help",
@@ -719,9 +718,6 @@ export const en: Messages = {
     sessionOptions: "Options for {title}",
     moveTo: "Move to",
     noFolder: "No folder",
-    sessionFolders: "Folders for this conversation",
-    removeFrom: "Remove from {name}",
-    addTo: "Add to {name}",
     newFolderPlaceholder: "New folder (Classes, Clients…)",
   },
   audio: {
@@ -1337,9 +1333,9 @@ export const en: Messages = {
       basico: {
         title: "The basics",
         menu: { title: "The main menu", body: "From here you go to each part of DroidNote. Click a name to switch screens." },
-        recentes: { title: "Recent conversations", body: "Your latest recordings are here, grouped by day. Click one to open it.", alt: "No conversations yet. The first one shows up here when you Record." },
+        recentes: { title: "Recent conversations", body: "Meetings that repeat are kept together. Click the name to open the latest one, or the arrow to see the dates.", alt: "No conversations yet. The first one shows up here when you Record." },
         busca: { title: "Search everything", body: "Click here or press Ctrl K. Find speech, minutes, tasks and commands." },
-        motor: { title: "Local models or OpenAI", body: "With Local models, nothing leaves this PC. OpenAI uses the internet and is often faster on basic PCs." },
+        motor: { title: "Options", body: "Preferences, Help and the choice between Local models and OpenAI are in this menu. With Local models, nothing leaves this PC." },
       },
       hoje: {
         title: "Today",

@@ -101,6 +101,8 @@ export function App() {
   const [tasksRevision, setTasksRevision] = useState(0);
   const [openTasks, setOpenTasks] = useState(0);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("transcription");
+  // Busca com que Conversas abre; `n` muda quando a tela precisa nascer de novo com outro texto.
+  const [libraryQuery, setLibraryQuery] = useState({ text: "", n: 0 });
   // Quem atualizou com agenda conectada recebe uma vez a oferta de gravar as reuniões sozinho.
   const [calendarOffer, setCalendarOffer] = useState(false);
   // Barra lateral: em Conversas ela recolhe sozinha, a não ser que a pessoa a tenha aberto lá; nas outras telas vale a escolha salva.
@@ -841,6 +843,16 @@ export function App() {
     );
   };
 
+  /**
+   * Abre Conversas. Só "Mais N" de uma série chega com texto na busca; os outros caminhos abrem com ela vazia.
+   * `focusSearch`: o controle clicado some (a barra recolhe sozinha em Conversas), então o foco vai para a busca.
+   */
+  const openLibrary = (focusSearch = false, search = "") => {
+    setLibraryQuery((current) => (search || current.text ? { text: search, n: current.n + 1 } : current));
+    setView("library");
+    if (focusSearch) requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-tour="library-search"] input')?.focus());
+  };
+
   const openSession = (sessionId: string, atMs?: number) => {
     setActiveId(sessionId);
     setSessionSeek(atMs ?? null);
@@ -879,7 +891,7 @@ export function App() {
       if (next) openSession(next.id);
       else {
         setActiveId(null);
-        setView("library");
+        openLibrary();
       }
     }
     // O foco segue para a linha vizinha, senão para a linha do grupo, senão para "Conversas"; nunca para o body.
@@ -923,7 +935,7 @@ export function App() {
           {navItems(capture.recording).map((id) => {
             if (id === "recording") return <RecordingNav key={id} label={t("nav.recording")} capture={capture} active={view === "live"} onClick={() => setView("live")} />;
             if (id === "today") return <NavButton key={id} icon="calendar" label={t("nav.today")} active={view === "today"} onClick={() => setView("today")} />;
-            if (id === "library") return <NavButton key={id} tour="library" icon="folder" label={t("nav.library")} active={view === "library"} onClick={() => setView("library")} />;
+            if (id === "library") return <NavButton key={id} tour="library" icon="folder" label={t("nav.library")} active={view === "library"} onClick={() => openLibrary()} />;
             if (id === "tasks") return <NavButton key={id} icon="tasks" label={t("nav.tasks")} active={view === "tasks"} onClick={() => setView("tasks")} badge={openTasks ? String(openTasks) : undefined} />;
             return <NavButton key={id} icon="chat" label={t("nav.chat")} active={view === "chat"} onClick={() => openChat()} />;
           })}
@@ -938,8 +950,8 @@ export function App() {
           onMove={moveSessionToFolder}
           onRename={renameSidebarSession}
           onAction={(item, action, context) => void actOnSidebarRow(item, action, context)}
-          onSeeAll={() => setView("library")}
-          onMore={() => setView("library")}
+          onSeeAll={() => openLibrary(true)}
+          onMore={(group) => openLibrary(true, group.kind === "series" ? group.title : "")}
         />
         <SidebarOptions
           engine={asrProvider}
@@ -1059,7 +1071,7 @@ export function App() {
               onTasksChanged={() => setTasksRevision((value) => value + 1)}
               onOpenSession={(sessionId) => openSession(sessionId)}
               onOpenTasks={() => setView("tasks")}
-              onOpenLibrary={() => setView("library")}
+              onOpenLibrary={() => openLibrary(true)}
               onConnectCalendar={() => openSettings("meetings")}
               onRecordEvent={recordEvent}
             />
@@ -1146,7 +1158,7 @@ export function App() {
                 if (next) openSession(next.id);
                 else {
                   setActiveId(null);
-                  setView("library");
+                  openLibrary();
                 }
               }}
               onRenamed={(title) => {
@@ -1160,6 +1172,8 @@ export function App() {
           ) : null}
           {view === "library" ? (
             <LibraryPage
+              key={libraryQuery.n}
+              initialQuery={libraryQuery.text}
               sessions={sessions}
               folders={tags}
               liveSessionId={capture.recording ? capture.session_id : null}
@@ -1239,7 +1253,7 @@ export function App() {
           view={view}
           recording={capture.recording}
           hasSession={tourSessions.length > 0}
-          onNavigate={setView}
+          onNavigate={(next) => (next === "library" ? openLibrary() : setView(next))}
           onOpenSession={openTourSession}
           onEnd={endTour}
         />

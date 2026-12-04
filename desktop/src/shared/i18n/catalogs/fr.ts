@@ -61,7 +61,6 @@ export const fr: Messages = {
     primary: "Principal",
     chat: "Chat",
     settings: "Préférences",
-    conversations: "Conversations",
     emptySessions: "Pas encore de conversation. Cliquez sur Enregistrer maintenant pour créer la première.",
     activeTranscript: "Une transcription est en cours",
     help: "Aide",
@@ -719,9 +718,6 @@ export const fr: Messages = {
     sessionOptions: "Options pour {title}",
     moveTo: "Déplacer vers",
     noFolder: "Aucun dossier",
-    sessionFolders: "Dossiers de cette conversation",
-    removeFrom: "Retirer de {name}",
-    addTo: "Ajouter à {name}",
     newFolderPlaceholder: "Nouveau dossier (Cours, Clients…)",
   },
   audio: {
@@ -1337,9 +1333,9 @@ export const fr: Messages = {
       basico: {
         title: "L’essentiel",
         menu: { title: "Le menu principal", body: "D’ici, vous allez dans chaque partie de DroidNote. Cliquez sur un nom pour changer d’écran." },
-        recentes: { title: "Conversations récentes", body: "Vos derniers enregistrements sont ici, classés par jour. Cliquez sur l’un d’eux pour l’ouvrir.", alt: "Pas encore de conversation. La première apparaît ici quand vous enregistrez." },
+        recentes: { title: "Conversations récentes", body: "Les réunions qui se répètent sont regroupées. Cliquez sur le nom pour ouvrir la dernière, ou sur la flèche pour voir les dates.", alt: "Pas encore de conversation. La première apparaît ici quand vous enregistrez." },
         busca: { title: "Tout rechercher", body: "Cliquez ici ou appuyez sur Ctrl K. Trouvez des paroles, comptes rendus, tâches et commandes." },
-        motor: { title: "Modèles locaux ou OpenAI", body: "Avec les Modèles locaux, rien ne quitte ce PC. OpenAI passe par internet et est souvent plus rapide sur un PC modeste." },
+        motor: { title: "Options", body: "Préférences, Aide et le choix entre Modèles locaux et OpenAI se trouvent dans ce menu. Avec les Modèles locaux, rien ne quitte ce PC." },
       },
       hoje: {
         title: "Aujourd’hui",

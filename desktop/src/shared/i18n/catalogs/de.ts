@@ -61,7 +61,6 @@ export const de: Messages = {
     primary: "Hauptbereich",
     chat: "Chat",
     settings: "Einstellungen",
-    conversations: "Gespräche",
     emptySessions: "Noch keine Gespräche. Klicken Sie auf Jetzt aufnehmen, um das erste anzulegen.",
     activeTranscript: "Eine Transkription läuft",
     help: "Hilfe",
@@ -719,9 +718,6 @@ export const de: Messages = {
     sessionOptions: "Optionen für {title}",
     moveTo: "Verschieben nach",
     noFolder: "Kein Ordner",
-    sessionFolders: "Ordner für dieses Gespräch",
-    removeFrom: "Aus {name} entfernen",
-    addTo: "Zu {name} hinzufügen",
     newFolderPlaceholder: "Neuer Ordner (Kurse, Kunden…)",
   },
   audio: {
@@ -1337,9 +1333,9 @@ export const de: Messages = {
       basico: {
         title: "Die Grundlagen",
         menu: { title: "Das Hauptmenü", body: "Von hier gelangen Sie zu jedem Teil von DroidNote. Klicken Sie auf einen Namen, um die Ansicht zu wechseln." },
-        recentes: { title: "Letzte Gespräche", body: "Ihre neuesten Aufnahmen stehen hier, nach Tag sortiert. Klicken Sie auf eine, um sie zu öffnen.", alt: "Noch keine Gespräche. Das erste erscheint hier, sobald Sie aufnehmen." },
+        recentes: { title: "Letzte Gespräche", body: "Wiederkehrende Besprechungen stehen zusammen. Klicken Sie auf den Namen, um die neueste zu öffnen, oder auf den Pfeil, um die Termine zu sehen.", alt: "Noch keine Gespräche. Das erste erscheint hier, sobald Sie aufnehmen." },
         busca: { title: "Alles durchsuchen", body: "Klicken Sie hier oder drücken Sie Strg K. Finden Sie Aussagen, Protokolle, Aufgaben und Befehle." },
-        motor: { title: "Lokale Modelle oder OpenAI", body: "Mit Lokalen Modellen verlässt nichts diesen PC. OpenAI nutzt das Internet und ist auf einfachen PCs oft schneller." },
+        motor: { title: "Optionen", body: "Einstellungen, Hilfe und die Wahl zwischen Lokalen Modellen und OpenAI finden Sie in diesem Menü. Mit Lokalen Modellen verlässt nichts diesen PC." },
       },
       hoje: {
         title: "Heute",

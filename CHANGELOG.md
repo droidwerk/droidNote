@@ -12,10 +12,15 @@ notes on GitHub are built from them.
 ## [Unreleased]
 
 ### Added
+- A new start screen, "Today". The app opens on it and shows your upcoming meetings, your open tasks, the latest conversations and one "Record now" button. The arrow beside the button picks Meeting, Lecture or Dictation and opens "Prepare recording". When a calendar meeting starts within 15 minutes, the recording takes its name.
 - Tasks can tick themselves: when someone says in a call that an older task is already done, DroidNote marks it as done after the note is written. The Tasks page lists these under "Ticked by the meeting", with the sentence that was said and an Undo. A task you reopen is not ticked by a call again.
 - The "Memory" tab of a call now shows a "Previous meeting" card with the summary and the decisions of the last related conversation. While you record, a small dot on the tab tells you there is something from the previous meeting to read.
 
 ### Changed
+- "Live" is now only the recording screen. While you record, the menu shows "Recording" with the elapsed time. With nothing recording, the same screen is "Prepare recording", where language, note template and sound sources are set.
+- The side bar is shorter: Today, Conversations, Tasks and Chat on top, and one "Options" button at the bottom with Preferences, Help and the choice between Local models and OpenAI.
+- "Recent" keeps meetings that repeat together. Click the name to open the latest one, or the arrow to see the dates. Recordings that happened once sit under "One-off", and "See all" opens Conversations.
+- The side bar closes by itself while Conversations is open, to give the list more room. Open it there once and it stays open.
 - The Tasks page has one person filter in place of the row of names, with a search when there are many people. It opens on your own tasks when your name is set on the microphone.
 - "Upcoming meetings" is shorter: a meeting opens only when it has open tasks, and it shows only those tasks. The summary of the previous meeting moved into the call.
 - When a call ends, the Live screen goes back to its clean start and the conversation you just recorded opens by itself, if you were on Live. A note you were still typing is kept.

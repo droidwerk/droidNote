@@ -61,7 +61,6 @@ export const es: Messages = {
     primary: "Principal",
     chat: "Chat",
     settings: "Preferencias",
-    conversations: "Conversaciones",
     emptySessions: "Aún no hay conversaciones. Haz clic en Grabar ahora para crear la primera.",
     activeTranscript: "Hay una transcripción en curso",
     help: "Ayuda",
@@ -719,9 +718,6 @@ export const es: Messages = {
     sessionOptions: "Opciones de {title}",
     moveTo: "Mover a",
     noFolder: "Sin carpeta",
-    sessionFolders: "Carpetas de esta conversación",
-    removeFrom: "Quitar de {name}",
-    addTo: "Añadir a {name}",
     newFolderPlaceholder: "Nueva carpeta (Clases, Clientes…)",
   },
   audio: {
@@ -1337,9 +1333,9 @@ export const es: Messages = {
       basico: {
         title: "Lo básico",
         menu: { title: "El menú principal", body: "Desde aquí vas a cada parte de DroidNote. Haz clic en un nombre para cambiar de pantalla." },
-        recentes: { title: "Conversaciones recientes", body: "Las últimas grabaciones están aquí, separadas por día. Haz clic en una para abrirla.", alt: "Aún no hay conversaciones. La primera aparece aquí cuando Grabes." },
+        recentes: { title: "Conversaciones recientes", body: "Las reuniones que se repiten quedan juntas. Haz clic en el nombre para abrir la última, o en la flecha para ver las fechas.", alt: "Aún no hay conversaciones. La primera aparece aquí cuando Grabes." },
         busca: { title: "Buscar en todo", body: "Haz clic aquí o pulsa Ctrl K. Encuentra frases, actas, tareas y comandos." },
-        motor: { title: "Modelos locales u OpenAI", body: "Con Modelos locales, nada sale de este PC. OpenAI usa internet y suele ser más rápida en PCs sencillos." },
+        motor: { title: "Opciones", body: "Preferencias, Ayuda y la elección entre Modelos locales y OpenAI están en este menú. Con Modelos locales, nada sale de este PC." },
       },
       hoje: {
         title: "Hoy",
