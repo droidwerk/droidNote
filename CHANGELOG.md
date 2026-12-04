@@ -11,6 +11,18 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+### Added
+- Tasks can tick themselves: when someone says in a call that an older task is already done, DroidNote marks it as done after the note is written. The Tasks page lists these under "Ticked by the meeting", with the sentence that was said and an Undo. A task you reopen is not ticked by a call again.
+- The "Memory" tab of a call now shows a "Previous meeting" card with the summary and the decisions of the last related conversation. While you record, a small dot on the tab tells you there is something from the previous meeting to read.
+
+### Changed
+- The Tasks page has one person filter in place of the row of names, with a search when there are many people. It opens on your own tasks when your name is set on the microphone.
+- "Upcoming meetings" is shorter: a meeting opens only when it has open tasks, and it shows only those tasks. The summary of the previous meeting moved into the call.
+- When a call ends, the Live screen goes back to its clean start and the conversation you just recorded opens by itself, if you were on Live. A note you were still typing is kept.
+
+### Fixed
+- The end of the transcript now appears on the conversation page without a reload, also when automatic notes are turned off.
+
 ## [2.5.0] — 2026-11-26
 
 ### Added
