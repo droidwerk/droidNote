@@ -113,7 +113,7 @@ async def test_c25_check_error_is_fixed_text(client: AsyncClient, live, caplog, 
 
 async def test_c28_settings_round_trip_and_defaults(client: AsyncClient) -> None:
     out = (await client.get("/setup/settings", headers=auth())).json()
-    assert out["advisor_kinds"] == ["task", "time", "question"]
+    assert out["advisor_kinds"] == ["task", "time", "question", "recall", "fact"]  # S4: seis espécies, talk_time off
     assert out["advisor_max"] == 3 and out["advisor_balloon_s"] == 15
 
     body = {"advisor_kinds": ["question", "talk_time"], "advisor_max": 10, "advisor_balloon_s": 0}
@@ -133,10 +133,10 @@ async def test_c28_stored_off_list_and_bad_values(client: AsyncClient, app) -> N
     await store.set_setting("advisor_max", "7")
     await store.set_setting("advisor_balloon_s", "x")
     out = (await client.get("/setup/settings", headers=auth())).json()
-    assert out["advisor_kinds"] == ["time", "question"]
+    assert out["advisor_kinds"] == ["time", "question", "recall", "fact"]  # C73: espécie nova chega ligada
     assert out["advisor_max"] == 3 and out["advisor_balloon_s"] == 15
     await store.set_setting("advisor_kinds_off", "{")
-    assert (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"] == ["task", "time", "question"]
+    assert (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"] == ["task", "time", "question", "recall", "fact"]
 
 
 # ------------------------------------------------------------------------- C46

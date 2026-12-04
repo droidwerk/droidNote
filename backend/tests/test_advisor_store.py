@@ -6,9 +6,10 @@ import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+import aiosqlite
 import pytest
 
-from app.domain.models import AdvisorComment, Session, TaskItem, TranscriptSegment
+from app.domain.models import AdvisorComment, Session, Summary, TaskItem, TranscriptSegment
 from app.infrastructure.persistence.sqlite import SqliteStore, new_id
 
 
@@ -217,3 +218,220 @@ async def test_guarded_insert_question(tmp_path, change) -> None:
         await store.save_segment(replace(seg, text="E quem valida o pedido?"))
     stored = await store.add_advisor_comment(_comment(s.id, f"question:{seg.id}"), source_text=seg.text)
     assert stored is (change == "none")
+
+
+# ================================================================ S4 (C53, C54, list_minutes)
+
+NOTES = "## Decisões\n- **Entrega da proposta no dia 15**\n- Outra linha qualquer da ata aqui\n"
+
+
+async def _minutes(store: SqliteStore, session_id: str, notes: str = NOTES, decisions=("Entrega da proposta no dia 15",)):
+    await store.save_summary(Summary(id=new_id(), session_id=session_id, highlights=[], decisions=list(decisions),
+                                     action_items=[], raw_text="", created_at=datetime.now(tz=UTC),
+                                     notes_markdown=notes))
+
+
+def _recall(b_id: str, a_id: str, *, source_kind: str, source_id: str | None = None, quote: str = "q",
+            key: str | None = None, kind: str = "recall") -> AdvisorComment:
+    return AdvisorComment(
+        id=new_id(), session_id=b_id, at_ms=60_000, kind=kind, text=f"Dito em outra reunião: “{quote}”",
+        dedupe_key=key or f"question:{new_id()}", origin="rule", created_at=datetime.now(tz=UTC),
+        source_kind=source_kind, source_session_id=a_id, source_id=source_id, quote=quote,
+    )
+
+
+async def _count(store: SqliteStore) -> int:
+    async with aiosqlite.connect(store._path) as db:
+        return (await (await db.execute("SELECT count(*) FROM advisor_comments")).fetchone())[0]
+
+
+async def test_c53_columns_and_errors(tmp_path) -> None:
+    store = await _store(tmp_path)
+    with sqlite3.connect(tmp_path / "db.sqlite") as db:
+        cols = {row[1] for row in db.execute("PRAGMA table_info(advisor_comments)")}
+    assert {"source_kind", "source_session_id", "source_id", "source_ms", "source_url", "quote"} <= cols
+    a, b = await _session(store, "A"), await _session(store, "B")
+    bad = [
+        replace(_recall(b.id, a.id, source_kind="decision", quote="schema do pedido"), source_kind="mood"),
+        replace(_recall(b.id, a.id, source_kind="web", quote="schema do pedido"), source_session_id=None),
+        replace(_recall(b.id, a.id, source_kind="decision", quote="schema do pedido"), source_session_id=None),
+    ]
+    for comment in bad:
+        with pytest.raises(ValueError) as err:
+            await store.add_advisor_comment(comment, source_text=NOTES)
+        assert str(err.value) == "advisor source"
+    with pytest.raises(ValueError, match="advisor source"):
+        await store.add_advisor_comment(_recall(b.id, a.id, source_kind="decision"))  # sem source_text
+
+
+async def test_c53_join_title_rename_trash_restore(tmp_path) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "Kickoff A"), await _session(store, "B")
+    await _minutes(store, a.id)
+    comment = _recall(b.id, a.id, source_kind="decision", quote="Entrega da proposta no dia 15")
+    assert await store.add_advisor_comment(comment, source_text=NOTES)
+    [row] = await store.list_advisor_comments(b.id)
+    assert row.source_title == "Kickoff A" and row.source_started_at == a.started_at
+    await store.update_session(replace(a, title="Kickoff novo"))
+    assert (await store.list_advisor_comments(b.id))[0].source_title == "Kickoff novo"
+    await store.set_session_deleted(a.id, datetime.now(tz=UTC))
+    assert await store.list_advisor_comments(b.id) == []
+    assert len(await store.list_advisor_history(b.id)) == 1  # conta no teto e na chave
+    await store.set_session_deleted(a.id, None)
+    assert len(await store.list_advisor_comments(b.id)) == 1
+
+
+async def test_list_minutes_newest_and_no_trash(tmp_path) -> None:
+    store = await _store(tmp_path)
+    a, t = await _session(store, "A"), await _session(store, "T")
+    await _minutes(store, a.id, notes="velha", decisions=())
+    await _minutes(store, a.id)  # save_summary troca a linha
+    await _minutes(store, t.id)
+    await store.set_session_deleted(t.id, datetime.now(tz=UTC))
+    assert await store.list_minutes() == [(a.id, NOTES, ["Entrega da proposta no dia 15"])]
+
+
+# ------------------------------------------------------------------ C54 (a) a (e)
+
+
+async def _ab_segment(tmp_path):
+    tmp_path.mkdir(exist_ok=True)
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    seg = await _segment(store, a.id, "A entrega da proposta ficou para o dia 15 com o cliente")
+    await store.add_advisor_comment(_recall(b.id, a.id, source_kind="segment", source_id=seg.id), source_text=seg.text)
+    await store.add_advisor_comment(_comment(b.id, "time:10", kind="time"))
+    return store, a, b, seg
+
+
+async def test_c54a_segment_source(tmp_path) -> None:
+    store, a, b, seg = await _ab_segment(tmp_path)
+    await store.save_segment(replace(seg, speaker_cluster="v9"))
+    assert len(await _keys(store, b.id)) == 2
+    await store.save_segment(replace(seg, text="outra fala"))
+    assert await _keys(store, b.id) == ["time:10"]
+
+    store, a, b, seg = await _ab_segment(tmp_path / "p")
+    await store.purge_transcript(a.id)
+    assert await _keys(store, b.id) == ["time:10"]
+
+
+@pytest.mark.parametrize("via", ["notes", "summary"])
+@pytest.mark.parametrize(("notes", "kept"), [
+    ("Intro qualquer\n- **Entrega da proposta no dia 15**\n", True),
+    ("Entrega da proposta no dia 15\n", True),
+    ("- Entrega da proposta no dia 20\n", False),
+    ("Nada mais aqui\n", False),
+])
+async def test_c54b_minutes_source(tmp_path, via, notes, kept) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await _minutes(store, a.id)
+    await store.add_advisor_comment(
+        _recall(b.id, a.id, source_kind="decision", quote="Entrega da proposta no dia 15"), source_text=NOTES)
+    if via == "notes":
+        await store.save_summary_notes(a.id, notes)
+    else:
+        await _minutes(store, a.id, notes=notes)
+    assert (len(await _keys(store, b.id)) == 1) is kept
+
+
+async def test_c54c_task_source(tmp_path) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    task = await _task(store, a.id, "Revisar a proposta de 15 páginas")
+    await store.add_advisor_comment(_recall(b.id, a.id, source_kind="task", source_id=task.id), source_text=task.text)
+    await store.save_task(replace(task, done=True, done_at=datetime.now(tz=UTC)))
+    assert len(await _keys(store, b.id)) == 1
+    await store.save_task(replace(task, text="Revisar a proposta de 20 páginas"))
+    assert await _keys(store, b.id) == []
+
+    await store.add_advisor_comment(
+        _recall(b.id, a.id, source_kind="task", source_id=task.id), source_text="Revisar a proposta de 20 páginas")
+    assert len(await _keys(store, b.id)) == 1
+    await store.delete_task(task.id)
+    assert await _keys(store, b.id) == []
+
+
+@pytest.mark.parametrize("source_kind", ["decision", "minutes", "task", "segment"])
+async def test_c54d_delete_source_session(tmp_path, source_kind) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await _minutes(store, a.id)
+    raw, source_id = NOTES, None
+    if source_kind == "task":
+        task = await _task(store, a.id)
+        raw, source_id = task.text, task.id
+    if source_kind == "segment":
+        seg = await _segment(store, a.id, "A entrega da proposta ficou para o dia 15 com o cliente")
+        raw, source_id = seg.text, seg.id
+    assert await store.add_advisor_comment(
+        _recall(b.id, a.id, source_kind=source_kind, source_id=source_id), source_text=raw)
+    await store.add_advisor_comment(_comment(b.id, "time:10", kind="time"))
+    await store.delete_session(a.id)
+    assert await _keys(store, b.id) == ["time:10"]
+    assert await _count(store) == 1
+
+
+async def test_c54e_fact_anchor(tmp_path) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await _minutes(store, a.id)
+    s = await _segment(store, b.id, "a entrega da proposta ao cliente ficou para o dia 20 então")
+    await store.add_advisor_comment(
+        _recall(b.id, a.id, source_kind="decision", key=f"fact:{s.id}", kind="fact"), source_text=NOTES)
+    assert len(await _keys(store, b.id)) == 1
+    await store.save_segment(replace(s, text="a entrega ficou para o dia 21"))
+    assert await _keys(store, b.id) == []
+
+
+# ------------------------------------------------------------------ C54 (f) insert guardado
+
+
+@pytest.mark.parametrize("change", [
+    "none", "deleted", "trash", "segment_text", "purged", "task_text", "task_deleted", "summary", "summary_notes",
+])
+async def test_c54f_guarded_insert(tmp_path, change) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await _minutes(store, a.id)
+    seg = await _segment(store, a.id, "A entrega da proposta ficou para o dia 15 com o cliente")
+    task = await _task(store, a.id)
+    source_kind, source_id, raw = {
+        "segment_text": ("segment", seg.id, seg.text), "purged": ("segment", seg.id, seg.text),
+        "task_text": ("task", task.id, task.text), "task_deleted": ("task", task.id, task.text),
+    }.get(change, ("decision", None, NOTES))
+    if change == "deleted":
+        await store.delete_session(a.id)
+    if change == "trash":
+        await store.set_session_deleted(a.id, datetime.now(tz=UTC))
+    if change == "segment_text":
+        await store.save_segment(replace(seg, text="outra fala"))
+    if change == "purged":
+        await store.purge_transcript(a.id)
+    if change == "task_text":
+        await store.save_task(replace(task, text="outra tarefa"))
+    if change == "task_deleted":
+        await store.delete_task(task.id)
+    if change == "summary":
+        await _minutes(store, a.id, notes=NOTES + "mais\n")
+    if change == "summary_notes":
+        await store.save_summary_notes(a.id, NOTES + "mais\n")
+    before = await _count(store)
+    stored = await store.add_advisor_comment(
+        _recall(b.id, a.id, source_kind=source_kind, source_id=source_id), source_text=raw)
+    assert stored is (change == "none")
+    assert await _count(store) == before + (change == "none")
+    if stored:
+        with sqlite3.connect(tmp_path / "db.sqlite") as db:
+            row = db.execute("SELECT * FROM advisor_comments WHERE session_id = ?", (b.id,)).fetchone()
+        assert NOTES not in [str(value) for value in row]
+
+
+async def test_c54f_no_source_and_web_pass(tmp_path) -> None:
+    store = await _store(tmp_path)
+    b = await _session(store, "B")
+    assert await store.add_advisor_comment(_comment(b.id, "time:10", kind="time"))
+    web = replace(_recall(b.id, "x", source_kind="web", kind="question"), source_session_id=None,
+                  source_url="https://e.example/a")
+    assert await store.add_advisor_comment(web)

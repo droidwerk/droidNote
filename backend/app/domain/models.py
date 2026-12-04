@@ -93,8 +93,8 @@ class TranscriptSegment:
     speaker_locked: bool = False
 
 
-# Espécies de comentário do Conselheiro (S2). Lista fixa: o store recusa outra.
-ADVISOR_KINDS = ("task", "time", "question", "talk_time")
+# Espécies de comentário do Conselheiro (S2, S4). Lista fixa: o store recusa outra.
+ADVISOR_KINDS = ("task", "time", "question", "talk_time", "recall", "fact")
 ADVISOR_ORIGINS = ("rule", "asked")
 ADVISOR_SOURCE_KINDS = ("decision", "minutes", "task", "segment", "web")
 
@@ -120,6 +120,9 @@ class AdvisorComment:
     source_ms: int | None = None
     source_url: str | None = None
     quote: str | None = None
+    # Só leitura: título e início da conversa de origem, juntados em list_advisor_comments.
+    source_title: str | None = None
+    source_started_at: datetime | None = None
 
 
 @dataclass(frozen=True)

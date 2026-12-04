@@ -11,6 +11,7 @@ from uuid import uuid4
 import aiosqlite
 
 from app.core.secrets import DPAPI_PREFIX, SECRET_SETTING_KEYS, protect_setting, unprotect_setting
+from app.core.textclean import clean_text
 from app.domain.models import (
     ADVISOR_KINDS,
     ADVISOR_ORIGINS,
@@ -448,6 +449,8 @@ class SqliteStore:
             await db.execute("DELETE FROM session_notes WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM tasks WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM advisor_comments WHERE session_id = ?", (session_id,))
+            # Comentário de outra reunião que cita esta (S4): sai com a fonte.
+            await db.execute("DELETE FROM advisor_comments WHERE source_session_id = ?", (session_id,))
             await db.execute(_ORPHAN_TASK_COMMENTS)
             # Tarefa de outra conversa que esta marcou ou sugeriu: fica como está, sem a origem, sem a frase
             # e sem a sugestão (sugestão sem frase não tem o que mostrar).
@@ -601,6 +604,7 @@ class SqliteStore:
                     summary.notes_markdown,
                 ),
             )
+            await _drop_stale_minutes_quotes(db, summary.session_id, summary.notes_markdown)
             await db.commit()
 
     async def get_summary(self, session_id: str) -> Summary | None:
@@ -742,8 +746,11 @@ class SqliteStore:
     async def save_segment(self, segment: TranscriptSegment) -> TranscriptSegment | None:
         async with aiosqlite.connect(self._path) as db:
             # Comentário que copiou esta fala sai quando o texto muda (a cópia segue a fonte).
+            # Âncora (a pergunta ou a afirmação desta fala) e fonte (S4: esta fala citada em outra reunião).
             await db.execute(
-                "DELETE FROM advisor_comments WHERE dedupe_key = 'question:' || :id"
+                "DELETE FROM advisor_comments"
+                " WHERE (dedupe_key IN ('question:' || :id, 'fact:' || :id)"
+                "        OR (source_kind = 'segment' AND source_id = :id))"
                 " AND EXISTS (SELECT 1 FROM segments WHERE id = :id AND text <> :text)",
                 {"id": segment.id, "text": segment.text},
             )
@@ -790,6 +797,7 @@ class SqliteStore:
                 "UPDATE summaries SET notes_markdown = ? WHERE session_id = ?",
                 (notes_markdown, session_id),
             )
+            await _drop_stale_minutes_quotes(db, session_id, notes_markdown)
             await db.commit()
 
     async def list_tags(self) -> list[Tag]:
@@ -1085,9 +1093,9 @@ class SqliteStore:
             or (comment.source_kind != "web" and (not comment.source_session_id or source_text is None))
         ):
             raise ValueError("advisor source")
-        # Cópia segue a fonte: com source_text, `task` e `question` só entram se a tarefa (ainda aberta) ou a
-        # fala tem hoje o mesmo texto lido. Teste no mesmo SQL do insert; source_text nunca vai para coluna.
-        # ponytail: a S4 estende este WHERE às fontes de registro (source_kind).
+        # Cópia segue a fonte, no mesmo SQL do insert; source_text nunca vai para coluna. Sem source_kind:
+        # `task` e `question` só entram se a tarefa (ainda aberta) ou a fala tem hoje o mesmo texto lido. Com
+        # fonte de registro (S4): a conversa de origem existe fora da lixeira e o texto lido é o de hoje.
         async with aiosqlite.connect(self._path) as db:
             cur = await db.execute(
                 """
@@ -1096,11 +1104,23 @@ class SqliteStore:
                      source_kind, source_session_id, source_id, source_ms, source_url, quote)
                 SELECT :id, :session_id, :at_ms, :seek_ms, :kind, :text, :key, :origin, :worded, :created_at,
                        :source_kind, :source_session_id, :source_id, :source_ms, :source_url, :quote
-                WHERE :source_kind IS NOT NULL OR :source_text IS NULL OR CASE :kind
-                    WHEN 'task' THEN EXISTS (SELECT 1 FROM tasks
-                                             WHERE id = substr(:key, 6) AND text = :source_text AND done = 0)
-                    WHEN 'question' THEN EXISTS (SELECT 1 FROM segments
-                                                 WHERE id = substr(:key, 10) AND text = :source_text)
+                WHERE CASE
+                    WHEN :source_kind = 'web' THEN 1
+                    WHEN :source_kind IS NOT NULL THEN
+                        EXISTS (SELECT 1 FROM sessions WHERE id = :source_session_id AND deleted_at IS NULL)
+                        AND CASE :source_kind
+                            WHEN 'segment' THEN EXISTS (SELECT 1 FROM segments WHERE id = :source_id
+                                                        AND session_id = :source_session_id AND text = :source_text)
+                            WHEN 'task' THEN EXISTS (SELECT 1 FROM tasks WHERE id = :source_id
+                                                     AND session_id = :source_session_id AND text = :source_text)
+                            ELSE EXISTS (SELECT 1 FROM summaries WHERE session_id = :source_session_id
+                                         AND notes_markdown = :source_text)
+                            END
+                    WHEN :source_text IS NULL THEN 1
+                    WHEN :kind = 'task' THEN EXISTS (SELECT 1 FROM tasks
+                                                     WHERE id = substr(:key, 6) AND text = :source_text AND done = 0)
+                    WHEN :kind = 'question' THEN EXISTS (SELECT 1 FROM segments
+                                                         WHERE id = substr(:key, 10) AND text = :source_text)
                     ELSE 1 END
                 """,
                 {
@@ -1117,8 +1137,44 @@ class SqliteStore:
             return cur.rowcount > 0
 
     async def list_advisor_comments(self, session_id: str) -> list[AdvisorComment]:
-        """Leitura de saída (tela, hello, exportação). A S4 junta aqui a conversa de origem."""
-        return await self.list_advisor_history(session_id)
+        """Leitura de saída (tela, hello, exportação, evento): junta título e início da conversa de origem e
+        esconde o comentário cuja origem está na lixeira (volta quando ela é restaurada)."""
+        async with aiosqlite.connect(self._path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT c.*, src.title AS source_title, src.started_at AS source_started_at
+                FROM advisor_comments c LEFT JOIN sessions src ON src.id = c.source_session_id
+                WHERE c.session_id = ?
+                  AND (c.source_session_id IS NULL OR (src.id IS NOT NULL AND src.deleted_at IS NULL))
+                ORDER BY c.at_ms ASC, c.created_at ASC
+                """,
+                (session_id,),
+            )
+            rows = await cur.fetchall()
+        return [_row_to_advisor(row) for row in rows]
+
+    async def list_minutes(self) -> list[tuple[str, str, list[str]]]:
+        """(sessão, notes_markdown, decisões) da ata mais recente de cada conversa fora da lixeira."""
+        async with aiosqlite.connect(self._path) as db:
+            cur = await db.execute(
+                """
+                SELECT s.session_id, s.notes_markdown, s.decisions_json FROM summaries s
+                JOIN sessions ON sessions.id = s.session_id AND sessions.deleted_at IS NULL
+                WHERE s.notes_markdown IS NOT NULL AND s.notes_markdown != ''
+                  AND s.created_at = (SELECT MAX(created_at) FROM summaries WHERE session_id = s.session_id)
+                ORDER BY s.created_at DESC
+                """
+            )
+            rows = await cur.fetchall()
+        out = []
+        for session_id, notes, decisions_json in rows:
+            try:
+                decisions = json.loads(decisions_json or "[]")
+            except ValueError:
+                decisions = []
+            out.append((session_id, notes, [str(item) for item in decisions] if isinstance(decisions, list) else []))
+        return out
 
     async def list_advisor_history(self, session_id: str) -> list[AdvisorComment]:
         """Todas as linhas da sessão, sem filtro de fonte: teto, intervalo e chave repetida contam daqui."""
@@ -1319,7 +1375,8 @@ class SqliteStore:
     async def save_task(self, task: TaskItem) -> TaskItem:
         async with aiosqlite.connect(self._path) as db:
             await db.execute(
-                "DELETE FROM advisor_comments WHERE dedupe_key = 'task:' || :id"
+                "DELETE FROM advisor_comments"
+                " WHERE (dedupe_key = 'task:' || :id OR (source_kind = 'task' AND source_id = :id))"
                 " AND EXISTS (SELECT 1 FROM tasks WHERE id = :id AND text <> :text)",
                 {"id": task.id, "text": task.text},
             )
@@ -1383,6 +1440,9 @@ class SqliteStore:
             await db.execute("DELETE FROM segment_voices WHERE session_id = ?", (session_id,))
             # O comentário do Conselheiro cita a fala: sai com ela.
             await db.execute("DELETE FROM advisor_comments WHERE session_id = ?", (session_id,))
+            await db.execute(
+                "DELETE FROM advisor_comments WHERE source_kind = 'segment' AND source_session_id = ?", (session_id,)
+            )
             # A frase copiada da fala sai junto com a fala, e a sugestão que só tinha a frase também.
             await db.execute(
                 "UPDATE tasks SET done_quote = NULL, done_suggested = 0 WHERE done_session_id = ?", (session_id,)
@@ -1706,8 +1766,18 @@ class SqliteStore:
 # Comentário "task" cuja tarefa não existe mais. ponytail: varre todas as linhas kind = 'task' (dezenas);
 # índice em dedupe_key se um perfil mostrar.
 _ORPHAN_TASK_COMMENTS = (
-    "DELETE FROM advisor_comments WHERE kind = 'task' AND substr(dedupe_key, 6) NOT IN (SELECT id FROM tasks)"
+    "DELETE FROM advisor_comments WHERE (kind = 'task' AND substr(dedupe_key, 6) NOT IN (SELECT id FROM tasks))"
+    " OR (source_kind = 'task' AND source_id NOT IN (SELECT id FROM tasks))"
 )
+
+
+async def _drop_stale_minutes_quotes(db: aiosqlite.Connection, session_id: str, notes_markdown: str) -> None:
+    """Ata salva: sai o comentário cuja linha citada não está mais no texto limpo (a cópia segue a fonte)."""
+    await db.execute(
+        "DELETE FROM advisor_comments WHERE source_session_id = ? AND source_kind IN ('decision', 'minutes')"
+        " AND instr(?, quote) = 0",
+        (session_id, clean_text(notes_markdown or "")),
+    )
 
 
 def _row_to_advisor(row: aiosqlite.Row) -> AdvisorComment:
@@ -1728,6 +1798,8 @@ def _row_to_advisor(row: aiosqlite.Row) -> AdvisorComment:
         source_ms=row["source_ms"],
         source_url=row["source_url"],
         quote=row["quote"],
+        source_title=_column(row, "source_title"),
+        source_started_at=_parse_dt(_column(row, "source_started_at")),
     )
 
 

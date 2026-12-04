@@ -692,7 +692,7 @@ class SettingsOut(BaseModel):
     # Conselheiro: vem desligado. advisor_heavy é só leitura (modelo local pesa neste PC).
     advisor_mode: Literal["off", "ask", "auto", "quiet"] = "off"
     advisor_heavy: bool = False
-    advisor_kinds: list[str] = Field(default_factory=lambda: ["task", "time", "question"])
+    advisor_kinds: list[str] = Field(default_factory=lambda: ["task", "time", "question", "recall", "fact"])
     advisor_max: int = 3
     advisor_balloon_s: int = 15
 
