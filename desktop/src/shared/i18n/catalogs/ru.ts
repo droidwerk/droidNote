@@ -1091,7 +1091,6 @@ export const ru: Messages = {
     firstTime: "Первая встреча этой серии: вспоминать пока нечего.",
     thread: "Прошлые встречи",
     noMinutesShort: "без протокола",
-    lastDecisions: "Решено в прошлый раз",
     stillOpen: "Всё ещё открыто",
     resolved: "Решено на этой встрече",
     changed: "Изменилось",

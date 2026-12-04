@@ -11,17 +11,20 @@ interface BriefCardProps {
   compact?: boolean;
   /** Só as pendências, sem estado vazio: a aba Memória já mostra o fio e as reuniões. */
   pendingOnly?: boolean;
+  /** Com pendingOnly: mostra também o cartão da reunião anterior, mesmo sem pendência. */
+  previous?: boolean;
   onOpenSession?: (sessionId: string) => void;
   onTasksChanged?: () => void;
 }
 
 /** O que ficou da última vez: pendências abertas e decisões das reuniões parecidas. */
-export function BriefCard({ brief, compact = false, pendingOnly = false, onOpenSession, onTasksChanged }: BriefCardProps) {
+export function BriefCard({ brief, compact = false, pendingOnly = false, previous = false, onOpenSession, onTasksChanged }: BriefCardProps) {
   const t = useT();
   const [done, setDone] = useState<Record<string, boolean>>({});
 
   const latest = brief.related[0];
-  if (pendingOnly && !brief.pending.length) return null;
+  const showLatest = Boolean(latest) && (!pendingOnly || previous);
+  if (pendingOnly && !brief.pending.length && !showLatest) return null;
   if (!latest && !pendingOnly) {
     return <p className="brief-empty">{t("brief.firstTime")}</p>;
   }
@@ -69,11 +72,11 @@ export function BriefCard({ brief, compact = false, pendingOnly = false, onOpenS
             })}
           </ul>
         </section>
-      ) : (
+      ) : pendingOnly ? null : (
         <p className="brief-empty">{t("brief.nothingPending")}</p>
       )}
 
-      {latest && !pendingOnly ? (
+      {latest && showLatest ? (
         <section className="brief-block">
           <h4>{t("brief.lastTime")}</h4>
           <BriefMeeting item={latest} onOpenSession={onOpenSession} />

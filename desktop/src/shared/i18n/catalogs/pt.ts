@@ -1093,7 +1093,6 @@ export const pt = {
     firstTime: "Primeira reunião desta série: nada para lembrar ainda.",
     thread: "Reuniões anteriores",
     noMinutesShort: "sem ata",
-    lastDecisions: "Decidido da última vez",
     stillOpen: "Segue em aberto",
     resolved: "Resolvido nesta reunião",
     changed: "Mudou",

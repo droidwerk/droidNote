@@ -1091,7 +1091,6 @@ export const es: Messages = {
     firstTime: "Primera reunión de esta serie: nada que recordar todavía.",
     thread: "Reuniones anteriores",
     noMinutesShort: "sin acta",
-    lastDecisions: "Decidido la última vez",
     stillOpen: "Sigue abierto",
     resolved: "Resuelto en esta reunión",
     changed: "Cambió",

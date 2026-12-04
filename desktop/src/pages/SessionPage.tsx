@@ -634,7 +634,7 @@ export function SessionPage({
                 onTasksChanged={onTagsChanged}
                 onStillOpen={setStillOpen}
               />
-              {brief ? <BriefCard brief={brief} pendingOnly onOpenSession={onOpenSession} onTasksChanged={onTagsChanged} /> : null}
+              {brief ? <BriefCard brief={brief} pendingOnly previous onOpenSession={onOpenSession} onTasksChanged={onTagsChanged} /> : null}
             </div>
           ) : side === "doc" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>

@@ -1091,7 +1091,6 @@ export const de: Messages = {
     firstTime: "Erste Besprechung dieser Reihe: noch nichts zu erinnern.",
     thread: "Frühere Besprechungen",
     noMinutesShort: "ohne Protokoll",
-    lastDecisions: "Beim letzten Mal entschieden",
     stillOpen: "Weiterhin offen",
     resolved: "In dieser Besprechung erledigt",
     changed: "Geändert",

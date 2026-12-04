@@ -528,7 +528,7 @@
   text-align: left;
 }
 
-.upcoming-main:hover {
+button.upcoming-main:hover {
   background: var(--hover);
 }
 
