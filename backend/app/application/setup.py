@@ -22,7 +22,6 @@ from app.core.hardware import (
     WHISPER_DOWNLOAD_GB,
     advisor_heavy,
     available_ram_gb,
-    cuda_usable,
     gpu_name,
     disk_has_room,
     estimate_download_gb,
@@ -153,7 +152,7 @@ class SetupService:
         if self._settings.provider != "neste_pc":
             return False
         if self._advisor_heavy_pc is None:
-            self._advisor_heavy_pc = advisor_heavy(total_ram_gb(), vram_gb(), cuda_usable())
+            self._advisor_heavy_pc = advisor_heavy(total_ram_gb(), vram_gb())
         return self._advisor_heavy_pc
 
     @property

@@ -38,9 +38,13 @@ VRAM_TURBO_GB = 6.0
 ADVISOR_MIN_RAM_GB = 16.0
 
 
-def advisor_heavy(ram_gb: float, vram: float, cuda: bool) -> bool:
-    """Modelo local ao lado da transcrição ao vivo pesa neste PC. RAM desconhecida (0) não avisa."""
-    return (not cuda) or vram < VRAM_TURBO_GB or (0 < ram_gb < ADVISOR_MIN_RAM_GB)
+def advisor_heavy(ram_gb: float, vram: float) -> bool:
+    """Modelo local ao lado da transcrição ao vivo pesa neste PC. RAM desconhecida (0) não avisa.
+
+    Julga a placa pela VRAM do nvidia-smi (0 = sem NVIDIA), não pelo cuBLAS do Whisper: o Ollama
+    traz o próprio CUDA e roda na placa mesmo com o Whisper na CPU.
+    """
+    return vram < VRAM_TURBO_GB or (0 < ram_gb < ADVISOR_MIN_RAM_GB)
 
 
 def total_ram_gb() -> float:
