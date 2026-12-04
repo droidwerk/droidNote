@@ -32,7 +32,7 @@ from app.core.hardware import (
     vram_gb,
 )
 from app.core.user_errors import explain
-from app.domain.models import SetupComponentStatus, SetupStatus
+from app.domain.models import ADVISOR_KINDS, SetupComponentStatus, SetupStatus
 from app.domain.ports import AsrPort, AudioCapturePort, SessionRepository
 from app.infrastructure.asr.openai_engine import CLOUD_ASR_MODELS, normalize_cloud_asr_model
 from app.infrastructure.asr.whisper_engine import catalog_whisper_models
@@ -51,6 +51,35 @@ async def advisor_mode(store: SessionRepository) -> str:
     """Modo do Conselheiro gravado; ausente ou desconhecido vale "off" (vem desligado)."""
     mode = await store.get_setting("advisor_mode")
     return mode if mode in ADVISOR_MODES else "off"
+
+
+ADVISOR_KINDS_OFF_DEFAULT = ("talk_time",)
+ADVISOR_MAX_VALUES = (3, 6, 10)
+ADVISOR_BALLOON_VALUES = (0, 10, 15, 30)
+
+
+async def advisor_kinds(store: SessionRepository) -> list[str]:
+    """Espécies ligadas: as desta versão menos as que a pessoa desligou (o store guarda as desligadas)."""
+    try:
+        off = json.loads(await store.get_setting("advisor_kinds_off") or "null")
+    except ValueError:
+        off = None
+    if not isinstance(off, list):
+        off = list(ADVISOR_KINDS_OFF_DEFAULT)
+    return [kind for kind in ADVISOR_KINDS if kind not in off]
+
+
+async def _advisor_int(store: SessionRepository, key: str, allowed: tuple[int, ...], default: int) -> int:
+    raw = await store.get_setting(key)
+    return int(raw) if raw in {str(value) for value in allowed} else default
+
+
+async def advisor_max(store: SessionRepository) -> int:
+    return await _advisor_int(store, "advisor_max", ADVISOR_MAX_VALUES, 3)
+
+
+async def advisor_balloon_s(store: SessionRepository) -> int:
+    return await _advisor_int(store, "advisor_balloon_s", ADVISOR_BALLOON_VALUES, 15)
 
 
 async def migrate_cloud_model_setting(

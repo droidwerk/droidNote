@@ -22,6 +22,7 @@ from app.application.bus import EventBus
 from app.application.capture import CaptureService
 from app.application.chat import ChatService
 from app.application.brief import BriefService
+from app.application.advisor import AdvisorService
 from app.application.calendar_watch import CalendarRecorder, migrate_auto_record
 from app.application.mindmap import MindMapService
 from app.application.memory import MemoryService
@@ -190,6 +191,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         container.memory = memory
         # Modelo local leve nunca marca sozinho: tudo vira sugestão.
         container.autodone = TaskAutoDone(llm, store, brief, light=lambda: is_light_model(llm.is_cloud, llm.local.model))
+        # Conselheiro: regras fixas, sem modelo (S2).
+        container.advisor = AdvisorService(store, bus, capture, brief, ui_language=lambda: resolved.ui_language)
         container.mindmaps = MindMapService(store, llm, memory)
         container.documents = DocumentService(store, resolved.data_dir / "tmp")
         retention = RetentionService(store, lambda session_id: session_recording_path(resolved, session_id))
@@ -214,6 +217,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await asyncio.sleep(6 * 3600)
 
         retention_task = asyncio.create_task(_retention_loop())
+        advisor_task = asyncio.create_task(container.advisor.run())
 
         async def _meeting_mode() -> str:
             return normalize_mode(await store.get_setting("meeting_detection"))
@@ -306,6 +310,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not voice_task.done():
             voice_task.cancel()
         retention_task.cancel()
+        advisor_task.cancel()
         await meetings.close()
         await calendar_recorder.close()
         if capture.is_recording():

@@ -167,6 +167,10 @@ class CaptureService:
     def is_recording(self) -> bool:
         return self.state.recording
 
+    def asr_busy(self) -> bool:
+        """Transcrição atrasada (janela em curso ou na fila): o Conselheiro espera."""
+        return self._transcribing or self._pending.qsize() > 0
+
     @property
     def planned_end(self) -> datetime | None:
         return self._planned_end if self.state.recording else None

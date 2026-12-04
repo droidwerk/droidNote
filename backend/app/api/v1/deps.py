@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI
 
+from app.application.advisor import AdvisorService
 from app.application.brief import BriefService
 from app.application.bus import EventBus
 from app.application.capture import CaptureService
@@ -48,6 +49,7 @@ class AppContainer:
     mindmaps: MindMapService | None = None
     memory: MemoryService | None = None
     autodone: TaskAutoDone | None = None
+    advisor: AdvisorService | None = None
 
 
 def get_container(app: FastAPI) -> AppContainer:
