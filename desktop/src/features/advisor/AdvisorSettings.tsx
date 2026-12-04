@@ -35,10 +35,11 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
   const web = settings.advisor_web === true;
   const notice = noticeKey(mode, settings.provider, web);
   const kinds = settings.advisor_kinds ?? DEFAULT_KINDS;
-  const webState = webSwitch(settings.provider);
+  const cloudOk = settings.has_api_key === true && settings.openai_disclaimer_accepted === true;
+  const webState = webSwitch(settings.provider, cloudOk);
   const outside = outsideNote({
     provider: settings.provider,
-    cloudOk: settings.has_api_key === true && settings.openai_disclaimer_accepted === true,
+    cloudOk,
     web,
     heavy: settings.advisor_heavy === true,
     lang: settings.ui_language || locale,
@@ -117,17 +118,17 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
           <p className="field-help">{t("advisor.recordLangs")}</p>
         </>
       ) : null}
-      {/* Motor local: visível, focável e desativado, com o motivo. Nunca liga sozinho. */}
+      {/* Motor local, ou OpenAI sem chave ou aviso: visível, focável e desativado, com o motivo e o custo. Nunca liga sozinho. */}
       {answers ? (
         <label className="check-control">
           <input
             type="checkbox"
             checked={webState === "ready" && web}
-            aria-disabled={webState === "local" ? true : undefined}
+            aria-disabled={webState !== "ready" ? true : undefined}
             aria-labelledby="advisor-web-name"
             aria-describedby="advisor-web-hint"
             onClick={(event) => {
-              if (webState === "local") event.preventDefault();
+              if (webState !== "ready") event.preventDefault();
             }}
             onChange={(event) => {
               if (webState !== "ready") return;
@@ -139,8 +140,8 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
           <span>
             <span id="advisor-web-name">{t("advisor.webLabel")}</span>
             <small id="advisor-web-hint">
-              {webState === "local"
-                ? t("advisor.webLocal")
+              {webState !== "ready"
+                ? `${t(webState === "local" ? "advisor.webLocal" : "advisor.outsideNoKey")} ${t("advisor.webCost")}`
                 : t("advisor.webHint", {
                     session: settings.advisor_web_session_max ?? 5,
                     max: settings.advisor_web_day_max ?? 20,

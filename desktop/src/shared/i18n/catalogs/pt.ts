@@ -1224,6 +1224,7 @@ export const pt = {
     webLabel: "Pesquisar na internet",
     webHint: "Quando uma dúvida fica sem resposta, o Conselheiro pesquisa na internet pela OpenAI e mostra a fonte. Para a pesquisa, só a pergunta é enviada. Nomes cadastrados são barrados; um nome que não está no seu cadastro de pessoas pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Custa cerca de US$ 0,02 por pesquisa na sua conta da OpenAI, já contando o texto das páginas lidas, até {session} pesquisas por reunião e {max} por dia.",
     webLocal: "Disponível só com o motor da OpenAI, escolhido na aba Transcrição.",
+    webCost: "Custa cerca de US$ 0,02 por pesquisa.",
     outsideWeb: "Com “Pesquisar na internet” ligado, a resposta vem de uma pesquisa, com a fonte.",
     outsideCloud: "A resposta vem do modelo da OpenAI, sem pesquisa na internet. Suas instruções do Conselheiro vão junto com a pergunta.",
     outsideNoKey: "Para responder com o motor da OpenAI, cadastre a chave e aceite o aviso na aba Transcrição.",
@@ -1556,7 +1557,7 @@ export const pt = {
     faq: {
       advisor: {
         q: "O que é o Conselheiro?",
-        a: "Ele acompanha o texto da conversa e faz comentários curtos, como uma pergunta que ficou sem resposta.\nEle também lembra o que já foi dito em outras reuniões e mostra de qual reunião veio. Isso fica no seu computador e funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
+        a: "Ele acompanha o texto da conversa e faz comentários curtos, como uma pergunta que ficou sem resposta.\nEle também lembra o que já foi dito em outras reuniões e mostra de qual reunião veio. Com o motor local, tudo fica no seu computador. Com o motor da OpenAI, trechos da conversa passam pela OpenAI, fora do Brasil. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
       },
       advisorWeb: {
         q: "O Conselheiro responde dúvidas?",

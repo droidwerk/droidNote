@@ -1222,6 +1222,7 @@ export const de: Messages = {
     webLabel: "Im Internet suchen",
     webHint: "Bleibt eine Frage offen, sucht der Berater über OpenAI im Internet und zeigt die Quelle. Für die Suche wird nur die Frage gesendet. Gespeicherte Namen werden blockiert; ein Name, der nicht in Ihrer Personenliste steht, kann mitgehen. Informieren Sie vorher die Teilnehmenden: der Hinweis steht unter Einstellungen, Meetings. Etwa US$ 0,02 pro Suche auf Ihrem OpenAI-Konto, gelesener Seitentext inklusive, bis zu {session} Suchen pro Meeting und {max} pro Tag.",
     webLocal: "Nur mit der OpenAI-Engine verfügbar, gewählt im Tab Transkription.",
+    webCost: "Etwa US$ 0,02 pro Suche.",
     outsideWeb: "Mit „Im Internet suchen“ kommt die Antwort aus einer Suche, mit Quelle.",
     outsideCloud: "Die Antwort kommt vom OpenAI-Modell, ohne Internetsuche. Ihre Anweisungen an den Berater gehen mit der Frage mit.",
     outsideNoKey: "Um mit der OpenAI-Engine zu antworten, hinterlegen Sie den Schlüssel und bestätigen Sie den Hinweis im Tab Transkription.",
@@ -1554,7 +1555,7 @@ export const de: Messages = {
     faq: {
       advisor: {
         q: "Was ist der Berater?",
-        a: "Er verfolgt den Text des Gesprächs und macht kurze Kommentare, etwa zu einer Frage, die unbeantwortet blieb.\nEr erinnert auch an das, was in anderen Besprechungen gesagt wurde, und zeigt, aus welcher Besprechung es kommt. Das bleibt auf deinem Computer und funktioniert bei Gesprächen auf Portugiesisch, Englisch und Spanisch.\nEr ist standardmäßig aus. Schalte ihn in den Einstellungen ein, im Tab Berater.\nEr spricht nur über das Gespräch. Er ist nicht dazu da, Personen zu bewerten, etwa im Vorstellungsgespräch oder in einer Leistungsbeurteilung.",
+        a: "Er verfolgt den Text des Gesprächs und macht kurze Kommentare, etwa zu einer Frage, die unbeantwortet blieb.\nEr erinnert auch an das, was in anderen Besprechungen gesagt wurde, und zeigt, aus welcher Besprechung es kommt. Mit der lokalen Engine bleibt alles auf deinem Computer. Mit der OpenAI-Engine laufen Teile des Gesprächs über den Cloud-Dienst von OpenAI. Er funktioniert bei Gesprächen auf Portugiesisch, Englisch und Spanisch.\nEr ist standardmäßig aus. Schalte ihn in den Einstellungen ein, im Tab Berater.\nEr spricht nur über das Gespräch. Er ist nicht dazu da, Personen zu bewerten, etwa im Vorstellungsgespräch oder in einer Leistungsbeurteilung.",
       },
       advisorWeb: {
         q: "Beantwortet der Berater Fragen?",

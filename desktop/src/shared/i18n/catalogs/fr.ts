@@ -1222,6 +1222,7 @@ export const fr: Messages = {
     webLabel: "Rechercher sur internet",
     webHint: "Quand une question reste sans réponse, le Conseiller fait une recherche sur internet via OpenAI et montre la source. Pour la recherche, seule la question est envoyée. Les noms enregistrés sont bloqués ; un nom absent de votre liste de personnes peut partir avec. Prévenez d’abord les participants : l’avis se trouve dans Préférences, Réunions. Environ US$ 0,02 par recherche sur votre compte OpenAI, texte des pages lues compris, jusqu’à {session} recherches par réunion et {max} par jour.",
     webLocal: "Disponible seulement avec le moteur OpenAI, choisi dans l’onglet Transcription.",
+    webCost: "Environ US$ 0,02 par recherche.",
     outsideWeb: "Avec « Rechercher sur internet » activé, la réponse vient d’une recherche, avec la source.",
     outsideCloud: "La réponse vient du modèle d’OpenAI, sans recherche sur internet. Vos instructions au Conseiller accompagnent la question.",
     outsideNoKey: "Pour répondre avec le moteur OpenAI, enregistrez la clé et acceptez l’avis dans l’onglet Transcription.",
@@ -1554,7 +1555,7 @@ export const fr: Messages = {
     faq: {
       advisor: {
         q: "Qu'est-ce que le Conseiller ?",
-        a: "Il suit le texte de la conversation et fait des commentaires courts, comme une question restée sans réponse.\nIl rappelle aussi ce qui a été dit dans d'autres réunions et montre de quelle réunion cela vient. Cela reste sur votre ordinateur et fonctionne pour les conversations en portugais, en anglais et en espagnol.\nIl est désactivé par défaut. Activez-le dans Préférences, onglet Conseiller.\nIl ne parle que de la conversation. Il ne sert pas à évaluer des personnes, comme lors d'un entretien d'embauche ou d'une évaluation de performance.",
+        a: "Il suit le texte de la conversation et fait des commentaires courts, comme une question restée sans réponse.\nIl rappelle aussi ce qui a été dit dans d'autres réunions et montre de quelle réunion cela vient. Avec le moteur local, tout reste sur votre ordinateur. Avec le moteur OpenAI, des extraits de la conversation passent par le service cloud d'OpenAI. Il fonctionne pour les conversations en portugais, en anglais et en espagnol.\nIl est désactivé par défaut. Activez-le dans Préférences, onglet Conseiller.\nIl ne parle que de la conversation. Il ne sert pas à évaluer des personnes, comme lors d'un entretien d'embauche ou d'une évaluation de performance.",
       },
       advisorWeb: {
         q: "Le Conseiller répond-il aux questions ?",

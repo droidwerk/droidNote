@@ -107,7 +107,9 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
     return [...self, ...others];
   }, [items, canon, mine, micName, you, t]);
   const personName = person?.startsWith(PERSON_NAME) ? person.slice(PERSON_NAME.length) : null;
-  const personLabel = personName ?? (person === PERSON_SELF ? you : t("tasks.everyone"));
+  // Até a lista e o filtro padrão chegarem: "Carregando…", nunca "Abertas: 0" nem "Todos".
+  const ready = loaded && person !== null;
+  const personLabel = personName ?? (person === PERSON_SELF ? you : ready ? t("tasks.everyone") : t("common.loading"));
 
   // Marcadas pela reunião e "Para confirmar": fora do filtro de pessoa, para ninguém perder o "Desfazer" nem a sugestão.
   const blocks = filter === "open" && person !== null;
@@ -190,7 +192,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
       <header className="page-head">
         <div className="page-head-copy">
           <h1 ref={pageTitle} tabIndex={-1}>{t("tasks.title")}</h1>
-          <p className="muted">{t("tasks.summary", { open: counts.open, done: counts.done })}</p>
+          <p className="muted">{ready ? t("tasks.summary", { open: counts.open, done: counts.done }) : t("common.loading")}</p>
         </div>
         <div className="page-actions">
           <TourButton chapter="tarefas" />
@@ -237,7 +239,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
               onClick={() => setFilter(id)}
             >
               {t(`tasks.filter_${id}`)}
-              {id !== "all" ? <span className={id === "done" ? "tab-count is-neutral" : "tab-count"}>{counts[id]}</span> : null}
+              {id !== "all" && ready ? <span className={id === "done" ? "tab-count is-neutral" : "tab-count"}>{counts[id]}</span> : null}
             </button>
           ))}
         </div>
@@ -352,7 +354,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
         </section>
       ) : null}
 
-      {person === null ? (
+      {!ready ? (
         // Sem piscar a lista inteira antes de o padrão "Você" entrar.
         <div data-tour="task-list" className="task-groups" aria-busy="true" />
       ) : groups.length === 0 && suggested.length ? (

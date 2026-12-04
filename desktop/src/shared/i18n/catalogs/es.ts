@@ -1222,6 +1222,7 @@ export const es: Messages = {
     webLabel: "Buscar en internet",
     webHint: "Cuando una duda queda sin respuesta, el Consejero busca en internet a través de OpenAI y muestra la fuente. Para la búsqueda, solo se envía la pregunta. Los nombres registrados se bloquean; un nombre que no está en su lista de personas puede ir junto. Avise antes a los participantes: el aviso está en Preferencias, Reuniones. Cuesta cerca de US$ 0,02 por búsqueda en su cuenta de OpenAI, incluido el texto de las páginas leídas, hasta {session} búsquedas por reunión y {max} por día.",
     webLocal: "Disponible solo con el motor de OpenAI, elegido en la pestaña Transcripción.",
+    webCost: "Cuesta cerca de US$ 0,02 por búsqueda.",
     outsideWeb: "Con “Buscar en internet” activado, la respuesta viene de una búsqueda, con la fuente.",
     outsideCloud: "La respuesta viene del modelo de OpenAI, sin búsqueda en internet. Sus instrucciones del Consejero van junto con la pregunta.",
     outsideNoKey: "Para responder con el motor de OpenAI, registre la clave y acepte el aviso en la pestaña Transcripción.",
@@ -1554,7 +1555,7 @@ export const es: Messages = {
     faq: {
       advisor: {
         q: "¿Qué es el Consejero?",
-        a: "Sigue el texto de la conversación y hace comentarios breves, como una pregunta que quedó sin respuesta.\nTambién recuerda lo que se dijo en otras reuniones y muestra de qué reunión viene. Esto queda en tu computadora y funciona en conversaciones en portugués, inglés y español.\nViene apagado. Actívalo en Preferencias, en la pestaña Consejero.\nSolo habla de la conversación. No sirve para evaluar personas, como en una entrevista de trabajo o una evaluación de desempeño.",
+        a: "Sigue el texto de la conversación y hace comentarios breves, como una pregunta que quedó sin respuesta.\nTambién recuerda lo que se dijo en otras reuniones y muestra de qué reunión viene. Con el motor local, todo queda en tu computadora. Con el motor de OpenAI, partes de la conversación pasan por el servicio en la nube de OpenAI. Funciona en conversaciones en portugués, inglés y español.\nViene apagado. Actívalo en Preferencias, en la pestaña Consejero.\nSolo habla de la conversación. No sirve para evaluar personas, como en una entrevista de trabajo o una evaluación de desempeño.",
       },
       advisorWeb: {
         q: "¿El Consejero responde dudas?",
