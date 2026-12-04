@@ -13,7 +13,10 @@ from app.core.logging import get_logger
 
 log = get_logger("asr")
 
-_REPEAT = re.compile(r"\b(\w{1,12})(?:[\s,.\-]+\1){4,}\b", re.IGNORECASE)
+# Laço do Whisper: frase de 1 a 4 palavras repetida 4+ vezes seguidas.
+_LOOP = re.compile(r"\b((?:\w+[\s,.\-]+){0,3}?\w+)(?:[\s,.\-]+\1\b){3,}", re.IGNORECASE)
+# Mesmo número do decode: acima disso o trecho é laço, não fala.
+_MAX_COMPRESSION = 2.4
 _HUM = re.compile(
     r"^\s*(hum|hã|hãm|uh|uhum|mm+|mhm)([,\s.]+(hum|hã|hãm|uh|uhum|mm+|mhm))+\s*$",
     re.IGNORECASE,
@@ -77,8 +80,12 @@ def filter_transcript(text: str, language: str | None = None) -> str:
         return ""
     if _HUM.match(cleaned):
         return ""
-    if _REPEAT.search(cleaned):
-        return ""
+    if _LOOP.search(cleaned):
+        collapsed = _LOOP.sub(r"\1", cleaned)
+        # Só sobrou a frase do laço: o trecho inteiro era laço.
+        if not re.search(r"\w", _LOOP.sub("", cleaned)):
+            return ""
+        cleaned = collapsed
     if _HALLUCINATION.search(cleaned):
         return ""
     if _INSTRUCTION_LEAK.search(cleaned):
@@ -504,7 +511,7 @@ class WhisperEngine:
             condition_on_previous_text=False,
             initial_prompt=None,
             no_speech_threshold=0.7,
-            compression_ratio_threshold=2.4,
+            compression_ratio_threshold=_MAX_COMPRESSION,
             log_prob_threshold=-1.0,
         )
         detected: str | None = getattr(info, "language", None)
@@ -521,7 +528,7 @@ class WhisperEngine:
             end = float(getattr(segment, "end", start) or start)
             items = getattr(segment, "words", None) or []
             if words and items:
-                for item in items:
+                for item in _drop_loop_words(items):
                     token = str(getattr(item, "word", "") or "")
                     if not token.strip():
                         continue
@@ -533,12 +540,33 @@ class WhisperEngine:
         return out, locked or detected
 
 
+def _drop_loop_words(items: Sequence[object]) -> list[object]:
+    """Mantém a 1ª cópia de cada laço e corta o resto, palavra a palavra,
+    para o tempo das palavras que ficam continuar certo."""
+    offsets: list[int] = []
+    raw = ""
+    for item in items:
+        offsets.append(len(raw))
+        raw += str(getattr(item, "word", "") or "")
+    spans = [(m.end(1), m.end()) for m in _LOOP.finditer(raw)]
+    if not spans:
+        return list(items)
+    return [
+        item
+        for item, at in zip(items, offsets)
+        if not any(keep_end <= at < run_end for keep_end, run_end in spans)
+    ]
+
+
 def _segment_is_speech(segment: object) -> bool:
     no_speech = float(getattr(segment, "no_speech_prob", 0.0) or 0.0)
     logprob = float(getattr(segment, "avg_logprob", 0.0) or 0.0)
+    compression = float(getattr(segment, "compression_ratio", 0.0) or 0.0)
     if no_speech > 0.65:
         return False
     if logprob < -1.2:
+        return False
+    if compression > _MAX_COMPRESSION:
         return False
     return True
 

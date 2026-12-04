@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from app.infrastructure.asr.whisper_engine import (
+    _drop_loop_words,
     _is_cuda_runtime_error,
+    _segment_is_speech,
     _select_device,
     _whisper_importable,
     build_asr_prompt,
@@ -56,6 +60,42 @@ def test_filter_drops_prompt_echo() -> None:
     assert filter_transcript("Olá pessoal", "pt") == "Olá pessoal"
     mixed = filter_transcript("contexto: ######. A aula começa agora.")
     assert mixed == "A aula começa agora."
+
+
+def test_filter_collapses_live_phrase_loop() -> None:
+    line = "de um tipo de espinoso" + ", de espinoso" * 22 + "."
+    assert filter_transcript(line, "pt") == "de um tipo de espinoso."
+
+
+def test_filter_collapses_two_and_three_word_loops() -> None:
+    assert filter_transcript("ele disse vai lá vai lá vai lá vai lá e saiu") == "ele disse vai lá e saiu"
+    three = "Então a gente vai, a gente vai, a gente vai, a gente vai fazer isso"
+    assert filter_transcript(three) == "Então a gente vai fazer isso"
+
+
+def test_filter_drops_text_that_is_only_a_loop() -> None:
+    assert filter_transcript("de espinoso, de espinoso, de espinoso, de espinoso") == ""
+    assert filter_transcript("obrigado obrigado obrigado obrigado obrigado") == ""
+
+
+def test_filter_keeps_intentional_short_repeat() -> None:
+    assert filter_transcript("Ficou muito, muito bom.", "pt") == "Ficou muito, muito bom."
+    assert filter_transcript("não, não, não. Vamos de novo.") == "não, não, não. Vamos de novo."
+
+
+def test_word_mode_keeps_first_copy_and_its_timestamps() -> None:
+    tokens = [" de", " um", " tipo", " de", " espinoso,"] + [" de", " espinoso,"] * 5 + [" fim."]
+    items = [SimpleNamespace(word=w, start=float(i), end=i + 0.5) for i, w in enumerate(tokens)]
+    kept = _drop_loop_words(items)
+    assert [i.word for i in kept] == [" de", " um", " tipo", " de", " espinoso,", " fim."]
+    assert [i.start for i in kept] == [0.0, 1.0, 2.0, 3.0, 4.0, 15.0]
+
+
+def test_segment_with_high_compression_ratio_is_not_speech() -> None:
+    ok = SimpleNamespace(no_speech_prob=0.1, avg_logprob=-0.3, compression_ratio=1.6)
+    loop = SimpleNamespace(no_speech_prob=0.1, avg_logprob=-0.3, compression_ratio=3.1)
+    assert _segment_is_speech(ok) is True
+    assert _segment_is_speech(loop) is False
 
 
 def test_prompt_is_empty_so_whisper_cannot_echo_instructions() -> None:
