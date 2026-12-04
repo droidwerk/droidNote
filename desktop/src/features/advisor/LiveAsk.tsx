@@ -5,12 +5,14 @@ import { useI18n } from "../../shared/i18n";
 import { AiThinking } from "../../shared/ui/AiThinking";
 import { Icon } from "../../shared/ui/Icon";
 import { Markdown } from "../../shared/ui/Markdown";
+import { refusedAsk, type AdvisorMode } from "./advisorRules";
 
 const QUICK_ASKS = ["sofar", "decided", "missed", "suggest"] as const;
 
 /** Perguntas sobre a gravação em andamento: bolha e tela da gravação.
- *  Só o envio do formulário e o clique num atalho perguntam; nada pergunta sozinho. */
-export function LiveAsk({ sessionId }: { sessionId: string | null }) {
+ *  Só o envio do formulário e o clique num atalho perguntam; nada pergunta sozinho.
+ *  `mode` ainda não muda nada na S1: a S2 usa para o primeiro atalho. */
+export function LiveAsk({ sessionId }: { sessionId: string | null; mode: AdvisorMode }) {
   const { t, locale } = useI18n();
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
@@ -35,11 +37,12 @@ export function LiveAsk({ sessionId }: { sessionId: string | null }) {
       // O backend corta citações empilhadas: o texto gravado substitui o que veio em tokens.
       setAnswer(result.message.content);
     } catch (err) {
-      if ((err as { status?: unknown }).status === 409) {
+      const restored = refusedAsk(err, before, cleaned, typed);
+      if (restored) {
         // Outra pergunta em andamento (bolha ou outra janela): nada se perde.
         setRefused(true);
-        setAnswer(before);
-        if (typed) setQuestion(cleaned);
+        setAnswer(restored.answer);
+        setQuestion(restored.question);
       } else {
         setAnswer(err instanceof Error ? err.message : t("chat.fail"));
       }

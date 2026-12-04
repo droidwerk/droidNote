@@ -37,3 +37,15 @@ export function shownMode(mode: AdvisorMode, slice2: boolean): AdvisorMode {
 export function settingsTabFrom(payload: unknown, tabs: readonly string[]): string | null {
   return typeof payload === "string" && tabs.includes(payload) ? payload : null;
 }
+
+/** Pergunta recusada com 409 (outra em andamento): volta a resposta anterior e só a pergunta digitada.
+ *  Qualquer outro erro: null, e quem chama mostra o erro. */
+export function refusedAsk(
+  err: unknown,
+  before: string,
+  question: string,
+  typed: boolean,
+): { answer: string; question: string } | null {
+  if ((err as { status?: unknown } | null)?.status !== 409) return null;
+  return { answer: before, question: typed ? question : "" };
+}

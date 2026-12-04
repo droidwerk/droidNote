@@ -546,7 +546,7 @@ export function MiniConsole() {
             ) : null}
             {pane === "ask" ? (
               <>
-                <LiveAsk key={sessionId ?? "none"} sessionId={sessionId} />
+                <LiveAsk key={sessionId ?? "none"} sessionId={sessionId} mode={shownMode(advisorMode, false)} />
                 <AdvisorLine mode={shownMode(advisorMode, false)} />
               </>
             ) : null}

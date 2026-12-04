@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { consentText, modeFrom, noticeKey, settingsTabFrom, shownMode } from "./advisorRules.ts";
+import { consentText, modeFrom, noticeKey, refusedAsk, settingsTabFrom, shownMode } from "./advisorRules.ts";
 
 const t = (key) => key;
 
@@ -46,4 +46,13 @@ test("modeFrom: campo ausente ou estranho vale desligado", () => {
   assert.equal(modeFrom("ask"), "ask");
   assert.equal(modeFrom("quiet"), "quiet");
   for (const value of [undefined, null, "", "loud", 1, {}]) assert.equal(modeFrom(value), "off", String(value));
+});
+
+test("refusedAsk: 409 devolve a resposta anterior e só guarda a pergunta digitada", () => {
+  const busy = Object.assign(new Error("busy"), { status: 409 });
+  assert.deepEqual(refusedAsk(busy, "antes", "E o prazo?", true), { answer: "antes", question: "E o prazo?" });
+  assert.deepEqual(refusedAsk(busy, "", "O que foi decidido?", false), { answer: "", question: "" }, "atalho não fica na caixa");
+  assert.equal(refusedAsk(Object.assign(new Error("x"), { status: 500 }), "antes", "q", true), null);
+  assert.equal(refusedAsk(new Error("rede"), "antes", "q", true), null);
+  assert.equal(refusedAsk(null, "antes", "q", true), null);
 });

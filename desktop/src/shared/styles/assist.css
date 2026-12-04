@@ -303,8 +303,14 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--accent-hi);
+  color: var(--accent-text); /* 4.5:1 ou mais nos três temas; --accent-hi não passa no claro nem no sépia */
   font-size: 12px;
+}
+
+/* Ao lado de texto cinza o botão precisa parecer clicável sem depender só da cor. */
+.advisor-line .mini-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .mini-ask-form {
