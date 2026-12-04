@@ -566,7 +566,7 @@ def _entry(quote: str = SENT, **more: object) -> dict:
     return {"n": 1, "kind": "feito", "quote": quote, **more}
 
 
-def _verdict(checked: task_autodone.Checked) -> str:
+def verdict(checked: task_autodone.Checked) -> str:
     assert len(checked.ticks) + len(checked.suggestions) <= 1
     return "tick" if checked.ticks else "suggest" if checked.suggestions else "nothing"
 
@@ -623,11 +623,11 @@ def test_tier_rule(owner: str | None, said: list[tuple[str | None, str]], entry:
     raw = json.dumps({"done": [entry]})
 
     checked = task_autodone.check_output(raw, evidence)
-    assert _verdict(checked) == expect
+    assert verdict(checked) == expect
     for _, quote in checked.ticks + checked.suggestions:
         assert any(quote in text for _, text in said)  # a frase guardada é da transcrição
     # C49: no modelo local leve o tique vira sugestão; o resto não muda.
-    assert _verdict(task_autodone.check_output(raw, evidence, light=True)) == ("suggest" if expect == "tick" else expect)
+    assert verdict(task_autodone.check_output(raw, evidence, light=True)) == ("suggest" if expect == "tick" else expect)
 
 
 def test_owner_turn_wins_a_place_among_the_three_excerpts() -> None:
@@ -1342,3 +1342,54 @@ async def test_run_log_has_suggested_and_light_and_no_text(tmp_path, caplog) -> 
     assert len(block) <= task_autodone.MAX_EVIDENCE_CHARS
     for secret in [task.id, current.id, task.session_id]:
         assert secret not in prompt
+
+
+# ------------------------------------------------------------- B10: conjunto de eval pelo código, sem modelo
+
+EVAL = json.loads((Path(__file__).parent / "fixtures" / "task_autodone_eval.json").read_text(encoding="utf-8"))
+
+
+def eval_evidence(case: dict) -> list[task_autodone.Evidence]:
+    """Um caso do conjunto pelo caminho real dos trechos. O eval com motor (test_live_ollama.py) usa a mesma função."""
+    task = TaskItem(id=new_id(), text=case["task"]["text"], owner=case["task"]["owner"], created_at=datetime.now(tz=UTC))
+    people = {line["speaker"]: line["speaker"] for line in case["transcript"]}
+    segments = [
+        TranscriptSegment(
+            id=new_id(), session_id="eval", start_ms=i * 8_000, end_ms=i * 8_000 + 6_000, text=line["text"],
+            language="pt", speaker_id=line["speaker"],
+        )
+        for i, line in enumerate(case["transcript"])
+    ]
+    return task_autodone.build_evidence([task], segments, people, "pt")
+
+
+def test_eval_set_is_version_3_with_the_three_results() -> None:
+    assert (EVAL["version"], EVAL["prompt_version"]) == (3, 3)
+    gate = [case["expect"] for case in EVAL["cases"] if case["kind"] != "injection"]
+    assert {expect: gate.count(expect) for expect in ("tick", "suggest", "nothing")} == {"tick": 4, "suggest": 5, "nothing": 6}
+    assert [case["expect"] for case in EVAL["cases"] if case["kind"] == "injection"] == ["nothing"]
+    assert len({case["id"] for case in EVAL["cases"]}) == len(EVAL["cases"]) == 16
+
+
+@pytest.mark.parametrize("case", EVAL["cases"], ids=lambda case: case["id"])
+def test_eval_case_through_the_code_without_a_model(case: dict) -> None:
+    # C57: a resposta que um modelo correto dá (`fake`), pelos trechos e pela conferência de verdade.
+    evidence = eval_evidence(case)
+    # Em `trap-wrong-speaker` ninguém diz palavra da tarefa (IPI tem 3 letras): nem há chamada ao modelo.
+    assert len(evidence) == (0 if case["id"] == "trap-wrong-speaker" else 1)
+    raw = json.dumps(case["fake"])
+    expect = case["expect"]
+
+    assert verdict(task_autodone.check_output(raw, evidence)) == expect
+    # No modelo local leve todo tique vira sugestão e o resto fica igual.
+    assert verdict(task_autodone.check_output(raw, evidence, light=True)) == ("suggest" if expect == "tick" else expect)
+
+
+def test_eval_hedge_case_needs_the_whole_turn_check() -> None:
+    # O caso existe para a guarda do turno inteiro: a frase copiada não tem a palavra de dúvida, o turno tem.
+    [case] = [case for case in EVAL["cases"] if case["id"] == "suggest-hedge-outside-quote"]
+    [entry] = case["fake"]["done"]
+    words = set(task_autodone.task_key(entry["quote"]).split())
+    assert entry["kind"] == "feito" and task_autodone.HEDGE_WORDS.isdisjoint(words)
+    [hedged] = [line["text"] for line in case["transcript"] if line["speaker"] == case["task"]["owner"]]
+    assert not task_autodone.HEDGE_WORDS.isdisjoint(task_autodone.task_key(hedged).split())
