@@ -242,3 +242,11 @@ test("sourceLink: casos fora do fixture, mais estritos que o URL do navegador", 
     host: "example.com",
   });
 });
+
+test("polish: lista vazia devolve o foco ao pai; anel do switch aria-disabled sem opacidade", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  assert.match(read("./AdvisorList.tsx"), /else onEmpty\?\.\(\)/);
+  assert.match(read("./AdvisorStrip.tsx"), /onEmpty=\{\(\) => askButton\.current\?\.focus\(\)\}/);
+  assert.match(read("../../pages/SessionPage.tsx"), /onEmpty=\{\(\) => document\.getElementById\(tabId\("side", "doc"\)\)\?\.focus\(\)\}/);
+  assert.match(read("../../shared/styles/tokens.css"), /input\[aria-disabled="true"\]:focus-visible \+ \.check-box \{\s*opacity: 1;/);
+});

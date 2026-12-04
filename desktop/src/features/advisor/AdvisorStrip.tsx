@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { AdvisorComment } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
@@ -40,6 +40,7 @@ export function AdvisorStrip({
   const t = useT();
   const [open, toggle] = useFlag("advisor.askOpen");
   const [listOpen, setListOpen] = useState(false);
+  const askButton = useRef<HTMLButtonElement>(null);
 
   if (mode === "off") {
     return (
@@ -65,13 +66,19 @@ export function AdvisorStrip({
             {t("advisor.seeCount", { count })}
           </button>
         ) : null}
-        <button type="button" className="mini-link" aria-expanded={open} aria-controls="advisor-ask" onClick={toggle}>
+        <button ref={askButton} type="button" className="mini-link" aria-expanded={open} aria-controls="advisor-ask" onClick={toggle}>
           {t("advisor.openAsk")}
         </button>
       </p>
       {count && listOpen ? (
         <div id="advisor-comments" className="advisor-scroll">
-          <AdvisorList comments={comments} onSeek={onSeek} onDelete={onDelete} onOpenSource={onOpenSource} />
+          <AdvisorList
+            comments={comments}
+            onSeek={onSeek}
+            onDelete={onDelete}
+            onOpenSource={onOpenSource}
+            onEmpty={() => askButton.current?.focus()}
+          />
         </div>
       ) : null}
       {/* Fica montado quando fechado: a resposta não se perde ao recolher. */}

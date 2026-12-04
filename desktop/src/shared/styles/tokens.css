@@ -746,6 +746,11 @@ textarea::placeholder {
   opacity: 0.5;
 }
 
+/* Switch aria-disabled ainda recebe foco: o anel fica com o accent inteiro. */
+.check-control input[aria-disabled="true"]:focus-visible + .check-box {
+  opacity: 1;
+}
+
 /* Opção que depende da de cima: alinha o texto ao da caixa-mãe (18px + 10px). */
 .check-control.is-sub {
   margin-inline-start: 28px;

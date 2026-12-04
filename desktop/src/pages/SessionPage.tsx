@@ -659,7 +659,13 @@ export function SessionPage({
             </div>
           ) : side === "advisor" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
-              <AdvisorList comments={advisorComments} onSeek={cite} onDelete={deleteAdvisor} onOpenSource={onOpenSession} />
+              <AdvisorList
+                comments={advisorComments}
+                onSeek={cite}
+                onDelete={deleteAdvisor}
+                onOpenSource={onOpenSession}
+                onEmpty={() => document.getElementById(tabId("side", "doc"))?.focus()}
+              />
             </div>
           ) : side === "doc" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>

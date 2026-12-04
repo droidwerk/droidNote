@@ -56,7 +56,8 @@ export function WebSource({ source }: { source: AdvisorSource | null | undefined
 }
 
 /** Lista dos comentários do Conselheiro. Texto puro sempre (nada de links nem HTML).
- *  `compact`: sem o botão de apagar. `note`: false quando outra lista do mesmo painel já mostra o aviso. */
+ *  `compact`: sem o botão de apagar. `note`: false quando outra lista do mesmo painel já mostra o aviso.
+ *  `onEmpty`: a lista apagou o último e desmontou; o pai põe o foco num alvo que continua na tela. */
 export function AdvisorList({
   comments,
   compact = false,
@@ -64,6 +65,7 @@ export function AdvisorList({
   onSeek,
   onDelete,
   onOpenSource,
+  onEmpty,
 }: {
   comments: AdvisorComment[];
   compact?: boolean;
@@ -71,6 +73,7 @@ export function AdvisorList({
   onSeek?: (ms: number) => void;
   onDelete?: (id: string) => Promise<void>;
   onOpenSource?: OpenSource;
+  onEmpty?: () => void;
 }) {
   const t = useT();
   const [failed, setFailed] = useState(false);
@@ -86,10 +89,12 @@ export function AdvisorList({
       setFailed(true);
       return;
     }
-    // A linha some: o foco vai para a vizinha, ou para a lista. Lista vazia desmonta (a aba fecha).
+    // A linha some: o foco vai para a vizinha, ou para a lista. Lista vazia desmonta: o pai recebe o foco.
     requestAnimationFrame(() => {
       const target = next ? root.current?.querySelector<HTMLElement>(`[data-id="${next.id}"] button`) : null;
-      (target ?? root.current)?.focus();
+      const el = target ?? root.current;
+      if (el) el.focus();
+      else onEmpty?.();
     });
   };
 
