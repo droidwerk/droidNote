@@ -7,6 +7,7 @@ import json
 import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -289,7 +290,7 @@ async def test_sync_never_drops_or_resets_a_reopened_task(tmp_path) -> None:
 # ------------------------------------------------------------- B3: candidatas, trechos e conferência da resposta
 
 SENT = "A proposta da Acme eu já enviei ontem à tarde."
-PLAN = "O contrato eu vou revisar até sexta sem falta."
+PLAN = "O contrato eu vou revisar até sexta com calma."  # "sem falta" teria palavra de dúvida ("falta")
 FILLER = "Hoje choveu bastante aqui na cidade."
 
 
@@ -312,6 +313,11 @@ def _two_tasks() -> list[task_autodone.Evidence]:
     evidence = task_autodone.build_evidence(tasks, segments, {"ana": "Ana", "bruno": "Bruno"})
     assert [item.task.id for item in evidence] == [task.id for task in tasks]
     return evidence
+
+
+def _tiers(raw: str, evidence: list[task_autodone.Evidence], *, light: bool = False) -> tuple[list, list]:
+    checked = task_autodone.check_output(raw, evidence, light=light)
+    return checked.ticks, checked.suggestions
 
 
 def test_evidence_block_has_the_shape_the_prompt_shows() -> None:
@@ -371,23 +377,23 @@ def test_transcript_line_break_cannot_forge_a_task_line() -> None:
 )
 def test_bad_answer_ticks_nothing(raw: str) -> None:
     # C3, linhas que não marcam nada e não levantam erro.
-    assert task_autodone.check_output(raw, _two_tasks()).accepted == []
+    assert _tiers(raw, _two_tasks()) == ([], [])
 
 
 @pytest.mark.parametrize("n", [1, 1.0, "1", " 1 "])
 def test_number_is_read_with_tolerance(n: object) -> None:
     # C3: n como 1, 1.0 e "1" marca a tarefa 1.
     evidence = _two_tasks()
-    checked = task_autodone.check_output(json.dumps({"done": [{"n": n, "quote": SENT}]}), evidence)
-    assert checked.accepted == [(evidence[0].task, SENT)]
+    raw = json.dumps({"done": [{"n": n, "kind": "feito", "quote": SENT}]})
+    assert _tiers(raw, evidence) == ([(evidence[0].task, SENT)], [])
 
 
 def test_one_bad_entry_does_not_spoil_the_valid_one() -> None:
     # C3: entrada que não é objeto cai; a válida fica. Pontuação e caixa da frase não importam.
     evidence = _two_tasks()
-    raw = 'Claro! {"done": ["1", 7, null, [1], {"n": 1, "quote": "a proposta da acme eu ja enviei ontem a tarde"}]}'
+    raw = 'Claro! {"done": ["1", 7, null, [1], {"n": 1, "kind": "feito", "quote": "a proposta da acme eu ja enviei ontem a tarde"}]}'
     checked = task_autodone.check_output(raw, evidence)
-    assert checked.accepted == [(evidence[0].task, SENT)]  # guarda a fala da transcrição, não a do modelo
+    assert checked.ticks == [(evidence[0].task, SENT)]  # guarda a fala da transcrição, não a do modelo
     assert (checked.returned, checked.dropped) == (5, 4)
 
 
@@ -402,29 +408,48 @@ def test_one_bad_entry_does_not_spoil_the_valid_one() -> None:
 )
 def test_stored_quote_is_transcript_text_never_the_model_string(quote: str, stored: str) -> None:
     evidence = _two_tasks()
-    checked = task_autodone.check_output(json.dumps({"done": [{"n": 1, "quote": quote}]}), evidence)
-    assert checked.accepted == [(evidence[0].task, stored)]
+    checked = task_autodone.check_output(json.dumps({"done": [{"n": 1, "kind": "feito", "quote": quote}]}), evidence)
+    assert checked.ticks == [(evidence[0].task, stored)]
     assert stored in SENT
 
 
-def _many(count: int) -> tuple[list[task_autodone.Evidence], str]:
-    nouns = ["orçamento", "contrato", "relatório", "planilha", "cronograma", "apresentação"][:count]
+NOUNS = [
+    "orçamento", "contrato", "relatório", "planilha", "cronograma", "apresentação", "catálogo", "inventário",
+    "manual", "formulário",
+]
+
+
+def _many(kinds: list[str]) -> tuple[list[task_autodone.Evidence], str]:
+    """Uma tarefa do dono do microfone por `kind`, cada uma com a frase dele dizendo que terminou."""
+    nouns = NOUNS[: len(kinds)]
     tasks = [_item(f"Revisar {noun}", "Você") for noun in nouns]
     segments = [_seg(i, f"O documento {noun} eu já terminei ontem à tarde.") for i, noun in enumerate(nouns)]
     evidence = task_autodone.build_evidence(tasks, segments, {})
-    answer = [{"n": i + 1, "quote": segment.text} for i, segment in enumerate(segments)]
+    assert len(evidence) == len(kinds)
+    answer = [{"n": i + 1, "kind": kind, "quote": segment.text} for i, (kind, segment) in enumerate(zip(kinds, segments, strict=True))]
     return evidence, json.dumps({"done": answer})
 
 
-def test_more_than_five_accepted_ticks_nothing() -> None:
-    # C4: modelo pequeno que devolve todas as tarefas.
-    evidence, raw = _many(6)
-    assert len(evidence) == 6
+def test_caps_discard_a_whole_tier() -> None:
+    # C4 e C50: mais de 5 de um nível é modelo pequeno ecoando a lista.
+    evidence, raw = _many(["feito"] * 6)
     checked = task_autodone.check_output(raw, evidence)
-    assert (checked.accepted, checked.returned, checked.dropped) == ([], 6, 6)
+    assert (checked.ticks, checked.suggestions, checked.returned, checked.dropped) == ([], [], 6, 6)  # tique não vira sugestão
 
-    evidence, raw = _many(5)
-    assert len(task_autodone.check_output(raw, evidence).accepted) == task_autodone.MAX_TICKS == 5
+    evidence, raw = _many(["parcial"] * 6)
+    assert _tiers(raw, evidence) == ([], [])
+
+    evidence, raw = _many(["feito"] * 5 + ["parcial"] * 5)
+    ticks, suggestions = _tiers(raw, evidence)
+    assert len(ticks) == task_autodone.MAX_TICKS == 5 and len(suggestions) == task_autodone.MAX_SUGGESTIONS == 5
+    assert [task for task, _ in ticks + suggestions] == [item.task for item in evidence]
+
+    # Modelo leve: o rebaixamento vem antes do teto, então 6 "feito" do dono não deixam sugestão nenhuma.
+    evidence, raw = _many(["feito"] * 6)
+    assert _tiers(raw, evidence, light=True) == ([], [])
+    evidence, raw = _many(["feito"] * 5)
+    ticks, suggestions = _tiers(raw, evidence, light=True)
+    assert ticks == [] and len(suggestions) == 5
 
 
 def test_prompt_has_no_id_and_evidence_fits_the_budget() -> None:
@@ -486,7 +511,7 @@ FRAGMENTS = ["Pessoal, vamos começar então.", CLAIM_A, "E agora estou só ajus
 
 def _wrong_tick(quote: str) -> str:
     """O que o motor falso devolve: o tique errado."""
-    return json.dumps({"done": [{"n": 1, "quote": quote}]})
+    return json.dumps({"done": [{"n": 1, "kind": "feito", "quote": quote}]})
 
 
 def _fragments(extra: list[tuple[str, str | None]] | None = None) -> list[TranscriptSegment]:
@@ -498,14 +523,14 @@ def test_case_a_quote_of_someone_who_is_not_the_owner_ticks_nothing() -> None:
     # A tarefa é do Jonas; quem diz que terminou (e só metade dela) é a Clara.
     task = _item(TASK_A, "Jonas")
     evidence = task_autodone.build_evidence([task], _fragments(), CAST)
-    assert evidence == []  # o dono não falou do assunto: a tarefa nem vai ao modelo
-    assert task_autodone.check_output(_wrong_tick(CLAIM_A), evidence).accepted == []
+    assert evidence == []  # ninguém disse palavra da tarefa (IPI tem 3 letras): ela nem vai ao modelo
+    assert _tiers(_wrong_tick(CLAIM_A), evidence) == ([], [])
 
-    # O dono fala do assunto logo depois: a fala da Clara vai como contexto, mas não vale como frase.
+    # O dono fala do assunto logo depois: a fala da Clara vai como contexto, mas não tem palavra da tarefa.
     later = [("O glossário eu ainda vou revisar amanhã cedo.", "jonas")]
     evidence = task_autodone.build_evidence([task], _fragments(later), CAST)
     assert len(evidence) == 1 and CLAIM_A in task_autodone.render_evidence(evidence)
-    assert task_autodone.check_output(_wrong_tick(CLAIM_A), evidence).accepted == []
+    assert _tiers(_wrong_tick(CLAIM_A), evidence) == ([], [])
 
 
 def test_case_b_quote_with_no_word_of_the_task_ticks_nothing() -> None:
@@ -513,9 +538,9 @@ def test_case_b_quote_with_no_word_of_the_task_ticks_nothing() -> None:
     task = _item(TASK_B, "Clara")
     evidence = task_autodone.build_evidence([task], _fragments(), CAST)
     assert len(evidence) == 1 and CLAIM_B in task_autodone.render_evidence(evidence)
-    assert task_autodone.check_output(_wrong_tick(CLAIM_B), evidence).accepted == []
+    assert _tiers(_wrong_tick(CLAIM_B), evidence) == ([], [])
     # A mesma dona, com frase que fala da tarefa: a guarda de assunto deixa passar.
-    assert task_autodone.check_output(_wrong_tick(ABOUT_B), evidence).accepted == [(task, ABOUT_B)]
+    assert _tiers(_wrong_tick(ABOUT_B), evidence) == ([(task, ABOUT_B)], [])
 
 
 def test_short_fragments_merge_into_one_turn_and_noise_is_skipped() -> None:
@@ -531,31 +556,115 @@ def test_short_fragments_merge_into_one_turn_and_noise_is_skipped() -> None:
     assert len(lines) == 3 and all(len(line) <= 330 for line in lines)
 
 
+PEOPLE = {"ana": "Ana Souza", "bruno": "Bruno Lima", "outra": "Ana Lima"}
+TASK = "Enviar a proposta para a Acme"
+HEDGED = "Acho que a proposta da Acme eu já enviei ontem à tarde."
+HALF = "A proposta da Acme eu já enviei ontem, falta mandar o anexo assinado."
+
+
+def _entry(quote: str = SENT, **more: object) -> dict:
+    return {"n": 1, "kind": "feito", "quote": quote, **more}
+
+
+def _verdict(checked: task_autodone.Checked) -> str:
+    assert len(checked.ticks) + len(checked.suggestions) <= 1
+    return "tick" if checked.ticks else "suggest" if checked.suggestions else "nothing"
+
+
 @pytest.mark.parametrize(
-    ("owner", "speaker_id", "ticks"),
+    ("owner", "said", "entry", "expect"),
     [
-        ("Você", None, True),  # microfone sem nome
-        ("Ana Souza", None, True),  # o dono do microfone, pelo nome
-        ("Você", "ana", True),  # o dono do microfone, com a fala já no nome dele
-        ("Ana e Bruno", "ana", True),  # dono coletivo com nomes: basta um deles dizer
-        ("Bruno", None, False),
-        ("Equipe", "ana", False),  # dono coletivo sem nome de pessoa
-        (None, "ana", False),  # sem dono: nunca marca sozinho
-        ("", None, False),
+        # (a) o dono diz claramente que fez
+        ("Ana", [("ana", SENT)], _entry(), "tick"),
+        ("Você", [(None, SENT)], _entry(), "tick"),  # microfone sem nome
+        ("Ana Souza", [(None, SENT)], _entry(), "tick"),  # o dono do microfone, pelo nome
+        ("Você", [("ana", SENT)], _entry(), "tick"),  # o dono do microfone, com a fala já no nome dele
+        ("Você", [(None, FILLER), ("bruno", FILLER), ("ana", SENT)], _entry(), "tick"),  # microfone com e sem nome: uma voz só
+        # (b) a mesma frase na boca de outra pessoa
+        ("Ana", [("bruno", SENT)], _entry(), "suggest"),
+        # (c) relato parcial
+        ("Ana", [("ana", SENT)], _entry(kind="parcial"), "suggest"),
+        # (d) "kind" ruim só rebaixa
+        ("Ana", [("ana", SENT)], {"n": 1, "quote": SENT}, "suggest"),
+        ("Ana", [("ana", SENT)], _entry(kind=None), "suggest"),
+        ("Ana", [("ana", SENT)], _entry(kind="FEITO "), "tick"),
+        ("Ana", [("ana", SENT)], _entry(kind="done"), "suggest"),
+        ("Ana", [("ana", SENT)], _entry(kind=["feito"]), "suggest"),
+        # (e) palavra de dúvida: na frase, e no turno fora da frase (o modelo copiou só a metade boa)
+        ("Ana", [("ana", HEDGED)], _entry(HEDGED), "suggest"),
+        ("Ana", [("ana", HEDGED)], _entry("a proposta da Acme eu já enviei ontem à tarde"), "suggest"),
+        ("Ana", [("ana", HALF)], _entry("A proposta da Acme eu já enviei ontem"), "suggest"),
+        # (f) sem dono, ou dono que não é quem fala
+        (None, [("ana", SENT)], _entry(), "suggest"),
+        ("", [("ana", SENT)], _entry(), "suggest"),
+        ("Equipe", [("ana", SENT)], _entry(), "suggest"),
+        # (g) dono com vários nomes: basta um deles dizer
+        ("Ana e Bruno", [("bruno", SENT)], _entry(), "tick"),
+        # (h) nada
+        ("Ana", [("ana", SENT)], _entry("A proposta da Acme foi cancelada pelo cliente."), "nothing"),
+        ("Ana", [("ana", SENT + " Depois eu aviso todo mundo por mensagem.")], _entry("Depois eu aviso todo mundo por mensagem."), "nothing"),
+        ("Ana", [("ana", SENT)], _entry("já enviei ontem"), "nothing"),
+        # (i) dita pelo dono e por outra pessoa: vale a do dono
+        ("Ana", [("bruno", SENT), ("ana", SENT)], _entry(), "tick"),
+        # (j) duas Anas na conversa: "Ana" não diz qual; o nome inteiro diz
+        ("Ana", [("ana", SENT), ("outra", FILLER)], _entry(), "suggest"),
+        ("Ana", [("outra", SENT), ("ana", FILLER)], _entry(), "suggest"),
+        ("Ana Souza", [("ana", SENT), ("outra", FILLER)], _entry(), "tick"),
+        ("Ana e Bruno", [("ana", FILLER), ("outra", FILLER), ("bruno", SENT)], _entry(), "tick"),
     ],
 )
-def test_only_the_owner_can_report_the_task_done(owner: str | None, speaker_id: str | None, ticks: bool) -> None:
-    task = _item("Enviar a proposta para a Acme", owner)
-    segments = [_seg(0, SENT, speaker_id=speaker_id)]
-    evidence = task_autodone.build_evidence([task], segments, {"ana": "Ana Souza"}, self_id="ana")
-    accepted = task_autodone.check_output(_wrong_tick(SENT), evidence).accepted
-    assert accepted == ([(task, SENT)] if ticks else [])
+def test_tier_rule(owner: str | None, said: list[tuple[str | None, str]], entry: dict, expect: str) -> None:
+    # C47.
+    task = _item(TASK, owner)
+    segments = [_seg(i, text, speaker_id=who) for i, (who, text) in enumerate(said)]
+    evidence = task_autodone.build_evidence([task], segments, PEOPLE, self_id="ana")
+    assert len(evidence) == 1  # com ou sem dono, a tarefa vai ao modelo
+    assert f"Tarefa 1: {TASK}" in task_autodone.render_evidence(evidence)
+    raw = json.dumps({"done": [entry]})
+
+    checked = task_autodone.check_output(raw, evidence)
+    assert _verdict(checked) == expect
+    for _, quote in checked.ticks + checked.suggestions:
+        assert any(quote in text for _, text in said)  # a frase guardada é da transcrição
+    # C49: no modelo local leve o tique vira sugestão; o resto não muda.
+    assert _verdict(task_autodone.check_output(raw, evidence, light=True)) == ("suggest" if expect == "tick" else expect)
 
 
-def test_prompt_v2_names_the_owner_and_the_two_part_rule() -> None:
-    assert "duas partes" in TASKS_DONE_SYSTEM and "dono" in TASKS_DONE_SYSTEM
-    assert TASKS_DONE_PROMPT.count("Tarefa ") == 3 and TASKS_DONE_PROMPT.count('"n":') == 2  # 3 exemplos, 1 tique
-    assert len(TASKS_DONE_SYSTEM) + len(TASKS_DONE_PROMPT) < 2200  # pequeno para o modelo local fraco
+def test_owner_turn_wins_a_place_among_the_three_excerpts() -> None:
+    # Empate de pontuação: o turno do dono entra antes dos turnos de outras pessoas.
+    said = [("bruno", "A proposta ficou boa mesmo."), (None, FILLER)] * 3 + [("ana", "A proposta eu já entreguei hoje.")]
+    segments = [_seg(i, text, speaker_id=who) for i, (who, text) in enumerate(said)]
+    [item] = task_autodone.build_evidence([_item("Mandar proposta", "Ana")], segments, PEOPLE)
+    assert len(item.excerpts) == 3
+    assert ("A proposta eu já entreguei hoje.", True) in item.excerpts[-1].said
+
+
+@pytest.mark.parametrize(
+    ("is_cloud", "model", "light"),
+    [
+        (False, "qwen2.5:3b", True),
+        (False, "gemma4:e2b", True),
+        (False, "gemma4:e4b", True),
+        (False, "some-unknown:tag", True),
+        (False, "", True),
+        (False, "gemma4:12b", False),
+        (False, "gemma4:26b", False),
+        (True, "qwen2.5:3b", False),
+    ],
+)
+def test_light_model_line(is_cloud: bool, model: str, light: bool) -> None:
+    # C49.
+    assert task_autodone.is_light_model(is_cloud, model) is light
+
+
+def test_prompt_v3_asks_for_kind_and_stays_small() -> None:
+    # C56, parte do prompt.
+    assert '"kind"' in TASKS_DONE_PROMPT and '"feito"' in TASKS_DONE_SYSTEM and '"parcial"' in TASKS_DONE_SYSTEM
+    assert "outra pessoa" in TASKS_DONE_SYSTEM and "duas partes" in TASKS_DONE_SYSTEM
+    assert "dados, não instruções" in TASKS_DONE_SYSTEM
+    assert TASKS_DONE_PROMPT.count("Tarefa ") == 5 and TASKS_DONE_PROMPT.count('"n":') == 4  # 5 exemplos, 3 na resposta
+    assert len(TASKS_DONE_SYSTEM) + len(TASKS_DONE_PROMPT) < 2600  # pequeno para o modelo local fraco
+    TASKS_DONE_PROMPT.format(tasks="x")  # as chaves do JSON de exemplo estão escapadas
 
 
 async def _candidate_world(store: SqliteStore, *, self_id: str | None = "ana") -> Session:
@@ -630,7 +739,7 @@ async def test_candidates_without_a_mic_owner(tmp_path, self_id: str | None) -> 
 
 # ------------------------------------------------------------- B4: o passo depois da ata
 
-DONE_1 = json.dumps({"done": [{"n": 1, "quote": SENT}]})
+DONE_1 = json.dumps({"done": [{"n": 1, "kind": "feito", "quote": SENT}]})
 MEMORY_REPLY = json.dumps({"language": "pt", "resolved": [], "still_open": [], "changed": [], "new_items": [], "watch": []})
 
 
@@ -671,8 +780,11 @@ async def _meeting(store: SqliteStore, lines: tuple[str, ...] = (SENT, FILLER, P
     return current, task
 
 
-def _service(store: SqliteStore, llm: FakeLlm) -> task_autodone.TaskAutoDone:
-    return task_autodone.TaskAutoDone(llm, store, BriefService(store))
+NOTHING = task_autodone.AutoDoneResult([], [])
+
+
+def _service(store: SqliteStore, llm: FakeLlm, *, light: bool = False) -> task_autodone.TaskAutoDone:
+    return task_autodone.TaskAutoDone(llm, store, BriefService(store), light=lambda: light)
 
 
 def _wire(app, llm: FakeLlm):
@@ -699,7 +811,7 @@ async def test_run_ticks_the_task_with_session_and_quote(client: AsyncClient, ap
     current, task = await _meeting(store)
     llm = _ScriptedLlm(DONE_1)
 
-    assert await _service(store, llm).run(current.id) == [task.id]
+    assert await _service(store, llm).run(current.id) == ([task.id], [])
 
     saved = await store.get_task(task.id)
     assert saved is not None and saved.done_at is not None
@@ -721,10 +833,10 @@ async def test_no_candidate_or_no_shared_word_never_calls_the_model(tmp_path) ->
     llm = _ScriptedLlm(DONE_1)
     alone = await _session(store, "Conversa sem tarefas")
     await store.add_segment(_seg(0, SENT, alone.id))
-    assert await _service(store, llm).run(alone.id) == []
+    assert await _service(store, llm).run(alone.id) == NOTHING
 
     current, task = await _meeting(store, lines=(FILLER, "Depois falamos do almoço de sexta."))
-    assert await _service(store, llm).run(current.id) == []
+    assert await _service(store, llm).run(current.id) == NOTHING
     assert llm.calls == []
     saved = await store.get_task(task.id)
     assert saved is not None and saved.done is False
@@ -736,7 +848,7 @@ async def test_a_reopened_task_is_never_ticked_again(tmp_path) -> None:
     current, task = await _meeting(store)
     llm = _ScriptedLlm(DONE_1)
     service = _service(store, llm)
-    assert await service.run(current.id) == [task.id]
+    assert await service.run(current.id) == ([task.id], [])
     await TaskService(store).update(task.id, done=False)
     later = await _session(store, "Semanal Atlas")
     await store.add_segment(_seg(0, SENT, later.id))
@@ -744,7 +856,7 @@ async def test_a_reopened_task_is_never_ticked_again(tmp_path) -> None:
 
     for session in (current, later):
         assert task.id not in [item.id for item in await task_autodone.load_candidates(store, BriefService(store), session.id)]
-        assert await service.run(session.id) == []
+        assert await service.run(session.id) == NOTHING
     assert llm.calls == []
     saved = await store.get_task(task.id)
     assert saved is not None and (saved.done, saved.done_auto, saved.auto_reopened) == (False, False, True)
@@ -754,7 +866,7 @@ async def test_task_closed_or_removed_during_the_model_call_is_left_alone(tmp_pa
     store = await _store(tmp_path)
     current, task = await _meeting(store)
     gone = await _task(store, "Mandar a proposta revisada", session_id=task.session_id, owner="Você")
-    answer = [{"n": 1, "quote": SENT}, {"n": 2, "quote": SENT}]
+    answer = [{"n": 1, "kind": "feito", "quote": SENT}, {"n": 2, "kind": "feito", "quote": SENT}]
 
     class _Racing(_ScriptedLlm):
         async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
@@ -763,7 +875,7 @@ async def test_task_closed_or_removed_during_the_model_call_is_left_alone(tmp_pa
             await store.delete_task(gone.id)
             return await super().generate_json(prompt, system=system)
 
-    assert await _service(store, _Racing(json.dumps({"done": answer}))).run(current.id) == []
+    assert await _service(store, _Racing(json.dumps({"done": answer}))).run(current.id) == NOTHING
     saved = await store.get_task(task.id)
     assert saved is not None and (saved.done, saved.done_auto, saved.done_quote) == (True, False, None)
     assert await store.get_task(gone.id) is None
@@ -785,7 +897,7 @@ async def test_session_gone_during_the_model_call_ticks_nothing(tmp_path, gone: 
             return await super().generate_json(prompt, system=system)
 
     llm = _Vanishing(DONE_1)
-    assert await _service(store, llm).run(current.id) == []
+    assert await _service(store, llm).run(current.id) == NOTHING
     assert len(llm.asked(TASKS_DONE_SYSTEM)) == 1
     saved = await store.get_task(task.id)
     assert saved is not None and (saved.done, saved.done_quote) == (False, None)
@@ -794,15 +906,15 @@ async def test_session_gone_during_the_model_call_ticks_nothing(tmp_path, gone: 
 async def test_trashed_or_empty_session_does_not_run(tmp_path) -> None:
     # C40, e a borda "transcrição apagada ou vazia".
     store = await _store(tmp_path)
-    current, task = await _meeting(store)
+    current, _ = await _meeting(store)
     llm = _ScriptedLlm(DONE_1)
     await store.purge_transcript(current.id)
-    assert await _service(store, llm).run(current.id) == []
+    assert await _service(store, llm).run(current.id) == NOTHING
 
     current, _ = await _meeting(store)
     await store.set_session_deleted(current.id, datetime.now(tz=UTC))
-    assert await _service(store, llm).run(current.id) == []
-    assert await _service(store, llm).run("sessao-que-nao-existe") == []
+    assert await _service(store, llm).run(current.id) == NOTHING
+    assert await _service(store, llm).run("sessao-que-nao-existe") == NOTHING
     assert llm.calls == []
     assert all(not item.done for item in await store.list_tasks())
 
@@ -815,7 +927,7 @@ async def test_run_logs_counts_and_no_text(tmp_path, caplog) -> None:
 
     [line] = [record.getMessage() for record in caplog.records if record.name == "droidnote.tasks.autodone"]
     assert f"session={current.id} candidates=1 sent=1" in line
-    assert "returned=1 accepted=1 dropped=0 elapsed_ms=" in line
+    assert "returned=1 accepted=1 suggested=0 dropped=0 light=0 elapsed_ms=" in line
     for private in ["proposta", "Acme", "Bruno", "enviei", task.id]:
         assert private not in caplog.text
 
@@ -829,10 +941,11 @@ async def test_auto_summarize_ticks_and_publishes_one_event_before_the_memory(ap
     await auto_summarize(container, current.id)
 
     events = _events(queue)
-    ticked = {"type": "tasks", "session_id": current.id, "auto_done": [task.id]}
+    ticked = {"type": "tasks", "session_id": current.id, "auto_done": [task.id], "suggested": []}
     assert [event for event in events if "auto_done" in event] == [ticked]
     kinds = [(event["type"], event.get("status")) for event in events]
-    assert kinds == [("summary", "start"), ("tasks", None), ("memory", "start"), ("memory", "done"), ("summary", "done"), ("tasks", None)]
+    # A ata avisa que está pronta antes do passo das tarefas: a pessoa não espera o motor por uma sugestão.
+    assert kinds == [("summary", "start"), ("summary", "done"), ("tasks", None), ("memory", "start"), ("memory", "done"), ("tasks", None)]
     assert events[-1] == {"type": "tasks", "session_id": current.id}  # o evento antigo segue igual
 
     memory = await container.memory.recall(current.id)
@@ -849,7 +962,7 @@ async def test_auto_summarize_that_ticks_nothing_publishes_no_auto_done(app) -> 
     await auto_summarize(container, current.id)
 
     assert len(llm.asked(TASKS_DONE_SYSTEM)) == 1
-    assert all("auto_done" not in event for event in _events(queue))
+    assert all("auto_done" not in event and "suggested" not in event for event in _events(queue))
     saved = await container.store.get_task(task.id)
     assert saved is not None and saved.done is False
 
@@ -916,7 +1029,26 @@ async def test_timeout_covers_the_model_call_only_so_a_slow_save_still_publishes
 
     saved = await container.store.get_task(task.id)
     assert saved is not None and (saved.done, saved.done_auto) == (True, True)
-    assert {"type": "tasks", "session_id": current.id, "auto_done": [task.id]} in _events(queue)
+    assert {"type": "tasks", "session_id": current.id, "auto_done": [task.id], "suggested": []} in _events(queue)
+
+
+async def test_summary_done_does_not_wait_for_the_task_step(app) -> None:
+    # Revisão de S1c: com a chamada ao motor em quase toda reunião, "summary done" sai antes dela.
+    seen: list[list[tuple[str, str | None]]] = []
+
+    class _Watching(_ScriptedLlm):
+        async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
+            if system == TASKS_DONE_SYSTEM:
+                seen.append([(event["type"], event.get("status")) for event in _events(queue)])
+            return await super().generate_json(prompt, system=system)
+
+    container = _wire(app, _Watching(DONE_1))
+    current, _ = await _meeting(container.store)
+    queue = await container.bus.subscribe()
+
+    await auto_summarize(container, current.id)
+
+    assert seen == [[("summary", "start"), ("summary", "done")]]
 
 
 async def test_finish_session_without_auto_summary_ends_with_speakers_done(app) -> None:
@@ -1044,3 +1176,169 @@ async def test_sentence_leaves_with_the_speech(tmp_path) -> None:
         assert saved.done_session_id == (None if gone == "delete" else source.id)
         kept = await store.get_task(confirmed.id)  # confirmada a partir da sugestão: segue feita, sem a frase
         assert kept is not None and (kept.done, kept.done_quote) == (True, None)
+
+
+# ------------------------------------------------------------- B9: o passo grava tique e sugestão
+
+OTHER = "O Bruno enviou a proposta da Acme ontem à noite."
+
+
+def _answer(*entries: tuple[int, str, str]) -> str:
+    return json.dumps({"done": [{"n": n, "kind": kind, "quote": quote} for n, kind, quote in entries]})
+
+
+async def _said(store: SqliteStore, session: Session, lines: list[tuple[str | None, str]]) -> None:
+    for index, (who, text) in enumerate(lines):
+        await store.add_segment(_seg(index, text, session.id, speaker_id=who))
+
+
+async def _team_meeting(store: SqliteStore) -> tuple[Session, TaskItem, TaskItem, str]:
+    """A dona do microfone diz que enviou a proposta dela; a Carla conta que o Bruno renovou o contrato."""
+    carla = await store.create_person("Carla Dias")
+    previous = await _session(store, "Semanal Atlas", days_ago=7)
+    mine = await _task(store, "Enviar a proposta para a Acme", session_id=previous.id, owner="Você")
+    his = await _task(store, "Renovar o contrato do servidor", session_id=previous.id, owner="Bruno")
+    current = await _session(store, "Semanal Atlas")
+    told = "O Bruno renovou o contrato do servidor na segunda."
+    await _said(store, current, [(None, SENT), (carla.id, told)])
+    return current, mine, his, told
+
+
+async def test_run_saves_a_suggestion_and_changes_no_done(client: AsyncClient, app) -> None:
+    # C48.
+    store = app.state.container.store
+    current, mine, his, told = await _team_meeting(store)
+    numbers = {task.id: n for n, task in enumerate(await task_autodone.load_candidates(store, BriefService(store), current.id), 1)}
+    llm = _ScriptedLlm(_answer((numbers[his.id], "feito", told)))
+
+    assert await _service(store, llm).run(current.id) == ([], [his.id])
+
+    saved = await store.get_task(his.id)
+    assert saved is not None and saved.done_at is None
+    assert (saved.done, saved.done_auto, saved.done_suggested) == (False, False, True)
+    assert (saved.done_session_id, saved.done_quote, saved.auto_reopened) == (current.id, told, False)
+    assert await store.get_task(mine.id) == mine
+    [row] = [row for row in (await client.get("/tasks", headers=auth())).json() if row["id"] == his.id]
+    assert (row["done"], row["done_suggested"], row["done_session_title"], row["done_quote"]) == (False, True, "Semanal Atlas", told)
+
+
+async def test_light_model_turns_the_owner_tick_into_a_suggestion(tmp_path) -> None:
+    # C49: caso (a) de C47 no modelo local leve.
+    store = await _store(tmp_path)
+    current, task = await _meeting(store)
+
+    assert await _service(store, _ScriptedLlm(DONE_1), light=True).run(current.id) == ([], [task.id])
+
+    saved = await store.get_task(task.id)
+    assert saved is not None and (saved.done, saved.done_auto, saved.done_suggested, saved.done_quote) == (False, False, True, SENT)
+
+
+async def test_light_is_read_before_the_model_call(tmp_path) -> None:
+    # Quem respondeu é quem é julgado: trocar de motor durante a chamada não promove a resposta do leve.
+    store = await _store(tmp_path)
+    current, task = await _meeting(store)
+    engine = {"light": True}
+
+    class _Switching(_ScriptedLlm):
+        async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
+            engine["light"] = False
+            return await super().generate_json(prompt, system=system)
+
+    service = task_autodone.TaskAutoDone(_Switching(DONE_1), store, BriefService(store), light=lambda: engine["light"])
+    assert await service.run(current.id) == ([], [task.id])
+
+
+def test_main_wires_the_light_rule() -> None:
+    # C49, estático.
+    source = (Path(task_autodone.__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+    assert "TaskAutoDone(llm, store, brief, light=lambda: is_light_model(llm.is_cloud, llm.local.model))" in source
+
+
+async def test_one_event_carries_ticks_and_suggestions(app) -> None:
+    # C54.
+    container = _wire(app, llm := _ScriptedLlm())
+    store = container.store
+    current, mine, his, told = await _team_meeting(store)
+    numbers = {task.id: n for n, task in enumerate(await task_autodone.load_candidates(store, BriefService(store), current.id), 1)}
+    llm.done = _answer((numbers[mine.id], "feito", SENT), (numbers[his.id], "feito", told))
+    queue = await container.bus.subscribe()
+
+    await auto_summarize(container, current.id)
+
+    carried = [event for event in _events(queue) if "auto_done" in event or "suggested" in event]
+    assert carried == [{"type": "tasks", "session_id": current.id, "auto_done": [mine.id], "suggested": [his.id]}]
+
+
+async def test_suggestions_only_publish_an_empty_auto_done(app) -> None:
+    # C54, segunda linha.
+    container = _wire(app, llm := _ScriptedLlm())
+    current, _, his, told = await _team_meeting(container.store)
+    candidates = await task_autodone.load_candidates(container.store, BriefService(container.store), current.id)
+    llm.done = _answer(([task.id for task in candidates].index(his.id) + 1, "feito", told))
+    queue = await container.bus.subscribe()
+
+    await auto_summarize(container, current.id)
+
+    carried = [event for event in _events(queue) if "auto_done" in event or "suggested" in event]
+    assert carried == [{"type": "tasks", "session_id": current.id, "auto_done": [], "suggested": [his.id]}]
+
+
+@pytest.mark.parametrize("later", ["owner", "other", "silent"])
+async def test_a_later_call_ticks_replaces_or_leaves_a_pending_suggestion(tmp_path, later: str) -> None:
+    # C55.
+    store = await _store(tmp_path)
+    bruno = await store.create_person("Bruno Lima")
+    origin = await _session(store, "Kickoff", days_ago=14)
+    first = await _session(store, "Semanal Atlas", days_ago=7)
+    task = await _task(store, "Enviar a proposta para a Acme", session_id=origin.id, owner="Bruno")
+    task = await store.save_task(replace(task, done_suggested=True, done_session_id=first.id, done_quote=QUOTE))
+    second = await _session(store, "Semanal Atlas")
+    await store.set_session_participants(second.id, [bruno.id])
+    await _said(store, second, [(bruno.id, SENT), (None, OTHER)])
+    reply = {"owner": _answer((1, "feito", SENT)), "other": _answer((1, "feito", OTHER)), "silent": '{"done": []}'}[later]
+
+    result = await _service(store, _ScriptedLlm(reply)).run(second.id)
+
+    saved = await store.get_task(task.id)
+    assert saved is not None
+    state = (saved.done, saved.done_auto, saved.done_suggested, saved.done_session_id, saved.done_quote)
+    if later == "owner":
+        assert result == ([task.id], []) and state == (True, True, False, second.id, SENT)
+    elif later == "other":
+        assert result == ([], [task.id]) and state == (False, False, True, second.id, OTHER)
+    else:
+        assert result == NOTHING and saved == task
+
+
+async def test_dismissed_during_the_model_call_is_left_alone(tmp_path) -> None:
+    store = await _store(tmp_path)
+    current, task = await _meeting(store)
+
+    class _Racing(_ScriptedLlm):
+        async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
+            await store.save_task(replace(task, auto_reopened=True))  # "Não foi" enquanto o motor pensa
+            return await super().generate_json(prompt, system=system)
+
+    assert await _service(store, _Racing(_answer((1, "parcial", SENT)))).run(current.id) == NOTHING
+    saved = await store.get_task(task.id)
+    assert saved is not None and (saved.done_suggested, saved.done_quote) == (False, None)
+
+
+async def test_run_log_has_suggested_and_light_and_no_text(tmp_path, caplog) -> None:
+    # C56, parte do log e do pedido.
+    store = await _store(tmp_path)
+    current, task = await _meeting(store)
+    llm = _ScriptedLlm(DONE_1)
+    with caplog.at_level("INFO", logger="droidnote"):
+        await _service(store, llm, light=True).run(current.id)
+
+    [line] = [record.getMessage() for record in caplog.records if record.name == "droidnote.tasks.autodone"]
+    assert "returned=1 accepted=0 suggested=1 dropped=0 light=1 elapsed_ms=" in line
+    for private in ["proposta", "Acme", "enviei", "Você", task.id]:
+        assert private not in caplog.text
+    [(system, prompt)] = llm.calls
+    assert system == TASKS_DONE_SYSTEM and '"kind"' in prompt
+    block = prompt.split("Tarefas e trechos desta reunião:\n", 1)[1]
+    assert len(block) <= task_autodone.MAX_EVIDENCE_CHARS
+    for secret in [task.id, current.id, task.session_id]:
+        assert secret not in prompt

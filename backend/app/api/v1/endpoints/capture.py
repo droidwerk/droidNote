@@ -149,15 +149,25 @@ async def finish_session(container: AppContainer, session_id: str) -> None:
 
 
 async def auto_tick(container: AppContainer, session_id: str) -> None:
-    """Ata pronta: tarefas antigas que a conversa deu como feitas são marcadas. Falha aqui nunca segura a ata."""
+    """Ata pronta: tarefas antigas que a conversa deu como feitas são marcadas ou sugeridas.
+
+    Falha aqui nunca segura a ata.
+    """
     service = container.autodone
     if service is None:
         return
     try:
         # O limite de tempo (task_autodone.AUTO_TICK_TIMEOUT_S) vale para a chamada ao motor, dentro do serviço.
-        ticked = await service.run(session_id)
-        if ticked:
-            await container.bus.publish({"type": "tasks", "session_id": session_id, "auto_done": ticked})
+        result = await service.run(session_id)
+        if result.ticked or result.suggested:
+            await container.bus.publish(
+                {
+                    "type": "tasks",
+                    "session_id": session_id,
+                    "auto_done": result.ticked,
+                    "suggested": result.suggested,
+                }
+            )
     except Exception as exc:
         # Só o tipo do erro: a mensagem do motor pode trazer texto da conversa.
         log.warning("auto tick skipped session=%s error=%s", session_id, type(exc).__name__)
@@ -201,7 +211,9 @@ async def auto_summarize(container: AppContainer, session_id: str) -> None:
         log.exception("auto summary failed session=%s", session_id)
         await container.bus.publish({"type": "summary", "status": "error", "session_id": session_id})
         return
+    # A ata já está salva: o aviso sai antes do passo das tarefas, que chama o motor em quase toda
+    # reunião (até task_autodone.AUTO_TICK_TIMEOUT_S) e na maior parte das vezes só traz sugestão.
+    await container.bus.publish({"type": "summary", "status": "done", "session_id": session_id})
     await auto_tick(container, session_id)  # antes da memória: ela compara com as tarefas já marcadas
     await compare_memory(container, session_id)
-    await container.bus.publish({"type": "summary", "status": "done", "session_id": session_id})
     await container.bus.publish({"type": "tasks", "session_id": session_id})

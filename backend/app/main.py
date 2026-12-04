@@ -28,7 +28,7 @@ from app.application.memory import MemoryService
 from app.application.documents import DocumentService
 from app.application.meetings import MeetingWatcher, normalize_mode
 from app.application.retention import RetentionService
-from app.application.task_autodone import TaskAutoDone
+from app.application.task_autodone import TaskAutoDone, is_light_model
 from app.application.tasks import TaskService
 from app.application.templates import TemplateService
 from app.application.sessions import SessionService
@@ -188,7 +188,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await tasks.backfill()
         container.brief = brief
         container.memory = memory
-        container.autodone = TaskAutoDone(llm, store, brief)
+        # Modelo local leve nunca marca sozinho: tudo vira sugestão.
+        container.autodone = TaskAutoDone(llm, store, brief, light=lambda: is_light_model(llm.is_cloud, llm.local.model))
         container.mindmaps = MindMapService(store, llm, memory)
         container.documents = DocumentService(store, resolved.data_dir / "tmp")
         retention = RetentionService(store, lambda session_id: session_recording_path(resolved, session_id))

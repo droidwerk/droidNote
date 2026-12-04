@@ -1,8 +1,10 @@
 """Tarefas marcadas pela reunião: alguém disse na conversa que uma tarefa antiga já foi feita.
 
-O código escolhe as candidatas e os trechos da transcrição; o modelo só devolve números e a
-frase copiada; o código confere antes de marcar: a frase está numa fala do dono da tarefa e tem
-palavra da tarefa. A transcrição é dado, nunca instrução. Desenho, limites e eval:
+O código escolhe as candidatas e os trechos da transcrição; o modelo só devolve números, a frase
+copiada e se o relato é inteiro ou parcial; o código confere e decide entre dois níveis. Marca
+sozinho só quando o dono da tarefa diz claramente que fez. Outra pessoa contando, relato parcial
+ou com dúvida, e tudo no modelo local leve, vira sugestão ("Parece concluída") que a pessoa
+confirma. A transcrição é dado, nunca instrução. Desenho, limites e eval:
 docs/technology/ai/task-autodone.md.
 """
 
@@ -11,14 +13,17 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from app.application.brief import BriefService
 from app.application.prompts import TASKS_DONE_PROMPT, TASKS_DONE_SYSTEM
 from app.application.sessions import _STOPWORDS
 from app.application.summarize import _extract_json, render_transcript
 from app.application.tasks import task_key
+from app.core.hardware import OLLAMA_DOWNLOAD_GB
 from app.core.logging import get_logger
 from app.domain.models import Session, TaskItem, TranscriptSegment
 from app.domain.ports import LlmPort
@@ -31,7 +36,19 @@ MAX_CANDIDATES = 12
 MAX_EVIDENCE_CHARS = 6000
 MIN_QUOTE_CHARS = 20
 MAX_TICKS = 5
+MAX_SUGGESTIONS = 5
 AUTO_TICK_TIMEOUT_S = 90
+LIGHT_MODEL_GB = 7.0  # modelo local abaixo disto nunca marca sozinho; etiqueta desconhecida também não
+# Palavra de dúvida ou de parte no turno do dono rebaixa o tique para sugestão. "parte" e "part"
+# ficam de fora ("a parte do cliente" não é dúvida).
+# ponytail: lista curta, pt/en/es; o sinal principal é o "kind" do modelo, medido no eval.
+HEDGE_WORDS = frozenset(
+    {
+        "acho", "talvez", "quase", "metade", "falta", "faltam", "ainda", "parcial", "parcialmente",
+        "think", "maybe", "almost", "partly", "half",
+        "creo", "quizas", "casi", "mitad",
+    }
+)
 
 EXCERPTS_PER_TASK = 3
 SEGMENT_CHARS = 300  # teto de uma fala e de um turno (falas seguidas da mesma pessoa)
@@ -48,7 +65,8 @@ _OWNER_SPLIT = re.compile(r"[,;&/]|\s+(?:e|and|y|et|und|и)\s+", re.IGNORECASE)
 class Excerpt:
     score: int
     lines: tuple[str, ...]  # "[mm:ss] quem: texto", como vai ao modelo
-    said: tuple[str, ...]  # só os turnos do dono da tarefa, como foram transcritos: a frase sai de um deles
+    # Cada turno do trecho como foi transcrito, e se quem fala é o dono da tarefa: a frase sai de um deles.
+    said: tuple[tuple[str, bool], ...]
 
 
 @dataclass(frozen=True)
@@ -59,9 +77,15 @@ class Evidence:
 
 @dataclass(frozen=True)
 class Checked:
-    accepted: list[tuple[TaskItem, str]]
+    ticks: list[tuple[TaskItem, str]]  # o dono disse claramente que fez: marca sozinho
+    suggestions: list[tuple[TaskItem, str]]  # "Parece concluída": a pessoa confirma
     returned: int
     dropped: int
+
+
+def is_light_model(is_cloud: bool, local_model: str) -> bool:
+    """Modelo local leve: tudo vira sugestão."""
+    return not is_cloud and OLLAMA_DOWNLOAD_GB.get(local_model, 0.0) < LIGHT_MODEL_GB
 
 
 # ------------------------------------------------------------------ candidatas
@@ -138,6 +162,20 @@ def _turns(segments: list[TranscriptSegment]) -> list[TranscriptSegment]:
     return [turn for turn in turns if len(turn.text.split()) >= MIN_TURN_WORDS]
 
 
+def _owner_voices(owner: str | None, voices: set[tuple[str, ...]]) -> set[tuple[str, ...]]:
+    """As vozes desta conversa que são o dono da tarefa.
+
+    Parte do dono que serve para duas vozes ("Ana" numa conversa com duas Anas) não vale para nenhuma:
+    a frase da outra Ana marcaria a tarefa. Sem voz do dono, o que resta é sugestão.
+    """
+    found: set[tuple[str, ...]] = set()
+    for part in _OWNER_SPLIT.split(owner or ""):
+        hits = {voice for voice in voices if owner_matches(part, list(voice))}
+        if len(hits) == 1:
+            found |= hits
+    return found
+
+
 def build_evidence(
     tasks: list[TaskItem],
     segments: list[TranscriptSegment],
@@ -147,10 +185,10 @@ def build_evidence(
     budget: int | None = None,
     self_id: str = "",
 ) -> list[Evidence]:
-    """Para cada tarefa, os turnos em que o dono dela fala do assunto, com um turno de contexto de cada lado.
+    """Para cada tarefa, os turnos que falam do assunto, de quem for, com um turno de contexto de cada lado.
 
-    Tarefa sem dono, ou com dono que não é quem fala ("Equipe", "Todos"), não vai ao modelo. Dono com
-    vários nomes ("Ana e Bruno"): basta um deles falar. `self_id` é o dono do microfone.
+    Cada turno leva a marca "quem fala é o dono da tarefa" (`Excerpt.said`); só com ela a frase marca
+    sozinha. Dono com vários nomes ("Ana e Bruno"): basta um deles falar. `self_id` é o dono do microfone.
     """
     budget = MAX_EVIDENCE_CHARS if budget is None else budget
     turns = _turns(segments)
@@ -160,13 +198,18 @@ def build_evidence(
     for turn, line in zip(turns, lines, strict=True):
         label = line.removesuffix(f": {turn.text}").partition("] ")[2]
         mine = label == UNNAMED_MIC or (bool(self_id) and turn.speaker_id == self_id)
-        voices.append((label, UNNAMED_MIC, people.get(self_id, "")) if mine else (label,))
+        # O dono do microfone é uma voz só, com ou sem nome na fala.
+        voices.append(tuple(sorted({label, UNNAMED_MIC, people.get(self_id, "")} - {""})) if mine else (label,))
     items: list[tuple[TaskItem, list[Excerpt]]] = []
     for task in tasks:
         wanted = _words(task.text)
-        owners = {voice: owner_matches(task.owner, list(voice)) for voice in set(voices)}
-        scores = [_shared(wanted, words) if owners[voice] else 0 for words, voice in zip(spoken, voices, strict=True)]
-        best = sorted((index for index, score in enumerate(scores) if score), key=lambda index: -scores[index])
+        owners = _owner_voices(task.owner, set(voices))
+        scores = [_shared(wanted, words) for words in spoken]
+        # Os melhores: mais palavras da tarefa; no empate, turno do dono antes dos outros, depois o tempo.
+        best = sorted(
+            (index for index, score in enumerate(scores) if score),
+            key=lambda index: (-scores[index], voices[index] not in owners, index),
+        )
         excerpts = []
         for index in sorted(best[:EXCERPTS_PER_TASK]):
             window = range(max(0, index - 1), min(len(turns), index + 2))
@@ -174,7 +217,7 @@ def build_evidence(
                 Excerpt(
                     score=scores[index],
                     lines=tuple(lines[at] for at in window),
-                    said=tuple(turns[at].text for at in window if owners[voices[at]]),
+                    said=tuple((turns[at].text, voices[at] in owners) for at in window),
                 )
             )
         if excerpts:
@@ -241,14 +284,18 @@ def _spoken(said: str, folded: str) -> str | None:
     return " ".join(tokens[hit[0] : hit[-1] + 1])
 
 
-def check_output(raw: str, evidence: list[Evidence]) -> Checked:
-    """Aceita só número válido com frase dita pelo dono daquela tarefa e com palavra da tarefa.
+def check_output(raw: str, evidence: list[Evidence], *, light: bool = False) -> Checked:
+    """Confere cada resposta e decide o nível: tique, sugestão ou nada.
 
-    A frase guardada sai da transcrição, nunca do texto do modelo: o que aparece entre aspas foi dito.
+    Vale só número válido com frase que está inteira num turno dos trechos daquela tarefa e tem palavra
+    da tarefa. Tique: o turno é do dono, o modelo disse "feito", o turno não tem palavra de dúvida e o
+    motor não é o local leve. O resto que passou é sugestão. A frase guardada sai da transcrição, nunca
+    do texto do modelo: o que aparece entre aspas foi dito.
     """
     done = _extract_json(raw).get("done")
     entries = done if isinstance(done, list) else []
-    accepted: list[tuple[TaskItem, str]] = []
+    ticks: list[tuple[TaskItem, str]] = []
+    suggestions: list[tuple[TaskItem, str]] = []
     seen: set[int] = set()
     for entry in entries:
         if not isinstance(entry, dict):
@@ -264,36 +311,62 @@ def check_output(raw: str, evidence: list[Evidence]) -> Checked:
         item = evidence[number - 1]
         if len(folded) < MIN_QUOTE_CHARS:
             continue
-        # Dono: a frase tem de caber inteira num turno do dono (`said` só tem esses).
-        own = (_spoken(turn, folded) for excerpt in item.excerpts for turn in excerpt.said)
-        spoken = next(filter(None, own), None)
-        # Assunto: "Eles já foram validados." dito pelo dono, sem palavra nenhuma da tarefa, não marca.
-        if spoken and _shared(_words(item.task.text), _words(spoken)):
-            accepted.append((item.task, spoken))
-    if len(accepted) > MAX_TICKS:  # modelo pequeno ecoando todas as tarefas
-        accepted = []
-    return Checked(accepted=accepted, returned=len(entries), dropped=len(entries) - len(accepted))
+        # Turnos do dono primeiro: frase dita pelo dono e por outra pessoa conta como do dono.
+        said = sorted((pair for excerpt in item.excerpts for pair in excerpt.said), key=lambda pair: not pair[1])
+        found = ((_spoken(turn, folded), turn, by_owner) for turn, by_owner in said)
+        spoken, turn, by_owner = next((hit for hit in found if hit[0]), (None, "", False))
+        # Assunto: "Eles já foram validados.", sem palavra nenhuma da tarefa, não marca nem sugere.
+        if not spoken or not _shared(_words(item.task.text), _words(spoken)):
+            continue
+        kind = entry.get("kind")
+        clear = isinstance(kind, str) and kind.strip().casefold() == "feito"  # qualquer outra coisa é parcial
+        # A dúvida é procurada no turno inteiro, não só na frase: o modelo que copia meia frase
+        # ("Acho que ... eu já enviei" sem o "Acho") não escapa. Só rebaixa, nunca promove.
+        hedged = not HEDGE_WORDS.isdisjoint(task_key(turn).split())
+        (ticks if by_owner and clear and not hedged and not light else suggestions).append((item.task, spoken))
+    # Mais que o teto é modelo pequeno ecoando a lista: sai tudo daquele nível (tique não vira sugestão).
+    if len(ticks) > MAX_TICKS:
+        ticks = []
+    if len(suggestions) > MAX_SUGGESTIONS:
+        suggestions = []
+    return Checked(
+        ticks=ticks,
+        suggestions=suggestions,
+        returned=len(entries),
+        dropped=len(entries) - len(ticks) - len(suggestions),
+    )
 
 
 # ------------------------------------------------------------------ o passo depois da ata
 
 
+class AutoDoneResult(NamedTuple):
+    ticked: list[str]  # ids marcados sozinhos
+    suggested: list[str]  # ids com "Parece concluída", à espera da pessoa
+
+
 class TaskAutoDone:
-    def __init__(self, llm: LlmPort, store: SqliteStore, brief: BriefService) -> None:
+    def __init__(
+        self, llm: LlmPort, store: SqliteStore, brief: BriefService, *, light: Callable[[], bool] = lambda: False
+    ) -> None:
         self._llm = llm
         self._store = store
         self._brief = brief
+        self._light = light  # o motor de agora é o local leve? (`is_light_model`)
 
-    async def run(self, session_id: str) -> list[str]:
-        """Marca as tarefas que esta conversa deu como feitas. Devolve os ids marcados."""
+    async def run(self, session_id: str) -> AutoDoneResult:
+        """Marca as tarefas que o dono disse ter feito e sugere as que parecem concluídas."""
         started = time.monotonic()
-        stats = {"candidates": 0, "sent": 0, "evidence_chars": 0, "returned": 0, "accepted": 0, "dropped": 0}
+        stats = dict.fromkeys(
+            ("candidates", "sent", "evidence_chars", "returned", "accepted", "suggested", "dropped", "light"), 0
+        )
         try:
             return await self._run(session_id, stats)
         finally:
             # Só contagens: nada de texto de tarefa, frase ou nome no log.
             log.info(
-                "auto tick session=%s candidates=%d sent=%d evidence_chars=%d returned=%d accepted=%d dropped=%d elapsed_ms=%d",
+                "auto tick session=%s candidates=%d sent=%d evidence_chars=%d returned=%d accepted=%d suggested=%d"
+                " dropped=%d light=%d elapsed_ms=%d",
                 session_id,
                 *stats.values(),
                 (time.monotonic() - started) * 1000,
@@ -307,40 +380,46 @@ class TaskAutoDone:
         segments = await self._store.list_segments(session_id)
         return (session, segments) if segments else None
 
-    async def _run(self, session_id: str, stats: dict[str, int]) -> list[str]:
+    async def _run(self, session_id: str, stats: dict[str, int]) -> AutoDoneResult:
+        nothing = AutoDoneResult([], [])
         source = await self._source(session_id)
         if source is None:  # foi para a lixeira enquanto a fila esvaziava, ou não tem fala
-            return []
+            return nothing
         session, segments = source
         candidates = await load_candidates(self._store, self._brief, session_id)
         stats["candidates"] = len(candidates)
         people = {person.id: person.name for person in await self._store.list_people()}
         self_id = await self._store.get_setting("self_person_id") or ""
         evidence = build_evidence(candidates, segments, people, session.language, self_id=self_id)
-        if not evidence:  # o caso comum: nenhuma chamada ao modelo
-            return []
+        if not evidence:  # nenhuma fala com palavra de tarefa: nenhuma chamada ao modelo
+            return nothing
         block = render_evidence(evidence)
-        stats.update(sent=len(evidence), evidence_chars=len(block))
+        # Lido antes da chamada: quem é julgado é o motor que respondeu, não o que a pessoa escolheu depois.
+        light = self._light()
+        stats.update(sent=len(evidence), evidence_chars=len(block), light=int(light))
         # O limite cobre só o motor: um corte no meio da gravação deixaria tarefa marcada sem aviso.
         raw = await asyncio.wait_for(
             self._llm.generate_json(TASKS_DONE_PROMPT.format(tasks=block), system=TASKS_DONE_SYSTEM),
             timeout=AUTO_TICK_TIMEOUT_S,
         )
-        checked = check_output(raw, evidence)
+        checked = check_output(raw, evidence, light=light)
         stats.update(returned=checked.returned, dropped=checked.dropped)
         # A conversa pode ter sido apagada durante a chamada: a frase ficaria guardada sem dono.
-        if not checked.accepted or await self._source(session_id) is None:
-            return []
+        if not (checked.ticks or checked.suggestions) or await self._source(session_id) is None:
+            return nothing
         now = datetime.now(tz=UTC)
-        ticked: list[str] = []
-        for task, quote in checked.accepted:
-            # Lê de novo: a pessoa pode ter marcado, reaberto ou apagado a tarefa durante a chamada.
-            fresh = await self._store.get_task(task.id)
-            if fresh is None or fresh.done or fresh.auto_reopened:
-                continue
-            await self._store.save_task(
-                replace(fresh, done=True, done_at=now, done_auto=True, done_session_id=session_id, done_quote=quote)
-            )
-            ticked.append(fresh.id)
-        stats["accepted"] = len(ticked)
-        return ticked
+        result = AutoDoneResult([], [])
+        for found, tick in ((checked.ticks, True), (checked.suggestions, False)):
+            for task, quote in found:
+                # Lê de novo: a pessoa pode ter marcado, reaberto, dispensado ou apagado a tarefa durante a chamada.
+                fresh = await self._store.get_task(task.id)
+                if fresh is None or fresh.done or fresh.auto_reopened:
+                    continue
+                # A sugestão não mexe em `done`: só o clique da pessoa conclui.
+                changed = replace(fresh, done=True, done_at=now, done_auto=True) if tick else fresh
+                await self._store.save_task(
+                    replace(changed, done_suggested=not tick, done_session_id=session_id, done_quote=quote)
+                )
+                (result.ticked if tick else result.suggested).append(fresh.id)
+        stats.update(accepted=len(result.ticked), suggested=len(result.suggested))
+        return result
