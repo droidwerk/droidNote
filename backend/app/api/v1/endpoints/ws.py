@@ -3,11 +3,29 @@ from __future__ import annotations
 from fastapi import WebSocket, WebSocketDisconnect
 
 from app.api.v1.deps import get_container
+from app.application.setup import advisor_mode
 from app.core.config import get_settings
 
 from fastapi import APIRouter
 
 router = APIRouter(tags=["realtime"])
+
+
+async def hello_payload(container) -> dict:
+    state = container.capture.state
+    return {
+        "type": "hello",
+        "recording": state.recording,
+        "session_id": state.session_id,
+        "started_at": state.started_at.isoformat() if state.started_at else None,
+        "paused": state.paused,
+        "paused_ms": state.paused_ms,
+        "paused_at": state.paused_at.isoformat() if state.paused_at else None,
+        # Janela aberta depois da pergunta ainda recebe o alerta pendente.
+        "idle_alert": container.capture.idle_alert,
+        # S2 acrescenta session_id e comments.
+        "advisor": {"mode": await advisor_mode(container.store)},
+    }
 
 
 @router.websocket("/ws/transcript")
@@ -29,20 +47,7 @@ async def transcript_socket(websocket: WebSocket, token: str | None = None) -> N
     container = get_container(websocket.app)
     queue = await container.bus.subscribe()
     try:
-        state = container.capture.state
-        await websocket.send_json(
-            {
-                "type": "hello",
-                "recording": state.recording,
-                "session_id": state.session_id,
-                "started_at": state.started_at.isoformat() if state.started_at else None,
-                "paused": state.paused,
-                "paused_ms": state.paused_ms,
-                "paused_at": state.paused_at.isoformat() if state.paused_at else None,
-                # Janela aberta depois da pergunta ainda recebe o alerta pendente.
-                "idle_alert": container.capture.idle_alert,
-            }
-        )
+        await websocket.send_json(await hello_payload(container))
         while True:
             event = await queue.get()
             await websocket.send_json(event)

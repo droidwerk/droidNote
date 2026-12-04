@@ -34,6 +34,13 @@ OLLAMA_DOWNLOAD_GB: dict[str, float] = {
     "gemma3:12b": 8.1,
 }
 VRAM_TURBO_GB = 6.0
+# Hipótese até o gate G2 medir: abaixo disso o modelo sugerido já é o leve.
+ADVISOR_MIN_RAM_GB = 16.0
+
+
+def advisor_heavy(ram_gb: float, vram: float, cuda: bool) -> bool:
+    """Modelo local ao lado da transcrição ao vivo pesa neste PC. RAM desconhecida (0) não avisa."""
+    return (not cuda) or vram < VRAM_TURBO_GB or (0 < ram_gb < ADVISOR_MIN_RAM_GB)
 
 
 def total_ram_gb() -> float:

@@ -672,6 +672,9 @@ class SettingsOut(BaseModel):
     calendar_auto_record_offer: bool = False
     # Agenda só livre/ocupado: gravar esses blocos também. Só o usuário liga.
     calendar_record_busy: bool = False
+    # Conselheiro: vem desligado. advisor_heavy é só leitura (modelo local pesa neste PC).
+    advisor_mode: Literal["off", "ask", "auto", "quiet"] = "off"
+    advisor_heavy: bool = False
 
 
 class SettingsIn(BaseModel):
@@ -701,6 +704,7 @@ class SettingsIn(BaseModel):
     silence_alert: bool | None = None
     calendar_auto_record: bool | None = None
     calendar_record_busy: bool | None = None
+    advisor_mode: Literal["off", "ask", "auto", "quiet"] | None = None
 
 
 class TestKeyIn(BaseModel):

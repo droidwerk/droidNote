@@ -120,6 +120,8 @@ class ChatService:
         self._llm = llm
         self._store = store
         self._memory = memory
+        # Respostas em andamento (todas as telas). A pergunta da gravação espera a anterior.
+        self.active = 0
 
     async def list_chats(self) -> list[Chat]:
         return await self._store.list_chats()

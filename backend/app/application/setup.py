@@ -20,7 +20,9 @@ from app.core.hardware import (
     OLLAMA_DOWNLOAD_GB,
     OLLAMA_INSTALLER_GB,
     WHISPER_DOWNLOAD_GB,
+    advisor_heavy,
     available_ram_gb,
+    cuda_usable,
     gpu_name,
     disk_has_room,
     estimate_download_gb,
@@ -40,8 +42,15 @@ from app.infrastructure.llm.router import LlmRouter, normalize_provider
 from app.schemas.api import BootstrapIn, SettingsIn, SettingsOut
 
 UNATTENDED_FILE = "unattended.json"
+ADVISOR_MODES = ("off", "ask", "auto", "quiet")
 
 log = get_logger("setup")
+
+
+async def advisor_mode(store: SessionRepository) -> str:
+    """Modo do Conselheiro gravado; ausente ou desconhecido vale "off" (vem desligado)."""
+    mode = await store.get_setting("advisor_mode")
+    return mode if mode in ADVISOR_MODES else "off"
 
 
 async def migrate_cloud_model_setting(
@@ -92,6 +101,15 @@ class SetupService:
         self._whisper_status = self._whisper_component()
         self._task: asyncio.Task[None] | None = None
         self._preload_task: asyncio.Task[None] | None = None
+        # vram_gb() roda nvidia-smi (até 3 s): mede uma vez por processo.
+        self._advisor_heavy_pc: bool | None = None
+
+    def _advisor_heavy(self) -> bool:
+        if self._settings.provider != "neste_pc":
+            return False
+        if self._advisor_heavy_pc is None:
+            self._advisor_heavy_pc = advisor_heavy(total_ram_gb(), vram_gb(), cuda_usable())
+        return self._advisor_heavy_pc
 
     @property
     def asr(self) -> AsrPort:
@@ -610,6 +628,8 @@ class SetupService:
             await self._store.set_setting("calendar_auto_record_offer", "0")
         if payload.calendar_record_busy is not None:
             await self._store.set_setting("calendar_record_busy", "1" if payload.calendar_record_busy else "0")
+        if payload.advisor_mode is not None:
+            await self._store.set_setting("advisor_mode", payload.advisor_mode)
         if asr_changed:
             self._preload_asr()
 
@@ -659,6 +679,8 @@ class SetupService:
             calendar_auto_record=(await self._store.get_setting("calendar_auto_record")) != "0",
             calendar_auto_record_offer=(await self._store.get_setting("calendar_auto_record_offer")) == "1",
             calendar_record_busy=(await self._store.get_setting("calendar_record_busy")) == "1",
+            advisor_mode=await advisor_mode(self._store),
+            advisor_heavy=self._advisor_heavy(),
         )
 
     async def _meeting_mode(self) -> str:
