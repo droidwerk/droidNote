@@ -52,6 +52,15 @@ uv sync --frozen --extra dev
 uv run python -m pytest
 ```
 
+Frontend rule tests (plain `node --test`, no install needed; the release workflow runs them too):
+
+```powershell
+cd desktop
+npm test
+```
+
+A new `*.test.mjs` file must be added to the `test` script list in `desktop/package.json`.
+
 As versões dos pacotes vêm do `uv.lock`. Para subir uma dependência, mude o
 `pyproject.toml` e rode `uv lock`; o lock novo entra no commit junto. O
 `pip-audit` vale ser rodado dentro do ambiente do uv: `uv run pip-audit`.
@@ -85,7 +94,7 @@ Tag git: `vMAJOR.MINOR.PATCH`. Assets da release: `DroidNote-Setup.exe` e `Droid
 
 ### Release automática
 
-`.github/workflows/release.yml` roda a cada push na `main`: pytest, sobe a versão, `build-windows.ps1`, commit `release: DroidNote X.Y.Z`, tag e release com os dois instaladores. O app dos usuários vê a versão nova pelo `releases/latest`.
+`.github/workflows/release.yml` roda a cada push na `main`: pytest, `npm test` do desktop, sobe a versão, `build-windows.ps1`, commit `release: DroidNote X.Y.Z`, tag e release com os dois instaladores. O app dos usuários vê a versão nova pelo `releases/latest`.
 
 - Sem marcação, sobe o patch.
 - `[release minor]` ou `[release major]` na mensagem do commit sobe minor ou major.

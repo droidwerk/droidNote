@@ -83,6 +83,14 @@ jobs:
           uv sync --frozen --extra dev
           uv run --frozen python -m pytest -q
 
+      # Testes puros do front (node --test): não importam pacote, então rodam sem npm ci.
+      # O npm ci de verdade fica no build-windows.ps1.
+      - name: Testes do frontend
+        working-directory: desktop
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm test
+
       - name: Escolher a parte da versão
         id: part
         env:

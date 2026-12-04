@@ -53,9 +53,11 @@ export function outsideNote(input: { provider: string | null | undefined; cloudO
   return input.heavy ? "advisor.outsideWeak" : "advisor.outsideLocal";
 }
 
-/** "Pesquisar na internet": só com o motor da OpenAI; no local fica visível, desativado, com o motivo. */
-export function webSwitch(provider: string | null | undefined): "local" | "ready" {
-  return provider === "openai" ? "ready" : "local";
+/** "Pesquisar na internet": só com o motor da OpenAI, chave guardada e aviso aceito (`cloudOk`).
+ *  Fora disso fica visível, desativado, com o motivo. */
+export function webSwitch(provider: string | null | undefined, cloudOk: boolean): "local" | "noKey" | "ready" {
+  if (provider !== "openai") return "local";
+  return cloudOk ? "ready" : "noKey";
 }
 
 /** Antes da S2 "Comenta sozinho" e "Só anota" ainda não fazem nada: aparecem como "Só quando eu chamar". */

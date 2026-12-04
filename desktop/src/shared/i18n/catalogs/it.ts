@@ -1222,6 +1222,7 @@ export const it: Messages = {
     webLabel: "Cerca su internet",
     webHint: "Quando un dubbio resta senza risposta, il Consigliere cerca su internet tramite OpenAI e mostra la fonte. Per la ricerca viene inviata solo la domanda. I nomi registrati vengono bloccati; un nome che non è nel tuo elenco di persone può passare. Avvisa prima i partecipanti: l’avviso è in Preferenze, Riunioni. Costa circa US$ 0,02 per ricerca sul tuo account OpenAI, testo delle pagine lette incluso, fino a {session} ricerche per riunione e {max} al giorno.",
     webLocal: "Disponibile solo con il motore OpenAI, scelto nella scheda Trascrizione.",
+    webCost: "Costa circa US$ 0,02 per ricerca.",
     outsideWeb: "Con “Cerca su internet” attivo, la risposta viene da una ricerca, con la fonte.",
     outsideCloud: "La risposta viene dal modello di OpenAI, senza ricerca su internet. Le tue istruzioni al Consigliere vanno insieme alla domanda.",
     outsideNoKey: "Per rispondere con il motore OpenAI, inserisci la chiave e accetta l’avviso nella scheda Trascrizione.",
@@ -1554,7 +1555,7 @@ export const it: Messages = {
     faq: {
       advisor: {
         q: "Che cos'è il Consigliere?",
-        a: "Segue il testo della conversazione e fa commenti brevi, come una domanda rimasta senza risposta.\nRicorda anche ciò che è stato detto in altre riunioni e mostra da quale riunione viene. Resta sul tuo computer e funziona nelle conversazioni in portoghese, inglese e spagnolo.\nÈ spento all'inizio. Attivalo in Preferenze, nella scheda Consigliere.\nParla solo della conversazione. Non serve a valutare le persone, come in un colloquio di lavoro o una valutazione delle prestazioni.",
+        a: "Segue il testo della conversazione e fa commenti brevi, come una domanda rimasta senza risposta.\nRicorda anche ciò che è stato detto in altre riunioni e mostra da quale riunione viene. Con il motore locale, tutto resta sul tuo computer. Con il motore OpenAI, parti della conversazione passano dal servizio cloud di OpenAI. Funziona nelle conversazioni in portoghese, inglese e spagnolo.\nÈ spento all'inizio. Attivalo in Preferenze, nella scheda Consigliere.\nParla solo della conversazione. Non serve a valutare le persone, come in un colloquio di lavoro o una valutazione delle prestazioni.",
       },
       advisorWeb: {
         q: "Il Consigliere risponde ai dubbi?",

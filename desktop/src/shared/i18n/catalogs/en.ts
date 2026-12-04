@@ -1222,6 +1222,7 @@ export const en: Messages = {
     webLabel: "Search the internet",
     webHint: "When a doubt is left unanswered, the Advisor searches the internet through OpenAI and shows the source. Only the question is sent for the search. Registered names are blocked; a name that is not in your people list may go along. Warn the participants first: the notice is in Preferences, Meetings. It costs about US$ 0.02 per search on your OpenAI account, page text read included, up to {session} searches per meeting and {max} per day.",
     webLocal: "Available only with the OpenAI engine, chosen in the Transcription tab.",
+    webCost: "It costs about US$ 0.02 per search.",
     outsideWeb: "With “Search the internet” on, the answer comes from a search, with the source.",
     outsideCloud: "The answer comes from the OpenAI model, without an internet search. Your Advisor instructions go with the question.",
     outsideNoKey: "To answer with the OpenAI engine, add the key and accept the notice in the Transcription tab.",
@@ -1554,7 +1555,7 @@ export const en: Messages = {
     faq: {
       advisor: {
         q: "What is the Advisor?",
-        a: "It follows the text of the conversation and makes short comments, such as a question left unanswered.\nIt also recalls what was said in other meetings and shows which meeting it came from. This stays on your computer and works in conversations in Portuguese, English and Spanish.\nIt is off by default. Turn it on in Preferences, in the Advisor tab.\nIt only talks about the conversation. It is not meant to assess people, as in a job interview or a performance review.",
+        a: "It follows the text of the conversation and makes short comments, such as a question left unanswered.\nIt also recalls what was said in other meetings and shows which meeting it came from. With the local engine, everything stays on your computer. With the OpenAI engine, parts of the conversation go through OpenAI's cloud service. It works in conversations in Portuguese, English and Spanish.\nIt is off by default. Turn it on in Preferences, in the Advisor tab.\nIt only talks about the conversation. It is not meant to assess people, as in a job interview or a performance review.",
       },
       advisorWeb: {
         q: "Does the Advisor answer doubts?",

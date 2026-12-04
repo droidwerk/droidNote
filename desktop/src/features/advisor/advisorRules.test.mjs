@@ -196,10 +196,11 @@ test("C61 (a) outsideNote: as seis linhas da tabela de outside_path", () => {
   assert.equal(outsideNote({ ...base, lang: "es", provider: "neste_pc" }), "advisor.outsideLocal");
 });
 
-test("C61 (b) webSwitch: dois estados", () => {
-  assert.equal(webSwitch("neste_pc"), "local");
-  assert.equal(webSwitch("openai"), "ready");
-  assert.equal(webSwitch(undefined), "local");
+test("C61 (b) webSwitch: local, OpenAI sem chave ou aviso, pronto", () => {
+  assert.equal(webSwitch("neste_pc", true), "local");
+  assert.equal(webSwitch("openai", true), "ready");
+  assert.equal(webSwitch("openai", false), "noKey");
+  assert.equal(webSwitch(undefined, false), "local");
 });
 
 test("C61 (c) noticeKey com a pesquisa: só OpenAI, só auto e quiet", () => {
