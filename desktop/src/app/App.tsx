@@ -13,7 +13,8 @@ import { ChatPage } from "../pages/ChatPage";
 import { HelpPage } from "../pages/HelpPage";
 import { LivePage } from "../pages/LivePage";
 import { SessionPage } from "../pages/SessionPage";
-import { SettingsPage, type SettingsTab } from "../pages/SettingsPage";
+import { SETTINGS_TABS, SettingsPage, type SettingsTab } from "../pages/SettingsPage";
+import { modeFrom, settingsTabFrom, shownMode, type AdvisorMode } from "../features/advisor/advisorRules";
 import { LibraryPage } from "../pages/LibraryPage";
 import { TasksPage } from "../pages/TasksPage";
 import { TodayPage } from "../pages/TodayPage";
@@ -101,6 +102,8 @@ export function App() {
   const [tasksRevision, setTasksRevision] = useState(0);
   const [openTasks, setOpenTasks] = useState(0);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("transcription");
+  // Modo do Conselheiro: hello e evento "advisor" bastam, sem buscar os ajustes.
+  const [advisorMode, setAdvisorMode] = useState<AdvisorMode>("off");
   // Busca com que Conversas abre; `n` muda quando a tela precisa nascer de novo com outro texto.
   const [libraryQuery, setLibraryQuery] = useState({ text: "", n: 0 });
   // Quem atualizou com agenda conectada recebe uma vez a oferta de gravar as reuniões sozinho.
@@ -455,6 +458,8 @@ export function App() {
     return openTranscriptSocket(
       (event) => {
         if (event.type === "hello") {
+          const advisor = event.advisor && typeof event.advisor === "object" ? (event.advisor as { mode?: unknown }) : null;
+          setAdvisorMode(modeFrom(advisor?.mode));
           if (typeof event.recording === "boolean") {
             applyLive("hello", { recording: event.recording, session_id: typeof event.session_id === "string" ? event.session_id : null });
           }
@@ -497,6 +502,7 @@ export function App() {
             return [...current.filter((item) => item.id !== next.id), next];
           });
         }
+        if (event.type === "advisor" && "mode" in event) setAdvisorMode(modeFrom(event.mode));
         if (event.type === "capture") {
           setCapture((current) => ({
             ...current,
@@ -825,6 +831,29 @@ export function App() {
     return () => unlisten?.();
   }, [ready, needsWizard, toggle]);
 
+  // A bolha pede uma aba das Preferências ("Abrir ajustes do Conselheiro"); id desconhecido não faz nada.
+  useEffect(() => {
+    if (!ready || needsWizard) return undefined;
+    let unlisten: (() => void) | undefined;
+    let dead = false;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<unknown>("open-settings", (event) => {
+          const tab = settingsTabFrom(event.payload, SETTINGS_TABS);
+          if (tab) openSettings(tab as SettingsTab);
+        }),
+      )
+      .then((fn) => {
+        if (dead) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      dead = true;
+      unlisten?.();
+    };
+  }, [ready, needsWizard]);
+
   if (!ready) {
     return <BootScreen message={t("boot.loading")} />;
   }
@@ -1133,6 +1162,8 @@ export function App() {
               summaryRevision={summaryRevision}
               memoryRevision={memoryRevision}
               onOpenSettings={() => openSettings("transcription")}
+              advisorMode={shownMode(advisorMode, false)}
+              onOpenAdvisorSettings={() => openSettings("advisor")}
               engineProvider={asrProvider}
               onCaptureModeChange={changeCaptureMode}
               onCaptureLanguageChange={(id) => {

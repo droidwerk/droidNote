@@ -133,6 +133,7 @@ export const CHAPTERS: TourChapter[] = [
       { id: "motor", selector: "#settings-tab-transcription" },
       { id: "pessoas", selector: "#settings-tab-people" },
       { id: "reunioes", selector: "#settings-tab-meetings" },
+      { id: "conselheiro", selector: "#settings-tab-advisor" },
       { id: "templates", selector: "#settings-tab-templates" },
     ],
   },

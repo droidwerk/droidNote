@@ -42,6 +42,8 @@ import { InfoTip } from "../shared/ui/InfoTip";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { SessionTitle } from "../shared/ui/SessionTitle";
 import { useToast } from "../shared/ui/Toast";
+import { AdvisorStrip } from "../features/advisor/AdvisorStrip";
+import type { AdvisorMode } from "../features/advisor/advisorRules";
 
 interface LivePageProps {
   capture: CaptureState;
@@ -86,6 +88,9 @@ interface LivePageProps {
   summaryRevision?: number;
   memoryRevision?: number;
   onOpenSettings?: () => void;
+  /** Modo do Conselheiro já como aparece na tela (shownMode). */
+  advisorMode?: AdvisorMode;
+  onOpenAdvisorSettings?: () => void;
   engineProvider?: Provider;
   onCaptureModeChange: (mode: CaptureMode) => void;
   onCaptureLanguageChange: (id: CaptureLanguage) => void;
@@ -136,6 +141,8 @@ export function LivePage({
   summaryRevision = 0,
   memoryRevision = 0,
   onOpenSettings,
+  advisorMode = "off",
+  onOpenAdvisorSettings,
   engineProvider,
   onCaptureModeChange,
   onCaptureLanguageChange,
@@ -598,6 +605,7 @@ export function LivePage({
                 />
               </div>
             )}
+            {onOpenAdvisorSettings ? <AdvisorStrip mode={advisorMode} sessionId={sessionId} onOpenSettings={onOpenAdvisorSettings} /> : null}
           </aside>
         ) : null}
       </div>

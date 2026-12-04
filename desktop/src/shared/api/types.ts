@@ -361,6 +361,10 @@ export interface Settings {
   calendar_auto_record_offer?: boolean;
   /** Agenda só livre/ocupado: gravar esses blocos também (padrão desligado). */
   calendar_record_busy?: boolean;
+  /** Conselheiro: ausente vale "off" (backend antigo ou instalação nova). */
+  advisor_mode?: "off" | "ask" | "auto" | "quiet";
+  /** Modelo local ao lado da transcrição pesa neste PC (só leitura). */
+  advisor_heavy?: boolean;
 }
 
 export interface ModelOption {

@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
-import { api, askChat, openTranscriptSocket, setBackend } from "../../shared/api/client";
+import { api, openTranscriptSocket, setBackend } from "../../shared/api/client";
 import type { Brief, CaptureState, IdleAlertKind } from "../../shared/api/types";
 import { useI18n } from "../../shared/i18n";
 import { dragMiniWindow, focusMainWindow, idleKind, resizeMiniWindow, setMiniFocus, surfaceMini } from "../../shared/lib/miniWindow";
 import { clusterToken, voiceName } from "../../shared/lib/voices";
 import { activeElapsedMs } from "../../shared/lib/format";
-import { AiThinking } from "../../shared/ui/AiThinking";
-import { Markdown } from "../../shared/ui/Markdown";
 import { Icon, type IconName } from "../../shared/ui/Icon";
 import { MEETING_DETECTION_ENABLED } from "../meeting/MeetingBanner";
 import { copyConsent } from "../consent/consent";
+import { LiveAsk } from "../advisor/LiveAsk";
+import { modeFrom, shownMode, type AdvisorMode } from "../advisor/advisorRules";
 
 interface Line {
   id: string;
@@ -31,7 +31,6 @@ const MARKERS: { id: Marker; icon: IconName }[] = [
   { id: "important", icon: "spark" },
   { id: "question", icon: "chat" },
 ];
-const QUICK_ASKS = ["sofar", "decided", "missed", "suggest"] as const;
 const TAIL = 8;
 const MEETING_CARD_MS = 20_000;
 /** Fim do evento: sem resposta nesse prazo o backend encerra (deadline_s do WS manda). */
@@ -67,11 +66,9 @@ export function MiniConsole() {
   const [marksOpen, setMarksOpen] = useState(false);
   const [marked, setMarked] = useState("");
   const [pane, setPane] = useState<Pane>("live");
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [asking, setAsking] = useState(false);
   const [brief, setBrief] = useState<Brief | null>(null);
-  const [chatId, setChatId] = useState<string | null>(null);
+  // Modo do Conselheiro: vem do hello e do evento "advisor"; sem o campo, desligado.
+  const [advisorMode, setAdvisorMode] = useState<AdvisorMode>("off");
   const tail = useRef<HTMLOListElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLButtonElement>(null);
@@ -200,7 +197,10 @@ export function MiniConsole() {
         const pending = event.idle_alert && typeof event.idle_alert === "object" ? (event.idle_alert as { kind?: unknown; deadline_s?: unknown }) : null;
         setAlert(pending ? idleKind(pending.kind) : null);
         setDeadline(pending ? toDeadline(idleKind(pending.kind), pending.deadline_s) : null);
+        const advisor = event.advisor && typeof event.advisor === "object" ? (event.advisor as { mode?: unknown }) : null;
+        setAdvisorMode(modeFrom(advisor?.mode));
       }
+      if (event.type === "advisor" && "mode" in event) setAdvisorMode(modeFrom(event.mode));
       if (event.type === "monitor" && typeof event.rms === "number") {
         if (document.hidden) return;
         // raiz comprime a faixa: fala normal enche as barras sem saturar.
@@ -273,8 +273,6 @@ export function MiniConsole() {
       return;
     }
     setLines([]);
-    setAnswer("");
-    setChatId(null);
     setMarked("");
     void api.brief({ sessionId }).then(setBrief).catch(() => setBrief(null));
   }, [sessionId]);
@@ -344,27 +342,6 @@ export function MiniConsole() {
     setNote("");
     closeMarks();
     setMarked(t("mini.marked", { marker: t(`mini.marker_${marker}`), time: formatTimecode(elapsed) }));
-  };
-
-  const ask = async (text: string) => {
-    const cleaned = text.trim();
-    if (!cleaned || asking || !sessionId) return;
-    setAsking(true);
-    setAnswer("");
-    setQuestion("");
-    try {
-      const result = await askChat(
-        { message: cleaned, chat_id: chatId, session_id: sessionId, ui_language: locale },
-        (token) => setAnswer((current) => current + token),
-      );
-      setChatId(result.chat.id);
-      // O backend corta citações empilhadas: o texto gravado substitui o que veio em tokens.
-      setAnswer(result.message.content);
-    } catch (err) {
-      setAnswer(err instanceof Error ? err.message : t("chat.fail"));
-    } finally {
-      setAsking(false);
-    }
   };
 
   const run = async (action: () => Promise<CaptureState | unknown>) => {
@@ -568,48 +545,10 @@ export function MiniConsole() {
               )
             ) : null}
             {pane === "ask" ? (
-              <div className="mini-ask">
-                {!sessionId ? <p className="mini-empty">{t("mini.askNeedsSession")}</p> : null}
-                {sessionId && !answer && !asking ? (
-                  <div className="mini-quick">
-                    {QUICK_ASKS.map((id) => (
-                      <button key={id} type="button" className="chip" onClick={() => void ask(t(`mini.ask_${id}`))}>
-                        {t(`mini.askLabel_${id}`)}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                {asking && !answer ? <AiThinking compact lines={3} steps={[t("ai.listenBack"), t("ai.answer")]} /> : null}
-                {answer ? (
-                  <div className="mini-answer" aria-live="polite">
-                    <Markdown text={answer} />
-                    {!asking ? (
-                      <button type="button" className="mini-link" onClick={() => setAnswer("")}>
-                        {t("mini.askAgain")}
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-                <form
-                  className="mini-ask-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void ask(question);
-                  }}
-                >
-                  <input
-                    className="mini-note"
-                    value={question}
-                    disabled={!sessionId || asking}
-                    placeholder={t("mini.askPlaceholder")}
-                    aria-label={t("mini.askPlaceholder")}
-                    onChange={(event) => setQuestion(event.target.value)}
-                  />
-                  <button type="submit" className="mini-send" disabled={!question.trim() || asking || !sessionId} aria-label={t("chat.send")}>
-                    <Icon name="arrow" size={14} />
-                  </button>
-                </form>
-              </div>
+              <>
+                <LiveAsk key={sessionId ?? "none"} sessionId={sessionId} />
+                <AdvisorLine mode={shownMode(advisorMode, false)} />
+              </>
             ) : null}
             {pane === "context" ? (
               <div className="mini-context">
@@ -748,6 +687,29 @@ export function MiniConsole() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Linha do Conselheiro sob o "Perguntar". Desligado: o botão traz a janela principal nos ajustes dele. */
+function AdvisorLine({ mode }: { mode: AdvisorMode }) {
+  const { t } = useI18n();
+  if (mode !== "off") return <p className="advisor-line">{t("advisor.askLine")}</p>;
+  const open = async () => {
+    await focusMainWindow().catch(() => undefined);
+    try {
+      const { emitTo } = await import("@tauri-apps/api/event");
+      await emitTo("main", "open-settings", "advisor");
+    } catch {
+      /* sem o evento a janela principal só vem para a frente */
+    }
+  };
+  return (
+    <p className="advisor-line">
+      <span>{t("advisor.offLine")}</span>
+      <button type="button" className="mini-link" onClick={() => void open()}>
+        {t("advisor.openSettings")}
+      </button>
+    </p>
   );
 }
 

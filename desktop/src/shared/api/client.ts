@@ -386,7 +386,8 @@ export async function askChat(
     } catch {
       /* keep */
     }
-    throw new Error(detail);
+    // status vai junto: o chat ao vivo trata 409 (outra pergunta em andamento) à parte.
+    throw Object.assign(new Error(detail), { status: response.status });
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

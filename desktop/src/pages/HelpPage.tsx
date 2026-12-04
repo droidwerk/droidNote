@@ -8,7 +8,7 @@ import { Button } from "../shared/ui/primitives";
 import { CHAPTERS, requestTour } from "../features/onboarding/tourScript";
 
 const SECTIONS = ["start", "record", "minutes", "ask", "memory", "voices", "folders", "engines", "privacy", "shortcuts"] as const;
-const FAQ = ["winWarning", "dataWhere", "internet", "openaiCost", "consent", "uninstall", "update"] as const;
+const FAQ = ["winWarning", "dataWhere", "internet", "openaiCost", "consent", "advisor", "uninstall", "update"] as const;
 /** Atalhos lidos do código: App.tsx (Ctrl K, Ctrl Shift R, Ctrl B), TranscriptList (1-9, Alt, L, F, Ctrl Enter), ChatPage (Enter). */
 const SHORTCUTS: [string, string][] = [
   ["Ctrl K", "palette"],

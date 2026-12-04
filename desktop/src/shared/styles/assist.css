@@ -509,3 +509,51 @@
 .md .md-math .katex-error {
   color: var(--danger, #e5484d);
 }
+
+/* ------------------------------------------------------------ Conselheiro */
+
+/* Faixa no fim do painel lateral da gravação: uma linha com texto e um botão de texto. */
+.advisor-strip {
+  flex: none;
+  display: grid;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.workspace.is-ai-first > .side-panel > .advisor-strip {
+  padding-inline: 20px;
+}
+
+/* Resposta longa rola dentro da faixa e não empurra o painel. */
+.advisor-strip .mini-answer {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.advisor-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.mini-pane .advisor-line {
+  margin-top: 10px;
+}
+
+.advisor-lead {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.advisor-modes {
+  display: grid;
+  gap: 12px;
+}
