@@ -281,7 +281,7 @@ ASKED = Record("minutes", "B", None, "Qual será o modelo de sustentação dos p
 
 
 def test_fact_live_ad_is_silent() -> None:
-    assert numbers(AD) == frozenset() and numbers(ASKED.text) == frozenset()
+    assert numbers(ASKED.text) == frozenset()  # "P 2.0" da fala continua número; o registro não tem nenhum
     assert fact_for(AD, [ASKED]) is None
     assert _found("fact", _inp([_seg(AD)], 25, records={"q1": [ASKED]})) == []
     # Controle: a mesma linha escrita como fato, com número, avisa; como pergunta (com hora no fim), não.
@@ -295,13 +295,23 @@ def test_fact_live_ad_is_silent() -> None:
     assert recall_for("Qual o modelo de sustentação dos projetos concluídos?", [ASKED]) is None
 
 
-@pytest.mark.parametrize("text", ["às 14:09", "(02:39)", "[00:06]", "versão v3", "P 2.0", "build 3.10.2"])
-def test_numbers_skip_times_and_versions(text) -> None:
+@pytest.mark.parametrize("text", ["às 14:09", "(02:39)", "[00:06]"])
+def test_numbers_skip_times(text) -> None:
     assert numbers(text) == frozenset()
 
 
 def test_numbers_keep_real_values() -> None:
     assert numbers("R$ 1.500 e 2.5 milhões até 15/12") == {"1", "500", "2", "5", "15", "12"}
+    assert numbers("verba de R$ 1.200.000 aprovada") == {"1", "200", "0"}
+
+
+# Par de csq-testes: a regra de versão de 5433523 comia "1.200.000" e o fato sumia.
+def test_fact_money_pair_fires() -> None:
+    decision = Record("decision", "A", None, "O orçamento do projeto de migração foi aprovado em R$ 1.200.000", T0,
+                      raw="x")
+    said = "O orçamento do projeto de migração ficou em 900 mil reais"
+    assert fact_for(said, [decision]) is decision
+    assert _found("fact", _inp([_seg(said)], 25, records={"q1": [decision]})) != []
 
 
 def test_fact_quote_fits_text_max() -> None:

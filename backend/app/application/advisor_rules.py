@@ -205,16 +205,15 @@ def _talk(inp: RuleInput) -> Candidate | None:
 # ------------------------------------------------------------------ S4: registros de outras conversas
 
 
-# Marca de tempo ("14:09", "(02:39)", "[00:06]") e versão ("2.0", "v3", "3.10.2") não são números de fato.
-# ponytail: "X.0" e três partes contam como versão; "2.5" e "1.500" continuam números.
+# Marca de tempo ("14:09", "(02:39)", "[00:06]") não é número de fato. Versão ("2.0") continua número:
+# decisão do CEO de 2026-12-04, a regra de versão comia "R$ 1.200.000".
 _TIME_MARK = re.compile(r"[\[(]?\b\d{1,2}:\d{2}(?::\d{2})?\b[\])]?")
-_VERSION = re.compile(r"\bv\d+(?:\.\d+)*\b|\b\d+(?:\.\d+){2,}\b|\b\d+\.0\b", re.IGNORECASE)
 
 
 def numbers(text: str) -> frozenset[str]:
-    """Cada sequência de dígitos, sem zero à esquerda, fora marcas de tempo e versões:
-    "15/12 às 09h" -> {"15", "12", "9"}; "P 2.0 ... 14:09" -> {}."""
-    text = _VERSION.sub(" ", _TIME_MARK.sub(" ", text))
+    """Cada sequência de dígitos, sem zero à esquerda, fora marcas de tempo:
+    "15/12 às 09h" -> {"15", "12", "9"}; "dedicada? 14:09" -> {}."""
+    text = _TIME_MARK.sub(" ", text)
     return frozenset(str(int(run)) for run in re.findall(r"\d+", text))
 
 
