@@ -2,7 +2,7 @@
  * Roteiro do tour (docs/uxui/tour-completo.md). Só seletores e ids: o texto vem de `tour.ch.<capítulo>.<passo>`.
  * `fallback` é tentado quando `selector` não acha nada; com ele, o corpo usa `tour.ch.<capítulo>.<passo>.alt`.
  */
-export type TourView = "live" | "library" | "session" | "tasks" | "chat" | "settings";
+export type TourView = "today" | "live" | "library" | "session" | "tasks" | "chat" | "settings";
 
 export interface TourStep {
   id: string;
@@ -28,11 +28,25 @@ const tour = (name: string) => `[data-tour="${name}"]`;
 export const CHAPTERS: TourChapter[] = [
   {
     id: "basico",
+    // Em Hoje a barra lateral não está recolhida sozinha.
+    view: "today",
     steps: [
       { id: "menu", selector: tour("nav") },
       { id: "recentes", selector: `${tour("recent")}:has(.session-group)`, fallback: tour("recent") },
       { id: "busca", selector: tour("search") },
       { id: "motor", selector: tour("engine") },
+    ],
+  },
+  {
+    id: "hoje",
+    view: "today",
+    steps: [
+      { id: "gravar", selector: tour("today-record") },
+      // Some enquanto a agenda carrega: o passo é pulado.
+      { id: "agenda", selector: tour("upcoming") },
+      // Na primeira abertura estes dois painéis ainda não existem: os passos são pulados.
+      { id: "tarefas", selector: tour("today-tasks") },
+      { id: "conversas", selector: tour("today-recent") },
     ],
   },
   {
@@ -53,8 +67,6 @@ export const CHAPTERS: TourChapter[] = [
       { id: "botao", selector: `${tour("record")}[aria-pressed="false"]`, fallback: tour("record") },
       { id: "aviso", selector: tour("consent") },
       { id: "mini", selector: tour("mini") },
-      // Some sozinho durante a gravação e enquanto a agenda carrega: o passo é pulado.
-      { id: "agenda", selector: tour("upcoming") },
     ],
   },
   {

@@ -59,11 +59,10 @@ export const es: Messages = {
     seeAll: "Ver todas ({count})",
     tasks: "Tareas",
     primary: "Principal",
-    live: "En vivo",
     chat: "Chat",
     settings: "Preferencias",
     conversations: "Conversaciones",
-    emptySessions: "Aún no hay sesiones. Inicia la captura para crear la primera.",
+    emptySessions: "Aún no hay conversaciones. Haz clic en Grabar ahora para crear la primera.",
     activeTranscript: "Hay una transcripción en curso",
     help: "Ayuda",
     today: "Hoy",
@@ -202,7 +201,7 @@ export const es: Messages = {
     notes: "Notas",
     noMic: "No se detectó ningún micrófono.",
     readyTitle: "DroidNote está listo",
-    readyMic: "Micrófono encontrado. Elige el tipo de captura (dictado, clase o reunión) en la pantalla en vivo.",
+    readyMic: "Micrófono encontrado. Elige el tipo de captura (dictado, clase o reunión) en la flecha junto a Grabar ahora.",
     checkMic: "Revisa los permisos de micrófono de Windows.",
     startUsing: "Empezar a usar",
     planFail: "No se pudo leer el plan de instalación",
@@ -837,7 +836,6 @@ export const es: Messages = {
     stopCapture: "Detener captura",
     newChat: "Preguntar en el chat",
     openSettings: "Abrir preferencias",
-    openLive: "Ir a En vivo",
     hint: "↑↓ navegar · Enter abrir · Esc cerrar",
   },
   status: {
@@ -1264,7 +1262,7 @@ export const es: Messages = {
     welcomeBody: "Todo listo. DroidNote graba tus conversaciones, escribe el acta y responde preguntas sobre lo que se dijo.",
     step: {
       recordTitle: "Grabar",
-      recordBody: "En En vivo, pulsa Grabar. La transcripción aparece mientras la gente habla.",
+      recordBody: "En Hoy, pulsa Grabar ahora. La transcripción aparece mientras la gente habla.",
       readTitle: "Leer el acta",
       readBody: "Al detener, la IA escribe el acta con resumen, decisiones y tareas.",
       askTitle: "Preguntar",
@@ -1328,8 +1326,8 @@ export const es: Messages = {
     paletteCommand: "Hacer el recorrido",
     lockedNote: "Durante la grabación esto queda bloqueado.",
     noSessionTitle: "Graba tu primera conversación",
-    noSessionBody: "Esta parte muestra una conversación grabada. Graba unos minutos en En vivo y vuelve aquí.",
-    goLive: "Ir a En vivo",
+    noSessionBody: "Esta parte muestra una conversación grabada. Graba unos minutos desde la pantalla Hoy y vuelve aquí.",
+    goLive: "Ir a Hoy",
     nothingTitle: "Nada que mostrar aquí ahora",
     endTitle: "Recorrido terminado",
     endBody: "Para volver a ver una parte, haz clic en ? arriba en la pantalla. La Ayuda tiene el manual y los atajos.",
@@ -1362,14 +1360,13 @@ export const es: Messages = {
         botao: { title: "Grabar", body: "Haz clic en el botón para empezar y otra vez para parar. Atajo: Ctrl Shift R.", alt: "Estás grabando ahora. Haz clic en el botón para parar." },
         aviso: { title: "Avisa a las personas", body: "Haz clic aquí para copiar un aviso de grabación. Pégalo en el chat de la reunión antes de empezar." },
         mini: { title: "Mini consola", body: "Abre una ventana pequeña, siempre encima. Desde ahí anotas y preguntas sin salir de la reunión." },
-        agenda: { title: "Próximas reuniones", body: "Conecta tu calendario para ver las reuniones del día. Haz clic en Grabar junto a una de ellas." },
       },
       conversas: {
         title: "Tus conversaciones",
         pastas: { title: "Carpetas", body: "Crea carpetas para clientes, clases o proyectos. Arrastra una conversación a la carpeta para moverla." },
         busca: { title: "Buscar y ordenar", body: "Escribe para encontrar una conversación por su nombre. Al lado, elige el orden de la lista." },
         varias: { title: "Varias a la vez", body: "Marca las casillas para mover o borrar varias conversaciones juntas." },
-        abrir: { title: "Abrir una conversación", body: "Haz clic en una conversación para ver el acta, la transcripción y lo demás.", alt: "Aún no hay conversaciones. Haz clic en Grabar para crear la primera." },
+        abrir: { title: "Abrir una conversación", body: "Haz clic en una conversación para ver el acta, la transcripción y lo demás.", alt: "Aún no hay conversaciones. Haz clic en Grabar ahora, en la pantalla Hoy, para crear la primera." },
       },
       conversa: {
         title: "Dentro de una conversación",
@@ -1409,7 +1406,7 @@ export const es: Messages = {
         motor: { title: "Motor y clave", body: "En Transcripción eliges Modelos locales u OpenAI. La clave de OpenAI queda solo en este PC, cifrada." },
         pessoas: { title: "Personas y voces", body: "Registra a las personas y di quién eres. Eso ayuda a separar quién habló." },
         reunioes: { title: "Reuniones y retención", body: "Conecta el calendario, edita el aviso de grabación y elige cuándo borrar grabaciones antiguas." },
-        templates: { title: "Plantillas de acta", body: "Crea tu propia plantilla de acta. Aparece al elegir en la pantalla En vivo." },
+        templates: { title: "Plantillas de acta", body: "Crea tu propia plantilla de acta. Aparece al elegir en Preparar grabación." },
       },
     },
   },
@@ -1426,11 +1423,11 @@ export const es: Messages = {
     s: {
       start: {
         title: "Primeros pasos",
-        body: "DroidNote transcribe y resume tus conversaciones en tu PC. La primera vez descarga los modelos de voz y de IA. Después funciona sin internet.\nEl camino básico es: Grabar en En vivo, leer el Acta al detener y hacer preguntas en el Chat.",
+        body: "DroidNote transcribe y resume tus conversaciones en tu PC. La primera vez descarga los modelos de voz y de IA. Después funciona sin internet.\nEl camino básico es: Grabar desde la pantalla Hoy, leer el Acta al detener y hacer preguntas en el Chat.",
       },
       record: {
         title: "Grabar una conversación",
-        body: "Abre En vivo y pulsa Grabar. Elige el tipo: reunión (tu micrófono y el sonido del PC), clase o dictado (solo el micrófono).\nPara detener, pulsa de nuevo el botón o usa Ctrl Shift R. Cuando la app detecta una llamada, un aviso arriba ofrece grabar con un clic.",
+        body: "En Hoy, pulsa Grabar ahora. La flecha de al lado elige el tipo: reunión (tu micrófono y el sonido del PC), clase o dictado (solo el micrófono).\nPara detener, pulsa de nuevo el botón o usa Ctrl Shift R. Cuando la app detecta una llamada, un aviso arriba ofrece grabar con un clic.",
       },
       minutes: {
         title: "El acta",
@@ -1494,7 +1491,7 @@ export const es: Messages = {
       },
       consent: {
         q: "¿Puedo grabar sin avisar a las personas?",
-        a: "No. Avisa a todos los participantes antes de grabar y di para qué es la grabación. Si usas OpenAI, di también que el audio va a un servicio en línea que puede estar en otro país. Las leyes de privacidad piden esa transparencia, y quien no quiera ser grabado debe poder decir que no.\nEn En vivo hay un botón que copia un aviso listo para pegar en el chat de la reunión.",
+        a: "No. Avisa a todos los participantes antes de grabar y di para qué es la grabación. Si usas OpenAI, di también que el audio va a un servicio en línea que puede estar en otro país. Las leyes de privacidad piden esa transparencia, y quien no quiera ser grabado debe poder decir que no.\nEn Preparar grabación y en la pantalla de la grabación hay un botón que copia un aviso listo para pegar en el chat de la reunión.",
       },
       uninstall: {
         q: "¿Cómo desinstalo?",

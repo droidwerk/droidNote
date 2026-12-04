@@ -59,11 +59,10 @@ export const fr: Messages = {
     seeAll: "Tout voir ({count})",
     tasks: "Tâches",
     primary: "Principal",
-    live: "Live",
     chat: "Chat",
     settings: "Préférences",
     conversations: "Conversations",
-    emptySessions: "Aucune session pour l’instant. Lancez la capture pour créer la première.",
+    emptySessions: "Pas encore de conversation. Cliquez sur Enregistrer maintenant pour créer la première.",
     activeTranscript: "Une transcription est en cours",
     help: "Aide",
     today: "Aujourd’hui",
@@ -202,7 +201,7 @@ export const fr: Messages = {
     notes: "Notes",
     noMic: "Aucun microphone détecté.",
     readyTitle: "DroidNote est prêt",
-    readyMic: "Microphone trouvé. Choisissez le type de capture (dictée, cours ou réunion) sur l’écran live.",
+    readyMic: "Microphone trouvé. Choisissez le type de capture (dictée, cours ou réunion) avec la flèche à côté d’Enregistrer maintenant.",
     checkMic: "Vérifiez les autorisations microphone de Windows.",
     startUsing: "Commencer à utiliser",
     planFail: "Impossible de lire le plan d’installation",
@@ -837,7 +836,6 @@ export const fr: Messages = {
     stopCapture: "Arrêter la capture",
     newChat: "Demander dans le chat",
     openSettings: "Ouvrir les préférences",
-    openLive: "Aller à Live",
     hint: "↑↓ naviguer · Entrée ouvrir · Échap fermer",
   },
   status: {
@@ -1264,7 +1262,7 @@ export const fr: Messages = {
     welcomeBody: "Tout est prêt. DroidNote enregistre vos conversations, rédige le compte rendu et répond aux questions sur ce qui a été dit.",
     step: {
       recordTitle: "Enregistrer",
-      recordBody: "Dans En direct, cliquez sur Enregistrer. La transcription apparaît pendant que les gens parlent.",
+      recordBody: "Dans Aujourd’hui, cliquez sur Enregistrer maintenant. La transcription apparaît pendant que les gens parlent.",
       readTitle: "Lire le compte rendu",
       readBody: "À l'arrêt, l'IA rédige le compte rendu avec résumé, décisions et tâches.",
       askTitle: "Demander",
@@ -1328,8 +1326,8 @@ export const fr: Messages = {
     paletteCommand: "Faire la visite",
     lockedNote: "Pendant l’enregistrement, ceci est verrouillé.",
     noSessionTitle: "Enregistrez votre première conversation",
-    noSessionBody: "Cette partie montre une conversation enregistrée. Enregistrez quelques minutes dans Live et revenez ici.",
-    goLive: "Aller à Live",
+    noSessionBody: "Cette partie montre une conversation enregistrée. Enregistrez quelques minutes depuis l’écran Aujourd’hui et revenez ici.",
+    goLive: "Aller à Aujourd’hui",
     nothingTitle: "Rien à montrer ici pour l’instant",
     endTitle: "Visite terminée",
     endBody: "Pour revoir une partie, cliquez sur ? en haut de l’écran. L’Aide contient le manuel et les raccourcis.",
@@ -1362,14 +1360,13 @@ export const fr: Messages = {
         botao: { title: "Enregistrer", body: "Cliquez sur le bouton pour commencer et encore pour arrêter. Raccourci : Ctrl Maj R.", alt: "Vous enregistrez en ce moment. Cliquez sur le bouton pour arrêter." },
         aviso: { title: "Prévenez les participants", body: "Cliquez ici pour copier un avis d’enregistrement. Collez-le dans le chat de la réunion avant de commencer." },
         mini: { title: "Mini console", body: "Ouvre une petite fenêtre toujours au premier plan. De là, vous notez et posez des questions sans quitter la réunion." },
-        agenda: { title: "Prochaines réunions", body: "Connectez votre agenda pour voir les réunions du jour. Cliquez sur Enregistrer à côté de l’une d’elles." },
       },
       conversas: {
         title: "Vos conversations",
         pastas: { title: "Dossiers", body: "Créez des dossiers pour vos clients, cours ou projets. Glissez une conversation sur un dossier pour la déplacer." },
         busca: { title: "Rechercher et trier", body: "Tapez pour trouver une conversation par son nom. À côté, choisissez l’ordre de la liste." },
         varias: { title: "Plusieurs à la fois", body: "Cochez les cases pour déplacer ou supprimer plusieurs conversations ensemble." },
-        abrir: { title: "Ouvrir une conversation", body: "Cliquez sur une conversation pour voir le compte rendu, la transcription et le reste.", alt: "Pas encore de conversation. Cliquez sur Enregistrer pour créer la première." },
+        abrir: { title: "Ouvrir une conversation", body: "Cliquez sur une conversation pour voir le compte rendu, la transcription et le reste.", alt: "Pas encore de conversation. Cliquez sur Enregistrer maintenant, dans l’écran Aujourd’hui, pour créer la première." },
       },
       conversa: {
         title: "Dans une conversation",
@@ -1409,7 +1406,7 @@ export const fr: Messages = {
         motor: { title: "Moteur et clé", body: "Dans Transcription, choisissez Modèles locaux ou OpenAI. La clé OpenAI reste seulement sur ce PC, chiffrée." },
         pessoas: { title: "Personnes et voix", body: "Ajoutez les personnes et dites qui vous êtes. Cela aide à distinguer qui a parlé." },
         reunioes: { title: "Réunions et conservation", body: "Connectez l’agenda, modifiez l’avis d’enregistrement et choisissez quand supprimer les anciens enregistrements." },
-        templates: { title: "Modèles de compte rendu", body: "Créez votre propre modèle de compte rendu. Il apparaît dans le choix de l’écran Live." },
+        templates: { title: "Modèles de compte rendu", body: "Créez votre propre modèle de compte rendu. Il apparaît dans le choix de Préparer l’enregistrement." },
       },
     },
   },
@@ -1426,11 +1423,11 @@ export const fr: Messages = {
     s: {
       start: {
         title: "Premiers pas",
-        body: "DroidNote transcrit et résume vos conversations sur votre PC. La première fois, il télécharge les modèles de voix et d'IA. Ensuite, il fonctionne sans internet.\nLe parcours de base : Enregistrer dans En direct, lire le Compte rendu à l'arrêt et poser des questions dans le Chat.",
+        body: "DroidNote transcrit et résume vos conversations sur votre PC. La première fois, il télécharge les modèles de voix et d'IA. Ensuite, il fonctionne sans internet.\nLe parcours de base : Enregistrer depuis l'écran Aujourd'hui, lire le Compte rendu à l'arrêt et poser des questions dans le Chat.",
       },
       record: {
         title: "Enregistrer une conversation",
-        body: "Ouvrez En direct et cliquez sur Enregistrer. Choisissez le type : réunion (votre micro et le son du PC), cours ou dictée (micro seul).\nPour arrêter, cliquez à nouveau sur le bouton ou utilisez Ctrl Maj R. Quand l'app détecte un appel, un bandeau en haut propose d'enregistrer en un clic.",
+        body: "Dans Aujourd'hui, cliquez sur Enregistrer maintenant. La flèche à côté choisit le type : réunion (votre micro et le son du PC), cours ou dictée (micro seul).\nPour arrêter, cliquez à nouveau sur le bouton ou utilisez Ctrl Maj R. Quand l'app détecte un appel, un bandeau en haut propose d'enregistrer en un clic.",
       },
       minutes: {
         title: "Le compte rendu",
@@ -1494,7 +1491,7 @@ export const fr: Messages = {
       },
       consent: {
         q: "Puis-je enregistrer sans prévenir ?",
-        a: "Non. Prévenez tous les participants avant d'enregistrer et dites à quoi sert l'enregistrement. Si vous utilisez OpenAI, dites aussi que l'audio part vers un service en ligne qui peut se trouver dans un autre pays. Les lois sur la vie privée, comme le RGPD, demandent cette transparence, et toute personne qui ne veut pas être enregistrée doit pouvoir refuser.\nDans En direct, un bouton copie un avis prêt à coller dans le chat de la réunion.",
+        a: "Non. Prévenez tous les participants avant d'enregistrer et dites à quoi sert l'enregistrement. Si vous utilisez OpenAI, dites aussi que l'audio part vers un service en ligne qui peut se trouver dans un autre pays. Les lois sur la vie privée, comme le RGPD, demandent cette transparence, et toute personne qui ne veut pas être enregistrée doit pouvoir refuser.\nDans Préparer l'enregistrement et sur l'écran de l'enregistrement, un bouton copie un avis prêt à coller dans le chat de la réunion.",
       },
       uninstall: {
         q: "Comment désinstaller ?",

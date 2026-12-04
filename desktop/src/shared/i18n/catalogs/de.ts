@@ -59,11 +59,10 @@ export const de: Messages = {
     seeAll: "Alle anzeigen ({count})",
     tasks: "Aufgaben",
     primary: "Hauptbereich",
-    live: "Live",
     chat: "Chat",
     settings: "Einstellungen",
     conversations: "Gespräche",
-    emptySessions: "Noch keine Sitzungen. Starten Sie die Aufnahme, um die erste zu erstellen.",
+    emptySessions: "Noch keine Gespräche. Klicken Sie auf Jetzt aufnehmen, um das erste anzulegen.",
     activeTranscript: "Eine Transkription läuft",
     help: "Hilfe",
     today: "Heute",
@@ -202,7 +201,7 @@ export const de: Messages = {
     notes: "Notizen",
     noMic: "Kein Mikrofon erkannt.",
     readyTitle: "DroidNote ist bereit",
-    readyMic: "Mikrofon gefunden. Wählen Sie den Aufnahmetyp (Diktat, Vorlesung oder Besprechung) auf dem Live-Bildschirm.",
+    readyMic: "Mikrofon gefunden. Wählen Sie den Aufnahmetyp (Diktat, Vorlesung oder Besprechung) über den Pfeil neben Jetzt aufnehmen.",
     checkMic: "Prüfen Sie die Windows-Mikrofoneinstellungen.",
     startUsing: "Jetzt nutzen",
     planFail: "Installationsplan konnte nicht gelesen werden",
@@ -837,7 +836,6 @@ export const de: Messages = {
     stopCapture: "Aufnahme stoppen",
     newChat: "Im Chat fragen",
     openSettings: "Einstellungen öffnen",
-    openLive: "Zu Live",
     hint: "↑↓ wählen · Enter öffnen · Esc schließen",
   },
   status: {
@@ -1264,7 +1262,7 @@ export const de: Messages = {
     welcomeBody: "Alles bereit. DroidNote nimmt deine Gespräche auf, schreibt das Protokoll und beantwortet Fragen zum Gesagten.",
     step: {
       recordTitle: "Aufnehmen",
-      recordBody: "Klicke unter Live auf Aufnehmen. Das Transkript erscheint, während gesprochen wird.",
+      recordBody: "Klicke unter Heute auf Jetzt aufnehmen. Das Transkript erscheint, während gesprochen wird.",
       readTitle: "Protokoll lesen",
       readBody: "Nach dem Stoppen schreibt die KI das Protokoll mit Zusammenfassung, Entscheidungen und Aufgaben.",
       askTitle: "Fragen",
@@ -1328,8 +1326,8 @@ export const de: Messages = {
     paletteCommand: "Tour starten",
     lockedNote: "Während der Aufnahme ist dies gesperrt.",
     noSessionTitle: "Nehmen Sie Ihr erstes Gespräch auf",
-    noSessionBody: "Dieser Teil zeigt ein aufgenommenes Gespräch. Nehmen Sie unter Live ein paar Minuten auf und kommen Sie zurück.",
-    goLive: "Zu Live",
+    noSessionBody: "Dieser Teil zeigt ein aufgenommenes Gespräch. Nehmen Sie über den Bildschirm Heute ein paar Minuten auf und kommen Sie zurück.",
+    goLive: "Zu Heute",
     nothingTitle: "Hier gibt es gerade nichts zu zeigen",
     endTitle: "Tour abgeschlossen",
     endBody: "Um einen Teil erneut zu sehen, klicken Sie oben auf ?. Die Hilfe enthält das Handbuch und die Tastenkürzel.",
@@ -1362,14 +1360,13 @@ export const de: Messages = {
         botao: { title: "Aufnehmen", body: "Klicken Sie auf den Knopf zum Starten und erneut zum Stoppen. Kürzel: Strg Umschalt R.", alt: "Sie nehmen gerade auf. Klicken Sie auf den Knopf zum Stoppen." },
         aviso: { title: "Andere informieren", body: "Klicken Sie hier, um einen Aufnahmehinweis zu kopieren. Fügen Sie ihn vor dem Start in den Meeting-Chat ein." },
         mini: { title: "Mini-Konsole", body: "Öffnet ein kleines Fenster, das immer oben bleibt. Dort notieren und fragen Sie, ohne das Meeting zu verlassen." },
-        agenda: { title: "Nächste Meetings", body: "Verbinden Sie Ihren Kalender, um die Meetings des Tages zu sehen. Klicken Sie daneben auf Aufnehmen." },
       },
       conversas: {
         title: "Ihre Gespräche",
         pastas: { title: "Ordner", body: "Legen Sie Ordner für Kunden, Kurse oder Projekte an. Ziehen Sie ein Gespräch auf einen Ordner, um es zu verschieben." },
         busca: { title: "Suchen und sortieren", body: "Tippen Sie, um ein Gespräch nach Namen zu finden. Daneben wählen Sie die Reihenfolge." },
         varias: { title: "Mehrere auf einmal", body: "Markieren Sie die Kästchen, um mehrere Gespräche zusammen zu verschieben oder zu löschen." },
-        abrir: { title: "Ein Gespräch öffnen", body: "Klicken Sie auf ein Gespräch, um Protokoll, Transkript und den Rest zu sehen.", alt: "Noch keine Gespräche. Klicken Sie auf Aufnehmen, um das erste anzulegen." },
+        abrir: { title: "Ein Gespräch öffnen", body: "Klicken Sie auf ein Gespräch, um Protokoll, Transkript und den Rest zu sehen.", alt: "Noch keine Gespräche. Klicken Sie auf dem Bildschirm Heute auf Jetzt aufnehmen, um das erste anzulegen." },
       },
       conversa: {
         title: "In einem Gespräch",
@@ -1409,7 +1406,7 @@ export const de: Messages = {
         motor: { title: "Engine und Schlüssel", body: "Unter Transkription wählen Sie Lokale Modelle oder OpenAI. Der OpenAI-Schlüssel bleibt verschlüsselt nur auf diesem PC." },
         pessoas: { title: "Personen und Stimmen", body: "Legen Sie Personen an und sagen Sie, wer Sie sind. Das hilft, Sprecher zu trennen." },
         reunioes: { title: "Meetings und Aufbewahrung", body: "Verbinden Sie den Kalender, bearbeiten Sie den Aufnahmehinweis und wählen Sie, wann alte Aufnahmen gelöscht werden." },
-        templates: { title: "Protokollvorlagen", body: "Erstellen Sie Ihre eigene Protokollvorlage. Sie erscheint in der Auswahl unter Live." },
+        templates: { title: "Protokollvorlagen", body: "Erstellen Sie Ihre eigene Protokollvorlage. Sie erscheint in der Auswahl unter Aufnahme vorbereiten." },
       },
     },
   },
@@ -1426,11 +1423,11 @@ export const de: Messages = {
     s: {
       start: {
         title: "Erste Schritte",
-        body: "DroidNote transkribiert und fasst deine Gespräche auf deinem PC zusammen. Beim ersten Mal lädt es die Sprach- und KI-Modelle herunter. Danach funktioniert es ohne Internet.\nDer Grundweg: unter Live aufnehmen, nach dem Stoppen das Protokoll lesen und im Chat Fragen stellen.",
+        body: "DroidNote transkribiert und fasst deine Gespräche auf deinem PC zusammen. Beim ersten Mal lädt es die Sprach- und KI-Modelle herunter. Danach funktioniert es ohne Internet.\nDer Grundweg: über den Bildschirm Heute aufnehmen, nach dem Stoppen das Protokoll lesen und im Chat Fragen stellen.",
       },
       record: {
         title: "Ein Gespräch aufnehmen",
-        body: "Öffne Live und klicke auf Aufnehmen. Wähle die Art: Besprechung (dein Mikrofon und der PC-Ton), Vorlesung oder Diktat (nur Mikrofon).\nZum Stoppen klickst du erneut auf die Taste oder drückst Strg Umschalt R. Erkennt die App einen Anruf, bietet ein Hinweis oben die Aufnahme mit einem Klick an.",
+        body: "Klicke unter Heute auf Jetzt aufnehmen. Der Pfeil daneben wählt die Art: Besprechung (dein Mikrofon und der PC-Ton), Vorlesung oder Diktat (nur Mikrofon).\nZum Stoppen klickst du erneut auf die Taste oder drückst Strg Umschalt R. Erkennt die App einen Anruf, bietet ein Hinweis oben die Aufnahme mit einem Klick an.",
       },
       minutes: {
         title: "Das Protokoll",
@@ -1494,7 +1491,7 @@ export const de: Messages = {
       },
       consent: {
         q: "Darf ich aufnehmen, ohne Bescheid zu sagen?",
-        a: "Nein. Informiere alle Teilnehmenden vor der Aufnahme und sag, wofür sie gedacht ist. Wenn du OpenAI nutzt, sag auch, dass das Audio an einen Online-Dienst geht, der in einem anderen Land sein kann. Datenschutzgesetze wie die DSGVO verlangen diese Transparenz, und wer nicht aufgenommen werden will, muss Nein sagen können.\nUnter Live gibt es eine Taste, die einen fertigen Hinweis für den Besprechungs-Chat kopiert.",
+        a: "Nein. Informiere alle Teilnehmenden vor der Aufnahme und sag, wofür sie gedacht ist. Wenn du OpenAI nutzt, sag auch, dass das Audio an einen Online-Dienst geht, der in einem anderen Land sein kann. Datenschutzgesetze wie die DSGVO verlangen diese Transparenz, und wer nicht aufgenommen werden will, muss Nein sagen können.\nUnter Aufnahme vorbereiten und auf dem Aufnahmebildschirm gibt es eine Taste, die einen fertigen Hinweis für den Besprechungs-Chat kopiert.",
       },
       uninstall: {
         q: "Wie deinstalliere ich?",

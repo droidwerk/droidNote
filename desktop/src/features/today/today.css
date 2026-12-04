@@ -4,6 +4,11 @@
   text-transform: uppercase;
 }
 
+/* O "?" fica na linha do botão, não no meio do botão com a dica. */
+.today-page .page-actions {
+  align-items: flex-start;
+}
+
 /* "Gravar agora": botão e seta formam um controle só; a linha de dica fica embaixo. */
 .record-control {
   display: grid;

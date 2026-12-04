@@ -57,11 +57,10 @@ export const pt = {
     seeAll: "Ver todas ({count})",
     tasks: "Tarefas",
     primary: "Principal",
-    live: "Ao vivo",
     chat: "Chat",
     settings: "Preferências",
     conversations: "Conversas",
-    emptySessions: "Nenhuma conversa ainda. Clique em Gravar para criar a primeira.",
+    emptySessions: "Nenhuma conversa ainda. Clique em Gravar agora para criar a primeira.",
     activeTranscript: "Há uma transcrição ativa",
     help: "Ajuda",
     today: "Hoje",
@@ -204,7 +203,7 @@ export const pt = {
     noMic: "Nenhum microfone detectado.",
     readyTitle: "DroidNote pronto",
     readyMic:
-      "Microfone encontrado. Escolha o tipo de conversa (ditado, aula ou reunião) na tela Ao vivo.",
+      "Microfone encontrado. Escolha o tipo de conversa (ditado, aula ou reunião) na seta ao lado de Gravar agora.",
     checkMic: "Verifique as permissões de microfone do Windows.",
     startUsing: "Começar a usar",
     planFail: "Não foi possível ler o plano de instalação",
@@ -839,7 +838,6 @@ export const pt = {
     stopCapture: "Parar de gravar",
     newChat: "Perguntar no chat",
     openSettings: "Abrir preferências",
-    openLive: "Ir para Ao vivo",
     hint: "↑↓ navegar · Enter abrir · Esc fechar",
   },
   status: {
@@ -1266,7 +1264,7 @@ export const pt = {
     welcomeBody: "Tudo pronto. O DroidNote grava suas conversas, escreve a ata e responde perguntas sobre o que foi dito.",
     step: {
       recordTitle: "Gravar",
-      recordBody: "Em Ao vivo, clique em Gravar. A transcrição aparece enquanto as pessoas falam.",
+      recordBody: "Em Hoje, clique em Gravar agora. A transcrição aparece enquanto as pessoas falam.",
       readTitle: "Ler a ata",
       readBody: "Ao parar, a IA escreve a ata com resumo, decisões e tarefas.",
       askTitle: "Perguntar",
@@ -1330,8 +1328,8 @@ export const pt = {
     paletteCommand: "Fazer o tour",
     lockedNote: "Durante a gravação isto fica travado.",
     noSessionTitle: "Grave sua primeira conversa",
-    noSessionBody: "Esta parte mostra uma conversa gravada. Grave alguns minutos em Ao vivo e volte aqui.",
-    goLive: "Ir para Ao vivo",
+    noSessionBody: "Esta parte mostra uma conversa gravada. Grave alguns minutos pela tela Hoje e volte aqui.",
+    goLive: "Ir para Hoje",
     nothingTitle: "Nada para mostrar aqui agora",
     endTitle: "Tour concluído",
     endBody: "Para rever uma parte, clique em ? no topo da tela. A Ajuda tem o manual e os atalhos.",
@@ -1364,14 +1362,13 @@ export const pt = {
         botao: { title: "Gravar", body: "Clique no botão para começar e de novo para parar. Atalho: Ctrl Shift R.", alt: "Você está gravando agora. Clique no botão para parar." },
         aviso: { title: "Avise as pessoas", body: "Clique aqui para copiar um aviso de gravação. Cole no chat da reunião antes de começar." },
         mini: { title: "Mini console", body: "Abre uma janela pequena, sempre por cima. Dali você anota e pergunta sem sair da reunião." },
-        agenda: { title: "Próximas reuniões", body: "Conecte sua agenda para ver as reuniões do dia. Clique em Gravar ao lado de uma delas." },
       },
       conversas: {
         title: "Suas conversas",
         pastas: { title: "Pastas", body: "Crie pastas para clientes, aulas ou projetos. Arraste uma conversa até a pasta para mover." },
         busca: { title: "Buscar e ordenar", body: "Digite para achar uma conversa pelo nome. Ao lado, escolha a ordem da lista." },
         varias: { title: "Várias de uma vez", body: "Marque as caixas para mover ou apagar várias conversas juntas." },
-        abrir: { title: "Abrir uma conversa", body: "Clique numa conversa para ver a ata, a transcrição e o resto.", alt: "Ainda não há conversas. Clique em Gravar para criar a primeira." },
+        abrir: { title: "Abrir uma conversa", body: "Clique numa conversa para ver a ata, a transcrição e o resto.", alt: "Ainda não há conversas. Clique em Gravar agora, na tela Hoje, para criar a primeira." },
       },
       conversa: {
         title: "Dentro de uma conversa",
@@ -1411,7 +1408,7 @@ export const pt = {
         motor: { title: "Motor e chave", body: "Em Transcrição você escolhe Modelos locais ou OpenAI. A chave da OpenAI fica só neste PC, cifrada." },
         pessoas: { title: "Pessoas e vozes", body: "Cadastre as pessoas e diga quem é você. Isso ajuda a separar quem falou." },
         reunioes: { title: "Reuniões e retenção", body: "Conecte a agenda, edite o aviso de gravação e escolha quando apagar gravações antigas." },
-        templates: { title: "Modelos de ata", body: "Crie seu próprio modelo de ata. Ele aparece na escolha da tela Ao vivo." },
+        templates: { title: "Modelos de ata", body: "Crie seu próprio modelo de ata. Ele aparece na escolha de Preparar gravação." },
       },
     },
   },
@@ -1428,11 +1425,11 @@ export const pt = {
     s: {
       start: {
         title: "Primeiros passos",
-        body: "O DroidNote transcreve e resume suas conversas no seu PC. Na primeira vez ele baixa os modelos de voz e de IA. Depois disso, funciona sem internet.\nO caminho básico é: Gravar em Ao vivo, ler a ata quando parar e fazer perguntas no Chat.",
+        body: "O DroidNote transcreve e resume suas conversas no seu PC. Na primeira vez ele baixa os modelos de voz e de IA. Depois disso, funciona sem internet.\nO caminho básico é: Gravar pela tela Hoje, ler a ata quando parar e fazer perguntas no Chat.",
       },
       record: {
         title: "Gravar uma conversa",
-        body: "Abra Ao vivo e clique em Gravar. Escolha o tipo: reunião (seu microfone e o som do PC), aula ou ditado (só o microfone).\nPara parar, clique de novo no botão ou use Ctrl Shift R. Quando o app percebe uma chamada, um aviso no topo oferece gravar com um clique.",
+        body: "Em Hoje, clique em Gravar agora. A seta ao lado escolhe o tipo: reunião (seu microfone e o som do PC), aula ou ditado (só o microfone).\nPara parar, clique de novo no botão ou use Ctrl Shift R. Quando o app percebe uma chamada, um aviso no topo oferece gravar com um clique.",
       },
       minutes: {
         title: "A ata",
@@ -1496,7 +1493,7 @@ export const pt = {
       },
       consent: {
         q: "Posso gravar sem avisar as pessoas?",
-        a: "Não. Avise todos os participantes antes de gravar e diga para que serve a gravação. Se usar a OpenAI, diga também que o áudio vai para um serviço fora do Brasil. A LGPD pede essa transparência, e quem não quiser ser gravado deve poder dizer não.\nEm Ao vivo há um botão que copia um aviso pronto para colar no chat da reunião.",
+        a: "Não. Avise todos os participantes antes de gravar e diga para que serve a gravação. Se usar a OpenAI, diga também que o áudio vai para um serviço fora do Brasil. A LGPD pede essa transparência, e quem não quiser ser gravado deve poder dizer não.\nEm Preparar gravação e na tela da gravação há um botão que copia um aviso pronto para colar no chat da reunião.",
       },
       uninstall: {
         q: "Como desinstalo?",

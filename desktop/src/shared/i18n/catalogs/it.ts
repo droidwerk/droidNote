@@ -59,11 +59,10 @@ export const it: Messages = {
     seeAll: "Vedi tutte ({count})",
     tasks: "Attività",
     primary: "Principale",
-    live: "In diretta",
     chat: "Chat",
     settings: "Preferenze",
     conversations: "Conversazioni",
-    emptySessions: "Nessuna sessione ancora. Avvia la cattura per crearne la prima.",
+    emptySessions: "Ancora nessuna conversazione. Fai clic su Registra ora per creare la prima.",
     activeTranscript: "È in corso una trascrizione",
     help: "Aiuto",
     today: "Oggi",
@@ -202,7 +201,7 @@ export const it: Messages = {
     notes: "Note",
     noMic: "Nessun microfono rilevato.",
     readyTitle: "DroidNote è pronto",
-    readyMic: "Microfono trovato. Scegli il tipo di cattura (dettatura, lezione o riunione) nella schermata in diretta.",
+    readyMic: "Microfono trovato. Scegli il tipo di cattura (dettatura, lezione o riunione) con la freccia accanto a Registra ora.",
     checkMic: "Controlla i permessi del microfono di Windows.",
     startUsing: "Inizia a usare",
     planFail: "Impossibile leggere il piano di installazione",
@@ -837,7 +836,6 @@ export const it: Messages = {
     stopCapture: "Ferma acquisizione",
     newChat: "Chiedi nella chat",
     openSettings: "Apri preferenze",
-    openLive: "Vai a In diretta",
     hint: "↑↓ naviga · Invio apri · Esc chiudi",
   },
   status: {
@@ -1264,7 +1262,7 @@ export const it: Messages = {
     welcomeBody: "Tutto pronto. DroidNote registra le tue conversazioni, scrive il verbale e risponde a domande su quello che è stato detto.",
     step: {
       recordTitle: "Registra",
-      recordBody: "In Dal vivo, clicca Registra. La trascrizione compare mentre le persone parlano.",
+      recordBody: "In Oggi, clicca Registra ora. La trascrizione compare mentre le persone parlano.",
       readTitle: "Leggi il verbale",
       readBody: "Quando ti fermi, l'IA scrive il verbale con riassunto, decisioni e attività.",
       askTitle: "Chiedi",
@@ -1328,8 +1326,8 @@ export const it: Messages = {
     paletteCommand: "Fai il tour",
     lockedNote: "Durante la registrazione questo è bloccato.",
     noSessionTitle: "Registra la tua prima conversazione",
-    noSessionBody: "Questa parte mostra una conversazione registrata. Registra qualche minuto in In diretta e torna qui.",
-    goLive: "Vai a In diretta",
+    noSessionBody: "Questa parte mostra una conversazione registrata. Registra qualche minuto dalla schermata Oggi e torna qui.",
+    goLive: "Vai a Oggi",
     nothingTitle: "Niente da mostrare qui ora",
     endTitle: "Tour completato",
     endBody: "Per rivedere una parte, fai clic su ? in alto nella schermata. L’Aiuto ha il manuale e le scorciatoie.",
@@ -1362,14 +1360,13 @@ export const it: Messages = {
         botao: { title: "Registra", body: "Fai clic sul pulsante per iniziare e di nuovo per fermare. Scorciatoia: Ctrl Maiusc R.", alt: "Stai registrando ora. Fai clic sul pulsante per fermare." },
         aviso: { title: "Avvisa le persone", body: "Fai clic qui per copiare un avviso di registrazione. Incollalo nella chat della riunione prima di iniziare." },
         mini: { title: "Mini console", body: "Apre una piccola finestra sempre in primo piano. Da lì prendi appunti e fai domande senza lasciare la riunione." },
-        agenda: { title: "Prossime riunioni", body: "Collega il calendario per vedere le riunioni del giorno. Fai clic su Registra accanto a una di esse." },
       },
       conversas: {
         title: "Le tue conversazioni",
         pastas: { title: "Cartelle", body: "Crea cartelle per clienti, lezioni o progetti. Trascina una conversazione su una cartella per spostarla." },
         busca: { title: "Cerca e ordina", body: "Scrivi per trovare una conversazione per nome. Accanto, scegli l’ordine dell’elenco." },
         varias: { title: "Più insieme", body: "Seleziona le caselle per spostare o eliminare più conversazioni insieme." },
-        abrir: { title: "Apri una conversazione", body: "Fai clic su una conversazione per vedere il verbale, la trascrizione e il resto.", alt: "Ancora nessuna conversazione. Fai clic su Registra per crearne la prima." },
+        abrir: { title: "Apri una conversazione", body: "Fai clic su una conversazione per vedere il verbale, la trascrizione e il resto.", alt: "Ancora nessuna conversazione. Fai clic su Registra ora, nella schermata Oggi, per creare la prima." },
       },
       conversa: {
         title: "Dentro una conversazione",
@@ -1409,7 +1406,7 @@ export const it: Messages = {
         motor: { title: "Motore e chiave", body: "In Trascrizione scegli Modelli locali o OpenAI. La chiave OpenAI resta solo su questo PC, cifrata." },
         pessoas: { title: "Persone e voci", body: "Registra le persone e indica chi sei. Aiuta a distinguere chi ha parlato." },
         reunioes: { title: "Riunioni e conservazione", body: "Collega il calendario, modifica l’avviso di registrazione e scegli quando eliminare le vecchie registrazioni." },
-        templates: { title: "Modelli di verbale", body: "Crea il tuo modello di verbale. Compare tra le scelte della schermata In diretta." },
+        templates: { title: "Modelli di verbale", body: "Crea il tuo modello di verbale. Compare tra le scelte di Prepara registrazione." },
       },
     },
   },
@@ -1426,11 +1423,11 @@ export const it: Messages = {
     s: {
       start: {
         title: "Primi passi",
-        body: "DroidNote trascrive e riassume le tue conversazioni sul tuo PC. La prima volta scarica i modelli vocali e di IA. Dopo funziona senza internet.\nIl percorso base è: Registra in Dal vivo, leggi il Verbale quando ti fermi e fai domande nella Chat.",
+        body: "DroidNote trascrive e riassume le tue conversazioni sul tuo PC. La prima volta scarica i modelli vocali e di IA. Dopo funziona senza internet.\nIl percorso base è: Registra dalla schermata Oggi, leggi il Verbale quando ti fermi e fai domande nella Chat.",
       },
       record: {
         title: "Registrare una conversazione",
-        body: "Apri Dal vivo e clicca Registra. Scegli il tipo: riunione (il tuo microfono e l'audio del PC), lezione o dettatura (solo il microfono).\nPer fermare, clicca di nuovo il pulsante o usa Ctrl Shift R. Quando l'app rileva una chiamata, un avviso in alto propone di registrare con un clic.",
+        body: "In Oggi, clicca Registra ora. La freccia accanto sceglie il tipo: riunione (il tuo microfono e l'audio del PC), lezione o dettatura (solo il microfono).\nPer fermare, clicca di nuovo il pulsante o usa Ctrl Shift R. Quando l'app rileva una chiamata, un avviso in alto propone di registrare con un clic.",
       },
       minutes: {
         title: "Il verbale",
@@ -1494,7 +1491,7 @@ export const it: Messages = {
       },
       consent: {
         q: "Posso registrare senza avvisare le persone?",
-        a: "No. Avvisa tutti i partecipanti prima di registrare e spiega a cosa serve la registrazione. Se usi OpenAI, di' anche che l'audio va a un servizio online che può trovarsi in un altro paese. Le leggi sulla privacy chiedono questa trasparenza, e chi non vuole essere registrato deve poter dire di no.\nIn Dal vivo c'è un pulsante che copia un avviso pronto da incollare nella chat della riunione.",
+        a: "No. Avvisa tutti i partecipanti prima di registrare e spiega a cosa serve la registrazione. Se usi OpenAI, di' anche che l'audio va a un servizio online che può trovarsi in un altro paese. Le leggi sulla privacy chiedono questa trasparenza, e chi non vuole essere registrato deve poter dire di no.\nIn Prepara registrazione e nella schermata della registrazione c'è un pulsante che copia un avviso pronto da incollare nella chat della riunione.",
       },
       uninstall: {
         q: "Come disinstallo?",

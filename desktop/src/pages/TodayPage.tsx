@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { UpcomingPanel } from "../features/brief/UpcomingPanel";
 import { RecordButton } from "../features/today/RecordButton";
 import { lastConversations, recordStart, soonEvent, todayPanels, todayTasks } from "../features/today/todayRules.ts";
+import { TourButton } from "../features/onboarding/Tour";
 import { useMicName } from "../features/tasks/useMicName";
 import { api } from "../shared/api/client";
 import type { CalendarEvent, CaptureMode, CaptureState, Session, TaskItem } from "../shared/api/types";
@@ -155,6 +156,7 @@ export function TodayPage({
             onPrepare={onPrepare}
             onOpenLive={onOpenLive}
           />
+          <TourButton chapter="hoje" />
         </div>
       </header>
 

@@ -59,11 +59,10 @@ export const en: Messages = {
     seeAll: "See all ({count})",
     tasks: "Tasks",
     primary: "Main",
-    live: "Live",
     chat: "Chat",
     settings: "Preferences",
     conversations: "Conversations",
-    emptySessions: "No sessions yet. Start capture to create the first one.",
+    emptySessions: "No conversations yet. Click Record now to create the first one.",
     activeTranscript: "A transcription is in progress",
     help: "Help",
     today: "Today",
@@ -202,7 +201,7 @@ export const en: Messages = {
     notes: "Notes",
     noMic: "No microphone detected.",
     readyTitle: "DroidNote is ready",
-    readyMic: "Microphone found. Choose the capture type (dictation, lecture or meeting) on the live screen.",
+    readyMic: "Microphone found. Choose the capture type (dictation, lecture or meeting) with the arrow next to Record now.",
     checkMic: "Check Windows microphone permissions.",
     startUsing: "Start using",
     planFail: "Could not read the installation plan",
@@ -837,7 +836,6 @@ export const en: Messages = {
     stopCapture: "Stop capture",
     newChat: "Ask in chat",
     openSettings: "Open preferences",
-    openLive: "Go to Live",
     hint: "↑↓ move · Enter open · Esc close",
   },
   status: {
@@ -1264,7 +1262,7 @@ export const en: Messages = {
     welcomeBody: "You're all set. DroidNote records your conversations, writes the notes and answers questions about what was said.",
     step: {
       recordTitle: "Record",
-      recordBody: "In Live, click Record. The transcript appears while people talk.",
+      recordBody: "In Today, click Record now. The transcript appears while people talk.",
       readTitle: "Read the notes",
       readBody: "When you stop, the AI writes the notes with a summary, decisions and tasks.",
       askTitle: "Ask",
@@ -1328,8 +1326,8 @@ export const en: Messages = {
     paletteCommand: "Take the tour",
     lockedNote: "This is locked while recording.",
     noSessionTitle: "Record your first conversation",
-    noSessionBody: "This part shows a recorded conversation. Record a few minutes in Live and come back here.",
-    goLive: "Go to Live",
+    noSessionBody: "This part shows a recorded conversation. Record a few minutes from the Today screen and come back here.",
+    goLive: "Go to Today",
     nothingTitle: "Nothing to show here right now",
     endTitle: "Tour finished",
     endBody: "To see a part again, click ? at the top of the screen. Help has the manual and the shortcuts.",
@@ -1362,14 +1360,13 @@ export const en: Messages = {
         botao: { title: "Record", body: "Click the button to start and again to stop. Shortcut: Ctrl Shift R.", alt: "You are recording now. Click the button to stop." },
         aviso: { title: "Tell people", body: "Click here to copy a recording notice. Paste it in the meeting chat before you start." },
         mini: { title: "Mini console", body: "Opens a small window that stays on top. From there you take notes and ask without leaving the meeting." },
-        agenda: { title: "Upcoming meetings", body: "Connect your calendar to see today's meetings. Click Record next to one of them." },
       },
       conversas: {
         title: "Your conversations",
         pastas: { title: "Folders", body: "Create folders for clients, classes or projects. Drag a conversation onto a folder to move it." },
         busca: { title: "Search and sort", body: "Type to find a conversation by name. Next to it, choose the list order." },
         varias: { title: "Several at once", body: "Check the boxes to move or delete several conversations together." },
-        abrir: { title: "Open a conversation", body: "Click a conversation to see the minutes, the transcript and the rest.", alt: "No conversations yet. Click Record to create the first one." },
+        abrir: { title: "Open a conversation", body: "Click a conversation to see the minutes, the transcript and the rest.", alt: "No conversations yet. Click Record now, on the Today screen, to create the first one." },
       },
       conversa: {
         title: "Inside a conversation",
@@ -1409,7 +1406,7 @@ export const en: Messages = {
         motor: { title: "Engine and key", body: "In Transcription you choose Local models or OpenAI. The OpenAI key stays only on this PC, encrypted." },
         pessoas: { title: "People and voices", body: "Add the people and say who you are. This helps tell speakers apart." },
         reunioes: { title: "Meetings and retention", body: "Connect the calendar, edit the recording notice and choose when to delete old recordings." },
-        templates: { title: "Minutes templates", body: "Create your own minutes template. It shows up in the choice on the Live screen." },
+        templates: { title: "Minutes templates", body: "Create your own minutes template. It shows up in the choice on Prepare recording." },
       },
     },
   },
@@ -1426,11 +1423,11 @@ export const en: Messages = {
     s: {
       start: {
         title: "Getting started",
-        body: "DroidNote transcribes and summarizes your conversations on your PC. The first time, it downloads the voice and AI models. After that it works without internet.\nThe basic path is: Record in Live, read the Notes when you stop, and ask questions in Chat.",
+        body: "DroidNote transcribes and summarizes your conversations on your PC. The first time, it downloads the voice and AI models. After that it works without internet.\nThe basic path is: Record from the Today screen, read the Notes when you stop, and ask questions in Chat.",
       },
       record: {
         title: "Recording a conversation",
-        body: "Open Live and click Record. Pick the type: meeting (your microphone and the PC sound), lecture or dictation (microphone only).\nTo stop, click the button again or press Ctrl Shift R. When the app notices a call, a banner at the top offers to record with one click.",
+        body: "In Today, click Record now. The arrow next to it picks the type: meeting (your microphone and the PC sound), lecture or dictation (microphone only).\nTo stop, click the button again or press Ctrl Shift R. When the app notices a call, a banner at the top offers to record with one click.",
       },
       minutes: {
         title: "The notes",
@@ -1494,7 +1491,7 @@ export const en: Messages = {
       },
       consent: {
         q: "Can I record without telling people?",
-        a: "No. Tell every participant before recording and say what the recording is for. If you use OpenAI, also say that the audio goes to an online service that may be in another country. Privacy laws such as the LGPD and GDPR ask for this transparency, and anyone who does not want to be recorded must be able to say no.\nIn Live there is a button that copies a ready-made notice to paste into the meeting chat.",
+        a: "No. Tell every participant before recording and say what the recording is for. If you use OpenAI, also say that the audio goes to an online service that may be in another country. Privacy laws such as the LGPD and GDPR ask for this transparency, and anyone who does not want to be recorded must be able to say no.\nIn Prepare recording and on the recording screen there is a button that copies a ready-made notice to paste into the meeting chat.",
       },
       uninstall: {
         q: "How do I uninstall?",
