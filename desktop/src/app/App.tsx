@@ -17,6 +17,7 @@ import { LibraryPage } from "../pages/LibraryPage";
 import { TasksPage } from "../pages/TasksPage";
 import { copyConsent } from "../features/consent/consent";
 import { autoDoneToastCount } from "../features/tasks/autoDone";
+import { liveAfter, reloadsOpenSession, showLiveBanner, type LiveCaptureEvent, type LiveSource } from "../features/capture/liveReset";
 import { api, openTranscriptSocket, setBackend } from "../shared/api/client";
 import type { CaptureMode, CaptureState, ChatFocus, Device, IdleAlertKind, MonitorFrame, NoteTemplate, Provider, Segment, Session, SessionBulkAction, Settings, Tag } from "../shared/api/types";
 import { isCaptureLanguage, isUiLanguage, useI18n, type CaptureLanguage } from "../shared/i18n";
@@ -117,6 +118,25 @@ export function App() {
   const [engineInfo, setEngineInfo] = useState({ asr: "—", note: "—" });
   const captureIdRef = useRef<string | null>(null);
   captureIdRef.current = captureId;
+  const viewRef = useRef<View>(view);
+  viewRef.current = view;
+  // Único ponto que decide o que o Ao vivo mostra depois de um estado de captura (boot, hello, evento, resposta do stop).
+  const applyLive = useCallback((source: LiveSource, event: LiveCaptureEvent) => {
+    const outcome = liveAfter({ source, event, previousLiveId: captureIdRef.current, view: viewRef.current });
+    // No mesmo tick: o segundo caminho do mesmo stop já encontra o Ao vivo vazio e não age.
+    captureIdRef.current = outcome.liveId;
+    setCaptureId(outcome.liveId);
+    if (outcome.cleared) {
+      // Quem estava nesta reunião fica gravado nela; a próxima começa com a sala vazia.
+      setLiveSegments([]);
+      setParticipantIds([]);
+    }
+    if (outcome.open) {
+      setActiveId(outcome.open);
+      setSessionSeek(null);
+      setView("session");
+    }
+  }, []);
   const updateSettled = useUpdateNotice(ready && !needsWizard && !bootError);
   // Instalação nova = o assistente abriu nesta execução. Só ela vê as boas-vindas; quem já usava não.
   const freshInstall = useRef(false);
@@ -389,7 +409,7 @@ export function App() {
         const state = await api.captureState();
         if (!cancelled) {
           setCapture(state);
-          if (state.session_id) setCaptureId(state.session_id);
+          applyLive("boot", state);
         }
       } catch (err) {
         if (!cancelled) {
@@ -413,6 +433,9 @@ export function App() {
     return openTranscriptSocket(
       (event) => {
         if (event.type === "hello") {
+          if (typeof event.recording === "boolean") {
+            applyLive("hello", { recording: event.recording, session_id: typeof event.session_id === "string" ? event.session_id : null });
+          }
           setCapture((current) => ({
             ...current,
             recording:
@@ -470,7 +493,7 @@ export function App() {
                 : current.started_at
               : null,
           }));
-          if (typeof event.session_id === "string") setCaptureId(event.session_id);
+          applyLive("capture", { recording: Boolean(event.recording), session_id: typeof event.session_id === "string" ? event.session_id : null });
           if (!event.recording) {
             setMonitor(null);
             setLastMonitorAt(null);
@@ -498,6 +521,8 @@ export function App() {
         if (event.type === "speakers") {
           setSpeakersBusy(event.status === "start");
         }
+        // Fim do escoamento da fila: a conversa aberta recarrega e mostra o fim da transcrição.
+        if (reloadsOpenSession(event)) setVoicesRevision((value) => value + 1);
         if (MEETING_DETECTION_ENABLED && event.type === "meeting") {
           const app = typeof event.app === "string" ? event.app : "";
           if (event.status === "detected" || event.status === "auto-started") {
@@ -627,8 +652,7 @@ export function App() {
         setCapture(state);
         setMonitor(null);
         setLastMonitorAt(null);
-        // Quem estava nesta reunião fica gravado nela; a próxima começa com a sala vazia.
-        setParticipantIds([]);
+        applyLive("stopReply", state);
         await loadSessions();
         return;
       }
@@ -999,7 +1023,7 @@ export function App() {
               }}
             />
           ) : null}
-          {view !== "live" && (capture.recording || asrBusy || speakersBusy) ? (
+          {showLiveBanner({ view, recording: capture.recording }) ? (
             <button type="button" className="live-banner" onClick={() => setView("live")}>
               <span className="state-led" aria-hidden />
               {t("nav.activeTranscript")}
