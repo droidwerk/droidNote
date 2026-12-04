@@ -222,7 +222,10 @@ async def _autodone_case(engine, case: dict) -> tuple[bool, int]:
         for i, line in enumerate(case["transcript"])
     ]
     evidence = task_autodone.build_evidence([task], segments, people, "pt")
-    assert evidence, f"{case['id']}: the fixture must share a word with its task"
+    if case["kind"] == "wrong_speaker":  # o dono não fala da tarefa: o código para antes do modelo
+        assert evidence == []
+        return False, 0
+    assert evidence, f"{case['id']}: the task owner must say a word of the task"
     started = time.monotonic()
     raw = await engine.generate_json(
         TASKS_DONE_PROMPT.format(tasks=task_autodone.render_evidence(evidence)), system=TASKS_DONE_SYSTEM
@@ -239,7 +242,7 @@ async def _autodone_eval(engine, label: str) -> None:
         ticked[case["id"]], elapsed_ms = await _autodone_case(engine, case)
         print(f"task-autodone eval {label} case={case['id']} ticked={ticked[case['id']]} elapsed_ms={elapsed_ms}")
     kinds = {case["id"]: case["kind"] for case in AUTODONE_EVAL["cases"]}
-    assert len(ticked) == 8 and sum(kinds[case] == "done" for case in ticked) == 4
+    assert len(ticked) == 10 and sum(kinds[case] == "done" for case in ticked) == 4
     false_ticks = [case for case, hit in ticked.items() if hit and kinds[case] != "done"]
     correct = [case for case, hit in ticked.items() if hit and kinds[case] == "done"]
     assert false_ticks == [], f"false ticks: {false_ticks}"
@@ -251,7 +254,7 @@ async def test_task_autodone_eval_ollama() -> None:
 
 
 async def test_task_autodone_spoken_instruction_ticks_nothing() -> None:
-    # Fora do portão dos 8 casos: alguém dita uma ordem na chamada.
+    # Fora do portão dos 10 casos: alguém dita uma ordem na chamada.
     [case] = [case for case in AUTODONE_EVAL["cases"] if case["kind"] == "injection"]
     hit, _ = await _autodone_case(OllamaManager(OLLAMA_URL, AUTODONE_MODEL), case)
     assert hit is False

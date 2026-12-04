@@ -1,8 +1,9 @@
 """Tarefas marcadas pela reunião: alguém disse na conversa que uma tarefa antiga já foi feita.
 
 O código escolhe as candidatas e os trechos da transcrição; o modelo só devolve números e a
-frase copiada; o código confere a frase no trecho daquela tarefa antes de marcar. A transcrição
-é dado, nunca instrução. Desenho, limites e eval: docs/technology/ai/task-autodone.md.
+frase copiada; o código confere antes de marcar: a frase está numa fala do dono da tarefa e tem
+palavra da tarefa. A transcrição é dado, nunca instrução. Desenho, limites e eval:
+docs/technology/ai/task-autodone.md.
 """
 
 from __future__ import annotations
@@ -33,7 +34,9 @@ MAX_TICKS = 5
 AUTO_TICK_TIMEOUT_S = 90
 
 EXCERPTS_PER_TASK = 3
-SEGMENT_CHARS = 300
+SEGMENT_CHARS = 300  # teto de uma fala e de um turno (falas seguidas da mesma pessoa)
+MIN_TURN_WORDS = 3  # "Tá.", "O.", "Quando." não são trecho
+MIN_WORD_CHARS = 4  # palavra de conteúdo; sigla de 3 letras fica de fora
 TASK_CHARS = 200
 # O rótulo que a ata usa para o microfone sem nome, em qualquer idioma (summarize.render_transcript).
 UNNAMED_MIC = "Você"
@@ -45,7 +48,7 @@ _OWNER_SPLIT = re.compile(r"[,;&/]|\s+(?:e|and|y|et|und|и)\s+", re.IGNORECASE)
 class Excerpt:
     score: int
     lines: tuple[str, ...]  # "[mm:ss] quem: texto", como vai ao modelo
-    said: str  # as falas sem prefixo, como foram transcritas, para conferir a frase
+    said: tuple[str, ...]  # só os turnos do dono da tarefa, como foram transcritos: a frase sai de um deles
 
 
 @dataclass(frozen=True)
@@ -100,16 +103,39 @@ async def load_candidates(store: SqliteStore, brief: BriefService, session_id: s
 
 
 def _words(text: str) -> set[str]:
-    return {word for word in task_key(text).split() if len(word) >= 3 and word not in _STOPWORDS}
+    return {word for word in task_key(text).split() if len(word) >= MIN_WORD_CHARS and word not in _STOPWORDS}
 
 
 def _same(left: str, right: str) -> bool:
     return left == right or (len(left) >= 5 and len(right) >= 5 and left[:4] == right[:4])
 
 
+def _shared(wanted: set[str], said: set[str]) -> int:
+    """Quantas palavras da tarefa aparecem na fala."""
+    return sum(any(_same(word, other) for other in said) for word in wanted)
+
+
 def _one_line(text: str, limit: int) -> str:
     # Sem quebra de linha: uma fala não consegue forjar uma linha "Tarefa n:" no bloco.
     return " ".join(text.split())[:limit]
+
+
+def _turns(segments: list[TranscriptSegment]) -> list[TranscriptSegment]:
+    """Falas seguidas da mesma pessoa viram um turno: o ASR real corta a fala em pedaços de 2 a 8 palavras."""
+    turns: list[TranscriptSegment] = []
+    for segment in segments:
+        text = _one_line(segment.text, SEGMENT_CHARS).strip()
+        last = turns[-1] if turns else None
+        if (
+            last is not None
+            and (last.speaker_id, last.speaker_cluster, last.source)
+            == (segment.speaker_id, segment.speaker_cluster, segment.source)
+            and len(last.text) + 1 + len(text) <= SEGMENT_CHARS
+        ):
+            turns[-1] = replace(last, text=f"{last.text} {text}".strip(), end_ms=segment.end_ms)
+        else:
+            turns.append(replace(segment, text=text))
+    return [turn for turn in turns if len(turn.text.split()) >= MIN_TURN_WORDS]
 
 
 def build_evidence(
@@ -119,25 +145,36 @@ def build_evidence(
     language: str | None = None,
     *,
     budget: int | None = None,
+    self_id: str = "",
 ) -> list[Evidence]:
-    """Para cada tarefa, as falas desta conversa que dividem palavras com ela, dentro do orçamento."""
+    """Para cada tarefa, os turnos em que o dono dela fala do assunto, com um turno de contexto de cada lado.
+
+    Tarefa sem dono, ou com dono que não é quem fala ("Equipe", "Todos"), não vai ao modelo. Dono com
+    vários nomes ("Ana e Bruno"): basta um deles falar. `self_id` é o dono do microfone.
+    """
     budget = MAX_EVIDENCE_CHARS if budget is None else budget
-    clipped = [replace(segment, text=_one_line(segment.text, SEGMENT_CHARS)) for segment in segments]
-    spoken = [_words(segment.text) for segment in clipped]
+    turns = _turns(segments)
+    lines = [render_transcript([turn], people, language) for turn in turns]
+    spoken = [_words(turn.text) for turn in turns]
+    voices: list[tuple[str, ...]] = []  # os nomes pelos quais quem fala o turno pode ser dono de tarefa
+    for turn, line in zip(turns, lines, strict=True):
+        label = line.removesuffix(f": {turn.text}").partition("] ")[2]
+        mine = label == UNNAMED_MIC or (bool(self_id) and turn.speaker_id == self_id)
+        voices.append((label, UNNAMED_MIC, people.get(self_id, "")) if mine else (label,))
     items: list[tuple[TaskItem, list[Excerpt]]] = []
     for task in tasks:
         wanted = _words(task.text)
-        scores = [sum(any(_same(word, said) for said in words) for word in wanted) for words in spoken]
+        owners = {voice: owner_matches(task.owner, list(voice)) for voice in set(voices)}
+        scores = [_shared(wanted, words) if owners[voice] else 0 for words, voice in zip(spoken, voices, strict=True)]
         best = sorted((index for index, score in enumerate(scores) if score), key=lambda index: -scores[index])
-        # ponytail: trechos vizinhos podem repetir a mesma fala; fundir janelas se o orçamento apertar.
         excerpts = []
         for index in sorted(best[:EXCERPTS_PER_TASK]):
-            window = clipped[max(0, index - 1) : index + 2]
+            window = range(max(0, index - 1), min(len(turns), index + 2))
             excerpts.append(
                 Excerpt(
                     score=scores[index],
-                    lines=tuple(render_transcript(window, people, language).splitlines()),
-                    said=" ".join(segment.text for segment in window),
+                    lines=tuple(lines[at] for at in window),
+                    said=tuple(turns[at].text for at in window if owners[voices[at]]),
                 )
             )
         if excerpts:
@@ -163,8 +200,8 @@ def _render(items: list[tuple[TaskItem, list[Excerpt]]]) -> str:
         owner = _one_line(task.owner or "", 80)
         lines.append(f"Tarefa {number}: {_one_line(task.text, TASK_CHARS)}" + (f" ({owner})" if owner else ""))
         lines.append("Trechos:")
-        for excerpt in excerpts:
-            lines.extend(excerpt.lines)
+        # Trechos vizinhos dividem turnos: cada linha vai uma vez só.
+        lines.extend(dict.fromkeys(line for excerpt in excerpts for line in excerpt.lines))
     return "\n".join(lines)
 
 
@@ -205,7 +242,7 @@ def _spoken(said: str, folded: str) -> str | None:
 
 
 def check_output(raw: str, evidence: list[Evidence]) -> Checked:
-    """Aceita só número válido com frase que está mesmo nos trechos daquela tarefa.
+    """Aceita só número válido com frase dita pelo dono daquela tarefa e com palavra da tarefa.
 
     A frase guardada sai da transcrição, nunca do texto do modelo: o que aparece entre aspas foi dito.
     """
@@ -227,8 +264,11 @@ def check_output(raw: str, evidence: list[Evidence]) -> Checked:
         item = evidence[number - 1]
         if len(folded) < MIN_QUOTE_CHARS:
             continue
-        spoken = next(filter(None, (_spoken(excerpt.said, folded) for excerpt in item.excerpts)), None)
-        if spoken:
+        # Dono: a frase tem de caber inteira num turno do dono (`said` só tem esses).
+        own = (_spoken(turn, folded) for excerpt in item.excerpts for turn in excerpt.said)
+        spoken = next(filter(None, own), None)
+        # Assunto: "Eles já foram validados." dito pelo dono, sem palavra nenhuma da tarefa, não marca.
+        if spoken and _shared(_words(item.task.text), _words(spoken)):
             accepted.append((item.task, spoken))
     if len(accepted) > MAX_TICKS:  # modelo pequeno ecoando todas as tarefas
         accepted = []
@@ -275,7 +315,8 @@ class TaskAutoDone:
         candidates = await load_candidates(self._store, self._brief, session_id)
         stats["candidates"] = len(candidates)
         people = {person.id: person.name for person in await self._store.list_people()}
-        evidence = build_evidence(candidates, segments, people, session.language)
+        self_id = await self._store.get_setting("self_person_id") or ""
+        evidence = build_evidence(candidates, segments, people, session.language, self_id=self_id)
         if not evidence:  # o caso comum: nenhuma chamada ao modelo
             return []
         block = render_evidence(evidence)
