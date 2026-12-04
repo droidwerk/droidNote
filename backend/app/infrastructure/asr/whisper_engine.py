@@ -14,9 +14,10 @@ from app.core.logging import get_logger
 log = get_logger("asr")
 
 # Laço do Whisper: frase de 1 a 4 palavras repetida 4+ vezes seguidas.
-_LOOP = re.compile(r"\b((?:\w+[\s,.\-]+){0,3}?\w+)(?:[\s,.\-]+\1\b){3,}", re.IGNORECASE)
-# Mesmo número do decode: acima disso o trecho é laço, não fala.
-_MAX_COMPRESSION = 2.4
+# "." entre dígitos não separa: 10.10.10.10 é um IP, não laço.
+_SEP = r"(?:[\s,\-]|(?<!\d)\.|\.(?!\d))+"
+_LOOP = re.compile(rf"\b((?:\w+{_SEP}){{0,3}}?\w+)(?:{_SEP}\1\b){{3,}}", re.IGNORECASE)
+_LETTER = re.compile(r"[^\W\d_]")
 _HUM = re.compile(
     r"^\s*(hum|hã|hãm|uh|uhum|mm+|mhm)([,\s.]+(hum|hã|hãm|uh|uhum|mm+|mhm))+\s*$",
     re.IGNORECASE,
@@ -74,18 +75,23 @@ def build_asr_prompt(language: str | None) -> str:
     return ""
 
 
+def _loop_runs(text: str) -> list[re.Match[str]]:
+    """Laços com letra; sequência só de números (1 2 1 2 ...) é fala e fica."""
+    return [m for m in _LOOP.finditer(text) if _LETTER.search(m[1])]
+
+
 def filter_transcript(text: str, language: str | None = None) -> str:
     cleaned = (text or "").strip()
     if not cleaned:
         return ""
     if _HUM.match(cleaned):
         return ""
-    if _LOOP.search(cleaned):
-        collapsed = _LOOP.sub(r"\1", cleaned)
+    if _loop_runs(cleaned):
         # Só sobrou a frase do laço: o trecho inteiro era laço.
-        if not re.search(r"\w", _LOOP.sub("", cleaned)):
+        rest = _LOOP.sub(lambda m: "" if _LETTER.search(m[1]) else m[0], cleaned)
+        if not re.search(r"\w", rest):
             return ""
-        cleaned = collapsed
+        cleaned = _LOOP.sub(lambda m: m[1] if _LETTER.search(m[1]) else m[0], cleaned)
     if _HALLUCINATION.search(cleaned):
         return ""
     if _INSTRUCTION_LEAK.search(cleaned):
@@ -511,7 +517,7 @@ class WhisperEngine:
             condition_on_previous_text=False,
             initial_prompt=None,
             no_speech_threshold=0.7,
-            compression_ratio_threshold=_MAX_COMPRESSION,
+            compression_ratio_threshold=2.4,
             log_prob_threshold=-1.0,
         )
         detected: str | None = getattr(info, "language", None)
@@ -548,7 +554,7 @@ def _drop_loop_words(items: Sequence[object]) -> list[object]:
     for item in items:
         offsets.append(len(raw))
         raw += str(getattr(item, "word", "") or "")
-    spans = [(m.end(1), m.end()) for m in _LOOP.finditer(raw)]
+    spans = [(m.end(1), m.end()) for m in _loop_runs(raw)]
     if not spans:
         return list(items)
     return [
@@ -561,12 +567,9 @@ def _drop_loop_words(items: Sequence[object]) -> list[object]:
 def _segment_is_speech(segment: object) -> bool:
     no_speech = float(getattr(segment, "no_speech_prob", 0.0) or 0.0)
     logprob = float(getattr(segment, "avg_logprob", 0.0) or 0.0)
-    compression = float(getattr(segment, "compression_ratio", 0.0) or 0.0)
     if no_speech > 0.65:
         return False
     if logprob < -1.2:
-        return False
-    if compression > _MAX_COMPRESSION:
         return False
     return True
 

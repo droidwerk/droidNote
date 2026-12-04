@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 from app.infrastructure.asr.whisper_engine import (
+    WhisperEngine,
     _drop_loop_words,
     _is_cuda_runtime_error,
     _segment_is_speech,
@@ -91,11 +93,33 @@ def test_word_mode_keeps_first_copy_and_its_timestamps() -> None:
     assert [i.start for i in kept] == [0.0, 1.0, 2.0, 3.0, 4.0, 15.0]
 
 
-def test_segment_with_high_compression_ratio_is_not_speech() -> None:
-    ok = SimpleNamespace(no_speech_prob=0.1, avg_logprob=-0.3, compression_ratio=1.6)
-    loop = SimpleNamespace(no_speech_prob=0.1, avg_logprob=-0.3, compression_ratio=3.1)
-    assert _segment_is_speech(ok) is True
-    assert _segment_is_speech(loop) is False
+def test_filter_keeps_number_runs() -> None:
+    assert filter_transcript("o IP é 10.10.10.10", "pt") == "o IP é 10.10.10.10"
+    assert filter_transcript("1 2 1 2 1 2 1 2", "pt") == "1 2 1 2 1 2 1 2"
+
+
+def test_window_with_real_speech_and_a_loop_keeps_the_speech() -> None:
+    # faster-whisper 1.2.1 copia o compression_ratio da janela de 20 s para
+    # todo segmento: a fala real chega com o mesmo 3.1 do laço.
+    loop_text = "de um tipo de espinoso" + ", de espinoso" * 22 + "."
+    texts = ["Bom dia a todos.", "Hoje vamos falar de plantas.", loop_text]
+    segments = [
+        SimpleNamespace(
+            text=t, start=float(i), end=i + 1.0, words=None,
+            no_speech_prob=0.1, avg_logprob=-0.3, compression_ratio=3.1,
+        )
+        for i, t in enumerate(texts)
+    ]
+    model = SimpleNamespace(transcribe=lambda *a, **k: (iter(segments), SimpleNamespace(language="pt")))
+    engine = WhisperEngine("small", Path("."))
+    engine._model = model
+    out, _ = engine._decode(object(), language="pt", words=False)
+    assert [text for _, _, text in out] == [
+        "Bom dia a todos.",
+        "Hoje vamos falar de plantas.",
+        "de um tipo de espinoso.",
+    ]
+    assert _segment_is_speech(segments[0]) is True
 
 
 def test_prompt_is_empty_so_whisper_cannot_echo_instructions() -> None:
