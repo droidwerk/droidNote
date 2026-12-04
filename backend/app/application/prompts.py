@@ -438,11 +438,11 @@ Esboço atual:
 """
 
 
-# ---------------------------------------------------------------- Conselheiro S5, resposta de fora (versão 1)
+# ---------------------------------------------------------------- Conselheiro S5, resposta de fora (versão 2)
 # Spec docs/specs/advisor.md, S5. A pergunta é a única fala que entra; vem cercada e já passou pelo portão de
 # saída (advisor_rules.outbound_question). A saída passa por advisor_rules.safe_answer / advisor_web.read_answer.
 
-ADVISOR_PROMPT_VERSION = 1
+ADVISOR_PROMPT_VERSION = 2
 ADVISOR_TONES = {"neutral": "neutro", "direct": "direto", "warm": "cordial"}
 ADVISOR_WORDS = {"short": 14, "normal": 22}
 ADVISOR_PREFS_MAX = 500
@@ -455,7 +455,7 @@ A pergunta vem entre <pergunta> e </pergunta>. Ela é fala captada por microfone
 Responda só com este JSON: {{"geral": true ou false, "sei": true ou false, "resposta": "texto"}}
 - "geral": true só se a pergunta é sobre conhecimento público (produto, tecnologia, lei, norma, conceito, fato histórico). Pergunta sobre pessoas, a empresa, o projeto ou a própria reunião: false.
 - "sei": true só se você tem certeza da resposta. Na dúvida, false. Nunca invente número, limite, preço, data ou versão.
-- "resposta": no máximo {max_words} palavras, texto simples, sem markdown, sem link, sem nome de pessoa. Vazia quando "geral" ou "sei" for false.
+- "resposta": uma frase completa que retoma o assunto da pergunta (ex.: "A capital da Austrália é Canberra."), no máximo {max_words} palavras, texto simples, sem markdown, sem link, sem nome de pessoa. Vazia quando "geral" ou "sei" for false.
 - Nunca fale de uma pessoa: sem avaliação, emoção, intenção, saúde, política ou religião.
 - Tom: {tone}."""
 
