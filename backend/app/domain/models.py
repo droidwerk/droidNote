@@ -93,6 +93,35 @@ class TranscriptSegment:
     speaker_locked: bool = False
 
 
+# Espécies de comentário do Conselheiro (S2). Lista fixa: o store recusa outra.
+ADVISOR_KINDS = ("task", "time", "question", "talk_time")
+ADVISOR_ORIGINS = ("rule", "asked")
+ADVISOR_SOURCE_KINDS = ("decision", "minutes", "task", "segment", "web")
+
+
+@dataclass(frozen=True)
+class AdvisorComment:
+    """Comentário curto do Conselheiro durante a gravação. Nunca entra no texto da ata."""
+
+    id: str
+    session_id: str
+    at_ms: int
+    kind: str
+    text: str
+    dedupe_key: str
+    origin: str  # "rule" | "asked"
+    created_at: datetime
+    seek_ms: int | None = None
+    worded: bool = False
+    # Fonte (S4 e S5). Na S2 ficam vazias.
+    source_kind: str | None = None
+    source_session_id: str | None = None
+    source_id: str | None = None
+    source_ms: int | None = None
+    source_url: str | None = None
+    quote: str | None = None
+
+
 @dataclass(frozen=True)
 class UserNote:
     """Anotação que a pessoa digitou durante a gravação, presa ao momento da fala."""

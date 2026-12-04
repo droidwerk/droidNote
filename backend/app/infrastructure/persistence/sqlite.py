@@ -12,6 +12,10 @@ import aiosqlite
 
 from app.core.secrets import DPAPI_PREFIX, SECRET_SETTING_KEYS, protect_setting, unprotect_setting
 from app.domain.models import (
+    ADVISOR_KINDS,
+    ADVISOR_ORIGINS,
+    ADVISOR_SOURCE_KINDS,
+    AdvisorComment,
     ChatImage,
     ActionItem,
     Chat,
@@ -168,6 +172,25 @@ CREATE TABLE IF NOT EXISTS session_notes (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS advisor_comments (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    seek_ms INTEGER,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    worded INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    source_kind TEXT,
+    source_session_id TEXT,
+    source_id TEXT,
+    source_ms INTEGER,
+    source_url TEXT,
+    quote TEXT
+);
+
 CREATE TABLE IF NOT EXISTS templates (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -256,6 +279,7 @@ CREATE INDEX IF NOT EXISTS idx_segments_session ON segments(session_id, start_ms
 CREATE INDEX IF NOT EXISTS idx_segment_voices_session ON segment_voices(session_id);
 CREATE INDEX IF NOT EXISTS idx_session_notes_session ON session_notes(session_id, at_ms);
 CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_advisor_session_key ON advisor_comments(session_id, dedupe_key);
 CREATE INDEX IF NOT EXISTS idx_documents_chat ON documents(chat_id);
 CREATE INDEX IF NOT EXISTS idx_document_chunks_doc ON document_chunks(document_id, ord);
 """
@@ -423,6 +447,8 @@ class SqliteStore:
             await db.execute("DELETE FROM session_voices WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM session_notes WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM tasks WHERE session_id = ?", (session_id,))
+            await db.execute("DELETE FROM advisor_comments WHERE session_id = ?", (session_id,))
+            await db.execute(_ORPHAN_TASK_COMMENTS)
             # Tarefa de outra conversa que esta marcou ou sugeriu: fica como está, sem a origem, sem a frase
             # e sem a sugestão (sugestão sem frase não tem o que mostrar).
             await db.execute(
@@ -715,6 +741,12 @@ class SqliteStore:
 
     async def save_segment(self, segment: TranscriptSegment) -> TranscriptSegment | None:
         async with aiosqlite.connect(self._path) as db:
+            # Comentário que copiou esta fala sai quando o texto muda (a cópia segue a fonte).
+            await db.execute(
+                "DELETE FROM advisor_comments WHERE dedupe_key = 'question:' || :id"
+                " AND EXISTS (SELECT 1 FROM segments WHERE id = :id AND text <> :text)",
+                {"id": segment.id, "text": segment.text},
+            )
             await db.execute(
                 """
                 UPDATE segments
@@ -1039,6 +1071,62 @@ class SqliteStore:
             by_id = {item.id: item for item in mapped}
             return [by_id[item] for item in wanted if item in by_id]
 
+    # --- Conselheiro --------------------------------------------------------
+
+    async def add_advisor_comment(self, comment: AdvisorComment, *, source_text: str | None = None) -> bool:
+        """True quando gravou; False quando a chave já existe na sessão. Erros com texto fixo (sem fala)."""
+        if comment.kind not in ADVISOR_KINDS:
+            raise ValueError("advisor kind")
+        if comment.origin not in ADVISOR_ORIGINS:
+            raise ValueError("advisor origin")
+        if comment.source_kind is not None and (
+            comment.source_kind not in ADVISOR_SOURCE_KINDS
+            or (comment.source_kind == "web" and not comment.source_url)
+            or (comment.source_kind != "web" and (not comment.source_session_id or source_text is None))
+        ):
+            raise ValueError("advisor source")
+        # ponytail: a S4 troca este INSERT pelo insert guardado (testa a fonte com source_text no mesmo SQL).
+        async with aiosqlite.connect(self._path) as db:
+            cur = await db.execute(
+                """
+                INSERT OR IGNORE INTO advisor_comments
+                    (id, session_id, at_ms, seek_ms, kind, text, dedupe_key, origin, worded, created_at,
+                     source_kind, source_session_id, source_id, source_ms, source_url, quote)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    comment.id, comment.session_id, comment.at_ms, comment.seek_ms, comment.kind,
+                    comment.text[:200], comment.dedupe_key, comment.origin, 1 if comment.worded else 0,
+                    _dump_dt(comment.created_at), comment.source_kind, comment.source_session_id,
+                    comment.source_id, comment.source_ms, comment.source_url, comment.quote,
+                ),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def list_advisor_comments(self, session_id: str) -> list[AdvisorComment]:
+        """Leitura de saída (tela, hello, exportação). A S4 junta aqui a conversa de origem."""
+        return await self.list_advisor_history(session_id)
+
+    async def list_advisor_history(self, session_id: str) -> list[AdvisorComment]:
+        """Todas as linhas da sessão, sem filtro de fonte: teto, intervalo e chave repetida contam daqui."""
+        async with aiosqlite.connect(self._path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM advisor_comments WHERE session_id = ? ORDER BY at_ms ASC, created_at ASC",
+                (session_id,),
+            )
+            rows = await cur.fetchall()
+        return [_row_to_advisor(row) for row in rows]
+
+    async def delete_advisor_comment(self, session_id: str, comment_id: str) -> bool:
+        async with aiosqlite.connect(self._path) as db:
+            cur = await db.execute(
+                "DELETE FROM advisor_comments WHERE id = ? AND session_id = ?", (comment_id, session_id)
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
     # --- Notas do usuário ----------------------------------------------------
 
     async def add_user_note(self, note: UserNote) -> None:
@@ -1219,6 +1307,11 @@ class SqliteStore:
     async def save_task(self, task: TaskItem) -> TaskItem:
         async with aiosqlite.connect(self._path) as db:
             await db.execute(
+                "DELETE FROM advisor_comments WHERE dedupe_key = 'task:' || :id"
+                " AND EXISTS (SELECT 1 FROM tasks WHERE id = :id AND text <> :text)",
+                {"id": task.id, "text": task.text},
+            )
+            await db.execute(
                 """
                 INSERT INTO tasks (id, session_id, text, owner, due, done, done_at, origin, created_at,
                                    done_auto, done_session_id, done_quote, auto_reopened, done_suggested)
@@ -1253,12 +1346,15 @@ class SqliteStore:
     async def delete_task(self, task_id: str) -> bool:
         async with aiosqlite.connect(self._path) as db:
             cur = await db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            removed = cur.rowcount > 0
+            await db.execute(_ORPHAN_TASK_COMMENTS)
             await db.commit()
-            return cur.rowcount > 0
+            return removed
 
     async def delete_session_tasks(self, session_id: str, *, origin: str) -> None:
         async with aiosqlite.connect(self._path) as db:
             await db.execute("DELETE FROM tasks WHERE session_id = ? AND origin = ?", (session_id, origin))
+            await db.execute(_ORPHAN_TASK_COMMENTS)
             await db.commit()
 
     async def sessions_with_summary(self) -> list[str]:
@@ -1273,6 +1369,8 @@ class SqliteStore:
         async with aiosqlite.connect(self._path) as db:
             await db.execute("DELETE FROM segments WHERE session_id = ?", (session_id,))
             await db.execute("DELETE FROM segment_voices WHERE session_id = ?", (session_id,))
+            # O comentário do Conselheiro cita a fala: sai com ela.
+            await db.execute("DELETE FROM advisor_comments WHERE session_id = ?", (session_id,))
             # A frase copiada da fala sai junto com a fala, e a sugestão que só tinha a frase também.
             await db.execute(
                 "UPDATE tasks SET done_quote = NULL, done_suggested = 0 WHERE done_session_id = ?", (session_id,)
@@ -1592,6 +1690,34 @@ class SqliteStore:
                 (session_id, fingerprint, payload_json, _dump_dt(created_at)),
             )
             await db.commit()
+
+# Comentário "task" cuja tarefa não existe mais. ponytail: varre todas as linhas kind = 'task' (dezenas);
+# índice em dedupe_key se um perfil mostrar.
+_ORPHAN_TASK_COMMENTS = (
+    "DELETE FROM advisor_comments WHERE kind = 'task' AND substr(dedupe_key, 6) NOT IN (SELECT id FROM tasks)"
+)
+
+
+def _row_to_advisor(row: aiosqlite.Row) -> AdvisorComment:
+    return AdvisorComment(
+        id=row["id"],
+        session_id=row["session_id"],
+        at_ms=int(row["at_ms"]),
+        kind=row["kind"],
+        text=row["text"],
+        dedupe_key=row["dedupe_key"],
+        origin=row["origin"],
+        created_at=_parse_dt(row["created_at"]) or datetime.now(tz=UTC),
+        seek_ms=row["seek_ms"],
+        worded=bool(row["worded"]),
+        source_kind=row["source_kind"],
+        source_session_id=row["source_session_id"],
+        source_id=row["source_id"],
+        source_ms=row["source_ms"],
+        source_url=row["source_url"],
+        quote=row["quote"],
+    )
+
 
 def new_id() -> str:
     return str(uuid4())
