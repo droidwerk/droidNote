@@ -1,0 +1,192 @@
+"""Enche uma pasta de dados descartável com dados inventados, para conferir telas no navegador.
+
+Uso (a partir de backend/):
+
+    uv run --frozen python scripts/seed_demo.py --data-dir <pasta vazia ou nova>
+    uv run --frozen python scripts/seed_demo.py --data-dir <pasta> --owners 3
+    uv run --frozen python scripts/seed_demo.py --data-dir <pasta> --self none|dangling|no-open-task
+
+Depois suba o backend com DROIDNOTE_DATA_DIR=<pasta>. Nenhum nome, frase ou reunião aqui é real.
+O script nunca escreve na pasta do app instalado nem na de desenvolvimento, nem em pasta com arquivos.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from app.application.tasks import BACKFILL_KEY
+from app.core.config import DEV_DIR_NAME, PRODUCT_DIR_NAME, Settings
+from app.domain.models import ActionItem, Session, Summary, TaskItem, TranscriptSegment
+from app.infrastructure.persistence.sqlite import SqliteStore, new_id
+
+MIC_OWNER = "Ana Souza"
+SELF_MODES = ("set", "none", "dangling", "no-open-task")
+SERIES_TITLE = "Semanal Projeto Atlas"
+QUOTE = "O contrato assinado eu já enviei ao jurídico ontem à tarde."
+
+# O dono do microfone aparece de três jeitos: nome inteiro, primeiro nome e o rótulo da ata.
+MINE = [
+    ("Enviar a proposta revisada ao cliente", MIC_OWNER),
+    ("Atualizar o cronograma do projeto", "Ana"),
+    ("Confirmar a sala do workshop", "Você"),
+]
+# Primeiros nomes todos diferentes, para a tela não juntar duas pessoas numa só.
+OTHERS = [
+    ("Bruno Lima", "Revisar o orçamento do trimestre"),
+    ("Carla Mendes", "Agendar a demonstração com o cliente"),
+    ("Diego Rocha", "Corrigir o relatório de vendas"),
+    ("Elisa Prado", "Montar a pauta do comitê"),
+    ("Fábio Nunes", "Levantar os custos de frete"),
+    ("Gabriela Reis", "Escrever o resumo para a diretoria"),
+    ("Heitor Campos", "Testar o novo fluxo de cadastro"),
+    ("Irene Duarte", "Renovar a licença do software"),
+    ("João Teles", "Organizar o treinamento da equipe"),
+    ("Karina Lopes", "Validar os números da pesquisa"),
+    ("Luís Moreira", "Negociar o prazo com o fornecedor"),
+]
+MAX_OWNERS = len(OTHERS) + 1
+
+
+def _check_folder(data_dir: Path) -> None:
+    if data_dir.resolve().name.casefold() in {PRODUCT_DIR_NAME.casefold(), DEV_DIR_NAME.casefold()}:
+        raise SystemExit(f"Recusado: {data_dir} é pasta de dados do app, que pode ter gravações reais.")
+    if data_dir.exists() and (not data_dir.is_dir() or any(data_dir.iterdir())):
+        raise SystemExit(f"Recusado: {data_dir} não está vazia. Use uma pasta nova.")
+
+
+async def seed(data_dir: Path, *, owners: int = MAX_OWNERS, self_mode: str = "set") -> dict[str, str]:
+    """Grava os dados e devolve os ids das três conversas: previous, latest e alone."""
+    if not 3 <= owners <= MAX_OWNERS or self_mode not in SELF_MODES:
+        raise SystemExit(f"Use --owners de 3 a {MAX_OWNERS} e --self em {SELF_MODES}.")
+    _check_folder(data_dir)
+    store = SqliteStore(Settings(data_dir=data_dir).db_path)
+    await store.initialize()
+    now = datetime.now(tz=UTC)
+
+    people = {name: await store.create_person(name) for name in (MIC_OWNER, "Bruno Lima", "Carla Mendes")}
+    if self_mode == "dangling":
+        await store.set_setting("self_person_id", new_id())  # id que não aponta para ninguém
+    elif self_mode != "none":
+        await store.set_setting("self_person_id", people[MIC_OWNER].id)
+    # As tarefas já estão gravadas aqui: o backend não precisa importá-las das atas ao subir.
+    await store.set_setting(BACKFILL_KEY, "1")
+
+    async def session(title: str, days_ago: int, participants: bool) -> Session:
+        started = now - timedelta(days=days_ago)
+        item = Session(new_id(), title, started, started + timedelta(minutes=30), "stopped", language="pt")
+        await store.create_session(item)
+        if participants:
+            await store.set_session_participants(item.id, [person.id for person in people.values()])
+        return item
+
+    previous = await session(SERIES_TITLE, 8, True)
+    latest = await session(SERIES_TITLE, 1, True)
+    # Sem participantes e com outro título: nenhuma conversa se liga a esta.
+    alone = await session("Entrevista com fornecedor de embalagens", 3, False)
+
+    actions: dict[str, list[ActionItem]] = {previous.id: [], latest.id: [], alone.id: []}
+
+    async def task(text: str, owner: str, session_id: str | None, **state: object) -> None:
+        if session_id:
+            actions[session_id].append(ActionItem(text, owner))
+        await store.save_task(
+            TaskItem(
+                id=new_id(),
+                text=text,
+                owner=owner,
+                session_id=session_id,
+                origin="ai" if session_id else "manual",
+                created_at=now - timedelta(days=2),
+                **state,  # type: ignore[arg-type]
+            )
+        )
+
+    mine_done = {"done": True, "done_at": now - timedelta(hours=5)} if self_mode == "no-open-task" else {}
+    for text, owner in MINE:
+        await task(text, owner, previous.id, **mine_done)
+    spots = [previous.id, latest.id, alone.id, None]  # None: tarefa solta, digitada à mão
+    for index, (owner, text) in enumerate(OTHERS[: owners - 1]):
+        await task(text, owner, spots[index % len(spots)])
+    await task("Reservar o auditório para o workshop", MIC_OWNER, previous.id, done=True, done_at=now - timedelta(days=2))
+    # Marcada pela reunião, de outra pessoa, com a frase que está na fala de `latest`.
+    await task(
+        "Enviar o contrato assinado ao jurídico",
+        "Bruno Lima",
+        previous.id,
+        done=True,
+        done_at=now - timedelta(days=1),
+        done_auto=True,
+        done_session_id=latest.id,
+        done_quote=QUOTE,
+    )
+    # Marcada pela reunião cuja conversa foi apagada de vez: sem frase e sem origem.
+    await task(
+        "Publicar a ata do comitê", "Carla Mendes", previous.id, done=True, done_at=now - timedelta(days=3), done_auto=True
+    )
+
+    minutes = {
+        previous.id: (
+            "A equipe revisou o andamento do Projeto Atlas e fechou o escopo da primeira entrega.",
+            ["Primeira entrega fica para o dia 20.", "O workshop com o cliente será presencial."],
+        ),
+        latest.id: (
+            "A equipe conferiu as pendências da semana passada e ajustou o cronograma do Projeto Atlas.",
+            ["O contrato segue para assinatura do cliente.", "A demonstração entra na pauta da próxima semana."],
+        ),
+        alone.id: (
+            "Conversa de apresentação com um fornecedor de embalagens sobre prazos e preços.",
+            ["Pedir uma amostra antes de fechar o pedido."],
+        ),
+    }
+    for session_id, (overview, decisions) in minutes.items():
+        await store.save_summary(
+            Summary(
+                id=new_id(),
+                session_id=session_id,
+                highlights=[overview],
+                decisions=decisions,
+                action_items=actions[session_id],
+                raw_text="{}",
+                created_at=now,
+                overview=overview,
+                language="pt",
+            )
+        )
+
+    lines = [
+        (MIC_OWNER, "Vamos começar pelas pendências da semana passada."),
+        ("Bruno Lima", QUOTE),
+        ("Carla Mendes", "Ótimo. Então falta só agendar a demonstração com o cliente."),
+    ]
+    for index, (speaker, text) in enumerate(lines):
+        await store.add_segment(
+            TranscriptSegment(
+                id=new_id(),
+                session_id=latest.id,
+                start_ms=index * 8000,
+                end_ms=index * 8000 + 7000,
+                text=text,
+                language="pt",
+                speaker_id=people[speaker].id,
+            )
+        )
+    return {"previous": previous.id, "latest": latest.id, "alone": alone.id}
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--data-dir", type=Path, required=True, help="pasta nova ou vazia; nunca a do app")
+    parser.add_argument("--owners", type=int, default=MAX_OWNERS, help=f"donos nas tarefas abertas, de 3 a {MAX_OWNERS}")
+    parser.add_argument("--self", dest="self_mode", choices=SELF_MODES, default="set", help="quem está no microfone")
+    args = parser.parse_args(argv)
+    ids = asyncio.run(seed(args.data_dir, owners=args.owners, self_mode=args.self_mode))
+    print(f"Pronto: {args.data_dir}")
+    for name, session_id in ids.items():
+        print(f"  {name}: {session_id}")
+
+
+if __name__ == "__main__":
+    main()
