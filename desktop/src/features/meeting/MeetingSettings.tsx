@@ -9,6 +9,7 @@ import { useConfirm } from "../../shared/ui/ConfirmDialog";
 import { Button, Card } from "../../shared/ui/primitives";
 import { useToast } from "../../shared/ui/Toast";
 import { consentText } from "../consent/consent";
+import { modeFrom, noticeKey } from "../advisor/advisorRules";
 
 type Persist = (payload: Partial<Settings> & { calendar_ics_url?: string }) => Promise<Settings>;
 
@@ -176,6 +177,8 @@ export function ConsentCard({ settings, persist }: { settings: Settings; persist
   const [draft, setDraft] = useState(settings.consent_message ?? "");
 
   useEffect(() => setDraft(settings.consent_message ?? ""), [settings.consent_message]);
+  const cloud = settings.provider === "openai";
+  const advisorKey = noticeKey(modeFrom(settings.advisor_mode), settings.provider, settings.advisor_web === true);
 
   return (
     <Card className="settings-card settings-card-wide">
@@ -184,17 +187,19 @@ export function ConsentCard({ settings, persist }: { settings: Settings; persist
         className="input consent-text"
         rows={3}
         value={draft}
-        placeholder={consentText("", t, settings.provider === "openai")}
+        placeholder={consentText("", t, cloud, advisorKey)}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => {
           if (draft.trim() !== (settings.consent_message ?? "")) void persist({ consent_message: draft.trim() });
         }}
       />
+      {/* Com aviso próprio o placeholder some: a frase do Conselheiro fica à vista aqui. */}
+      {advisorKey && draft.trim() ? <p className="field-help">{t("consent.advisorAdded", { line: t(advisorKey) })}</p> : null}
       <div className="row">
         <Button
           variant="primary"
           onClick={() => {
-            void copyToClipboard(consentText(draft, t, settings.provider === "openai")).then((ok) =>
+            void copyToClipboard(consentText(draft, t, cloud, advisorKey)).then((ok) =>
               toast.push({ tone: ok ? "success" : "error", title: ok ? t("consent.copied") : t("consent.copyFail") }),
             );
           }}

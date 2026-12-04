@@ -66,6 +66,14 @@ class TaskItem:
     done: bool = False
     done_at: datetime | None = None
     origin: Literal["ai", "manual"] = "ai"
+    # Tique automático: a reunião `done_session_id` disse `done_quote`.
+    done_auto: bool = False
+    done_session_id: str | None = None
+    done_quote: str | None = None
+    # A pessoa reabriu um tique automático: esta linha nunca mais é marcada sozinha.
+    auto_reopened: bool = False
+    # Tarefa aberta que a reunião `done_session_id` parece ter concluído (`done_quote`): a pessoa confirma.
+    done_suggested: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,6 +91,38 @@ class TranscriptSegment:
     speaker_confidence: float | None = None
     # Rótulo escolhido à mão neste trecho: o reagrupamento automático não mexe.
     speaker_locked: bool = False
+
+
+# Espécies de comentário do Conselheiro (S2, S4). Lista fixa: o store recusa outra.
+ADVISOR_KINDS = ("task", "time", "question", "talk_time", "recall", "fact", "outside")
+ADVISOR_ORIGINS = ("rule", "asked")
+ADVISOR_SOURCE_KINDS = ("decision", "minutes", "task", "segment", "web")
+
+
+@dataclass(frozen=True)
+class AdvisorComment:
+    """Comentário curto do Conselheiro durante a gravação. Nunca entra no texto da ata."""
+
+    id: str
+    session_id: str
+    at_ms: int
+    kind: str
+    text: str
+    dedupe_key: str
+    origin: str  # "rule" | "asked"
+    created_at: datetime
+    seek_ms: int | None = None
+    worded: bool = False
+    # Fonte (S4 e S5). Na S2 ficam vazias.
+    source_kind: str | None = None
+    source_session_id: str | None = None
+    source_id: str | None = None
+    source_ms: int | None = None
+    source_url: str | None = None
+    quote: str | None = None
+    # Só leitura: título e início da conversa de origem, juntados em list_advisor_comments.
+    source_title: str | None = None
+    source_started_at: datetime | None = None
 
 
 @dataclass(frozen=True)

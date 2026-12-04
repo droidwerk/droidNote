@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../shared/api/client";
 import type {
+  AdvisorComment,
   Brief,
-  CalendarEvent,
   CaptureMode,
   CaptureState,
   ChatFocus,
@@ -18,12 +18,12 @@ import type {
 } from "../shared/api/types";
 import { activeElapsedMs } from "../shared/lib/format";
 import { BriefCard } from "../features/brief/BriefCard";
+import { showBriefDot } from "../features/brief/briefRules";
 import { MindMapPanel } from "../features/mindmap/MindMapPanel";
 import { MemoryPanel } from "../features/memory/MemoryPanel";
 import { ContextPanel } from "../features/context/ContextPanel";
 import { SideTabButton } from "./SessionPage";
 import { onTabListKeyDown, tabPanelProps } from "../shared/ui/Tabs";
-import { UpcomingPanel } from "../features/brief/UpcomingPanel";
 import { CaptureDeck } from "../features/capture/CaptureDeck";
 import { TourButton } from "../features/onboarding/Tour";
 import { NoteDocument } from "../features/document/NoteDocument";
@@ -43,6 +43,8 @@ import { InfoTip } from "../shared/ui/InfoTip";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { SessionTitle } from "../shared/ui/SessionTitle";
 import { useToast } from "../shared/ui/Toast";
+import { AdvisorStrip } from "../features/advisor/AdvisorStrip";
+import type { AdvisorMode } from "../features/advisor/advisorRules";
 
 interface LivePageProps {
   capture: CaptureState;
@@ -81,14 +83,19 @@ interface LivePageProps {
   onCopyConsent: () => void;
   tasksRevision: number;
   onTasksChanged: () => void;
-  onOpenSession: (sessionId: string) => void;
-  onConnectCalendar: () => void;
-  onRecordEvent: (event: CalendarEvent) => void;
+  onOpenSession: (sessionId: string, atMs?: number) => void;
   /** Ata gerada sozinha ao parar: em andamento ("start") ou pronta (muda a revisão). */
   summaryBusySessionId?: string | null;
   summaryRevision?: number;
   memoryRevision?: number;
   onOpenSettings?: () => void;
+  /** Modo do Conselheiro já como aparece na tela (shownMode). */
+  advisorMode?: AdvisorMode;
+  onOpenAdvisorSettings?: () => void;
+  advisorComments?: AdvisorComment[];
+  advisorBalloon?: AdvisorComment | null;
+  onAdvisorDismiss?: (id: string) => void;
+  onAdvisorDelete?: (id: string) => Promise<void>;
   engineProvider?: Provider;
   onCaptureModeChange: (mode: CaptureMode) => void;
   onCaptureLanguageChange: (id: CaptureLanguage) => void;
@@ -135,12 +142,16 @@ export function LivePage({
   tasksRevision,
   onTasksChanged,
   onOpenSession,
-  onConnectCalendar,
-  onRecordEvent,
   summaryBusySessionId = null,
   summaryRevision = 0,
   memoryRevision = 0,
   onOpenSettings,
+  advisorMode = "off",
+  onOpenAdvisorSettings,
+  advisorComments,
+  advisorBalloon,
+  onAdvisorDismiss,
+  onAdvisorDelete,
   engineProvider,
   onCaptureModeChange,
   onCaptureLanguageChange,
@@ -162,11 +173,21 @@ export function LivePage({
   const [dockMin, toggleDock] = useTranscriptDock();
   const [refining, setRefining] = useState(false);
   const [brief, setBrief] = useState<Brief | null>(null);
+  // Ponto na aba Memória: some depois que a aba é aberta uma vez nesta sessão.
+  const [briefSeen, setBriefSeen] = useState(false);
   const elapsedMs = useElapsed(capture);
 
   useEffect(() => {
     setSide(capture.recording ? "notes" : "doc");
   }, [capture.recording]);
+
+  useEffect(() => {
+    setBriefSeen(false);
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (side === "brief") setBriefSeen(true);
+  }, [side, sessionId]);
 
   // Briefing da sessão: reuniões parecidas (título ou pessoas) e o que ficou pendente.
   useEffect(() => {
@@ -389,7 +410,8 @@ export function LivePage({
               }}
             />
           ) : (
-            <h1>{t("live.title")}</h1>
+            // tabIndex: "Preparar gravação" do menu de Hoje traz o foco para este título.
+            <h1 tabIndex={-1}>{capture.recording ? t("live.title") : t("live.prepare")}</h1>
           )}
         </div>
         <div className="page-actions">
@@ -423,16 +445,6 @@ export function LivePage({
         onToggle={onToggle}
         toolbar={toolbar}
       />
-
-      {!capture.recording ? (
-        <UpcomingPanel
-          disabled={busy || pending !== null}
-          onRecord={onRecordEvent}
-          onOpenSession={onOpenSession}
-          onConnect={onConnectCalendar}
-          onTasksChanged={onTasksChanged}
-        />
-      ) : null}
 
       {sessionId || capture.recording ? (
       <div className={sessionId ? `workspace is-ai-first${dockMin ? " is-dock-min" : ""}` : "workspace is-solo"}>
@@ -505,7 +517,19 @@ export function LivePage({
               <SideTabButton id="notes" icon="edit" label={t("notes.tab")} side={side} onPick={setSide} />
               <SideTabButton id="context" icon="attach" label={t("context.tab")} side={side} onPick={setSide} />
               <SideTabButton id="mindmap" icon="mindmap" label={t("mindmap.tab")} side={side} onPick={setSide} />
-              <SideTabButton id="brief" icon="memory" label={t("memory.tab")} side={side} onPick={setSide} count={brief?.pending.length} />
+              <SideTabButton
+                id="brief"
+                icon="memory"
+                label={t("memory.tab")}
+                side={side}
+                onPick={setSide}
+                count={brief?.pending.length}
+                dot={
+                  showBriefDot({ recording: capture.recording, relatedCount: brief?.related.length ?? 0, seen: briefSeen })
+                    ? t("brief.hasPrevious")
+                    : undefined
+                }
+              />
               <SideTabButton id="voices" icon="voice" label={t("voices.title")} side={side} onPick={setSide} count={roster.length} />
             </div>
             {side === "notes" ? (
@@ -568,7 +592,7 @@ export function LivePage({
                   onOpenSession={onOpenSession}
                   onTasksChanged={onTasksChanged}
                 />
-                {brief ? <BriefCard brief={brief} pendingOnly onOpenSession={onOpenSession} onTasksChanged={onTasksChanged} /> : null}
+                {brief ? <BriefCard brief={brief} pendingOnly previous onOpenSession={onOpenSession} onTasksChanged={onTasksChanged} /> : null}
               </div>
             ) : (
               <div className="side-body" {...tabPanelProps("side", side)}>
@@ -590,6 +614,19 @@ export function LivePage({
                 />
               </div>
             )}
+            {onOpenAdvisorSettings ? (
+              <AdvisorStrip
+                mode={advisorMode}
+                sessionId={sessionId}
+                onOpenSettings={onOpenAdvisorSettings}
+                comments={advisorComments}
+                balloon={advisorBalloon}
+                onDismiss={onAdvisorDismiss}
+                onDelete={onAdvisorDelete}
+                onSeek={cite}
+                onOpenSource={onOpenSession}
+              />
+            ) : null}
           </aside>
         ) : null}
       </div>

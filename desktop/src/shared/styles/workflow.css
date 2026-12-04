@@ -642,6 +642,53 @@ html.is-mini #root {
   transition: transform 1s linear;
 }
 
+/* Balão do Conselheiro na bolha: no máximo 3 linhas; o texto inteiro fica a um clique, na lista. */
+.cap-body-in .advisor-balloon,
+.bubble-panel .advisor-balloon {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.bubble-panel .advisor-balloon {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cap-body-in .advisor-balloon-text,
+.bubble-panel > .advisor-balloon .advisor-balloon-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: var(--text);
+  font: 400 12.5px/1.5 var(--font-body);
+}
+
+/* Lembrança, fato e resposta: 4 linhas; o nome do tipo fica fora do corte. */
+.cap-body-in .advisor-balloon.is-answer .advisor-balloon-text,
+.bubble-panel > .advisor-balloon.is-answer .advisor-balloon-text {
+  -webkit-line-clamp: 4;
+}
+
+/* Corpo sempre escuro: o laranja de link do tema claro não tem contraste aqui. */
+.cap-body-in .advisor-acts .mini-link,
+.cap-body-in .advisor-source .mini-link {
+  color: var(--text);
+}
+
+/* Contagem de comentários na linha da cápsula. */
+.cap-shell.has-note:not(.is-open) {
+  --w: 156px;
+}
+
+.cap-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-soft);
+}
+
 /* A linha da cápsula: mesmo lugar, aberta ou fechada. */
 .cap {
   display: flex;
@@ -754,9 +801,10 @@ html.is-mini #root {
   flex: none;
 }
 
+/* O painel ocupa a janela menos o padding da caixa: o tamanho vem de openPanelWindow e da borda que a pessoa puxa. */
 .bubble-panel {
-  width: 320px;
-  height: 420px;
+  width: calc(100vw - 16px);
+  height: calc(100vh - 16px);
   border-radius: var(--r-lg);
   overflow: hidden;
   transform-origin: bottom right;

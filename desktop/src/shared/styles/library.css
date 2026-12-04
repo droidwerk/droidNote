@@ -9,25 +9,6 @@
   font-weight: 500;
 }
 
-.sidebar-all {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 6px 10px 10px;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  text-align: left;
-}
-
-.sidebar-all:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
 .strip-engine {
   cursor: help;
 }

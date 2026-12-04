@@ -44,6 +44,11 @@
   font-size: 26px;
 }
 
+/* Título que recebe o foco por código (troca de tela): é ponto de leitura, não controle, então fica sem contorno. */
+.page-head h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .page-actions {
   display: flex;
   flex-wrap: wrap;

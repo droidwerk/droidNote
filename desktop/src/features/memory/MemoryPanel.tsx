@@ -129,9 +129,8 @@ export function MemoryPanel({ sessionId, revision = 0, aiReady = true, onOpenSes
         <AiThinking compact lines={4} steps={[t("memory.comparing"), t("ai.crossMeetings")]} />
       ) : memory.mode === "before" ? (
         <>
-          <Block title={t("memory.lastDecisions")} items={memory.watch} tone="decision" />
           <Block title={t("memory.stillOpen")} items={memory.still_open} tone="open" />
-          {!memory.watch.length && !memory.still_open.length ? <p className="brief-empty">{t("memory.nothingBefore")}</p> : null}
+          {!memory.still_open.length ? <p className="brief-empty">{t("memory.nothingBefore")}</p> : null}
           <p className="memory-foot">{t("memory.noMinutes")}</p>
         </>
       ) : !memory.generated ? (

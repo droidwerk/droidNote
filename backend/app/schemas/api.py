@@ -374,10 +374,24 @@ class TaskOut(BaseModel):
     session_id: str | None = None
     session_title: str | None = None
     session_started_at: datetime | None = None
+    done_auto: bool = False
+    done_session_id: str | None = None
+    # Nulo quando a conversa que marcou saiu (apagada ou na lixeira).
+    done_session_title: str | None = None
+    done_quote: str | None = None
+    # Tarefa aberta que uma conversa parece ter concluído: a frase e a conversa vêm nos campos acima.
+    done_suggested: bool = False
 
     @classmethod
-    def from_domain(cls, task: TaskItem, session: Session | None = None) -> TaskOut:
+    def from_domain(
+        cls, task: TaskItem, session: Session | None = None, done_session: Session | None = None
+    ) -> TaskOut:
         return cls(
+            done_auto=task.done_auto,
+            done_session_id=task.done_session_id,
+            done_session_title=done_session.title if done_session else None,
+            done_quote=task.done_quote,
+            done_suggested=task.done_suggested,
             id=task.id,
             text=task.text,
             owner=task.owner,
@@ -404,6 +418,8 @@ class TaskUpdateIn(BaseModel):
     owner: str | None = Field(default=None, max_length=80)
     due: str | None = Field(default=None, max_length=40)
     done: bool | None = None
+    # Só `false` ("Não foi"): o cliente dispensa uma sugestão, nunca cria uma.
+    done_suggested: Literal[False] | None = None
 
 
 class BriefSessionOut(BaseModel):
@@ -514,11 +530,38 @@ class MemoryOut(BaseModel):
     pending: list[TaskOut] = Field(default_factory=list)
 
 
+class AdvisorSourceOut(BaseModel):
+    kind: Literal["decision", "minutes", "task", "segment", "web"]
+    session_id: str | None = None
+    title: str | None = None
+    started_at: datetime | None = None
+    ms: int | None = None
+    url: str | None = None
+
+
+class AdvisorCommentOut(BaseModel):
+    id: str
+    session_id: str
+    at_ms: int
+    seek_ms: int | None = None
+    kind: str
+    text: str
+    origin: str
+    created_at: datetime
+    worded: bool = False
+    source: AdvisorSourceOut | None = None  # S4: conversa de origem (título e data juntados na leitura)
+
+
+class AdvisorCheckOut(BaseModel):
+    comments: list[AdvisorCommentOut] = Field(default_factory=list)
+
+
 class SessionDetailOut(BaseModel):
     session: SessionOut
     segments: list[SegmentOut]
     summary: SummaryOut | None = None
     participants: list[PersonOut] = Field(default_factory=list)
+    advisor_comments: list[AdvisorCommentOut] = Field(default_factory=list)
 
 
 class SessionUpdateIn(BaseModel):
@@ -656,6 +699,21 @@ class SettingsOut(BaseModel):
     calendar_auto_record_offer: bool = False
     # Agenda só livre/ocupado: gravar esses blocos também. Só o usuário liga.
     calendar_record_busy: bool = False
+    # Conselheiro: vem desligado. advisor_heavy é só leitura (modelo local pesa neste PC).
+    advisor_mode: Literal["off", "ask", "auto", "quiet"] = "off"
+    advisor_heavy: bool = False
+    advisor_kinds: list[str] = Field(
+        default_factory=lambda: ["task", "time", "question", "recall", "fact", "outside"]
+    )
+    advisor_max: int = 3
+    advisor_balloon_s: int = 15
+    # S5: "Pesquisar na internet" (só com o motor OpenAI) e os tetos que a dica mostra (só leitura).
+    advisor_web: bool = False
+    advisor_web_day_max: int = 20
+    advisor_web_session_max: int = 5
+    advisor_instructions: str = ""
+    advisor_tone: Literal["neutral", "direct", "warm"] = "neutral"
+    advisor_length: Literal["short", "normal"] = "short"
 
 
 class SettingsIn(BaseModel):
@@ -685,6 +743,16 @@ class SettingsIn(BaseModel):
     silence_alert: bool | None = None
     calendar_auto_record: bool | None = None
     calendar_record_busy: bool | None = None
+    advisor_mode: Literal["off", "ask", "auto", "quiet"] | None = None
+    # Ids das fatias seguintes (recall, fact, outside) são aceitos e não fazem nada antes delas.
+    advisor_kinds: list[Literal["task", "time", "question", "talk_time", "recall", "fact", "outside"]] | None = Field(default=None, max_length=7)
+    advisor_max: Literal[3, 6, 10] | None = None
+    advisor_balloon_s: Literal[0, 10, 15, 30] | None = None
+    # Com o motor que não é OpenAI fica guardado desligado, mesmo vindo true.
+    advisor_web: bool | None = None
+    advisor_instructions: str | None = Field(default=None, max_length=500)
+    advisor_tone: Literal["neutral", "direct", "warm"] | None = None
+    advisor_length: Literal["short", "normal"] | None = None
 
 
 class TestKeyIn(BaseModel):

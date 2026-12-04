@@ -722,13 +722,33 @@ textarea::placeholder {
   transform: rotate(-45deg) translate(1px, -1px);
 }
 
+/* Mesma caixa em versão rádio: círculo com ponto. */
+.check-control input[type="radio"] + .check-box {
+  border-radius: 50%;
+}
+
+.check-control input[type="radio"]:checked + .check-box::after {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  transform: none;
+}
+
 .check-control input:focus-visible + .check-box {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.check-control input:disabled + .check-box {
+.check-control input:disabled + .check-box,
+.check-control input[aria-disabled="true"] + .check-box {
   opacity: 0.5;
+}
+
+/* Switch aria-disabled ainda recebe foco: o anel fica com o accent inteiro. */
+.check-control input[aria-disabled="true"]:focus-visible + .check-box {
+  opacity: 1;
 }
 
 /* Opção que depende da de cima: alinha o texto ao da caixa-mãe (18px + 10px). */
@@ -736,11 +756,12 @@ textarea::placeholder {
   margin-inline-start: 28px;
 }
 
-.check-control:has(input:disabled) {
+.check-control:has(input:disabled, input[aria-disabled="true"]) {
   cursor: default;
 }
 
-.check-control:has(input:disabled) strong {
+.check-control:has(input[aria-disabled="true"]) .check-box ~ span,
+.check-control:has(input:disabled, input[aria-disabled="true"]) strong {
   color: var(--muted);
 }
 
@@ -979,6 +1000,15 @@ textarea::placeholder {
 .tab-count.is-neutral {
   background: var(--hover);
   color: var(--text-soft);
+}
+
+/* Aviso de conteúdo novo numa aba ainda não aberta. */
+.tab-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 /* Menus flutuantes */

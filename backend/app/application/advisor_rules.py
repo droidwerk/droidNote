@@ -1,0 +1,624 @@
+"""Regras do Conselheiro (spec docs/specs/advisor.md, S2, S4 e S5). Puro: sem I/O, sem modelo.
+
+Um comentário só copia fala dita, o texto de uma tarefa que já existe ou uma linha registrada em outra conversa
+(S4: ata, tarefa, fala). S5: a resposta de fora (`outside`) passa antes pelo portão de saída (`outbound_question`)
+e depois pela checagem de saída (`safe_answer`, `clean_plain`); o código decide, não o prompt.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal
+
+from app.application.task_autodone import _STOPWORDS, _same, _words
+from app.application.tasks import task_key
+from app.core.i18n import ui_message
+from app.core.textclean import clean_line
+from app.domain.models import ADVISOR_KINDS, AdvisorComment, TaskItem, TranscriptSegment
+
+KINDS = ADVISOR_KINDS
+ANSWER_KINDS = ("recall", "fact", "outside")
+PRIORITY = ("time", "fact", "recall", "outside", "question", "task", "talk_time")
+
+TASK_AFTER_MS = 15 * 60_000
+TIME_LEFT_MIN = 10
+QUESTION_WAIT_MS = 40_000
+QUESTION_LOOKBACK_MS = 180_000
+QUESTION_MIN_WORDS = 5
+ANSWER_MIN_WORDS = 3
+TALK_MS = 4 * 60_000
+TALK_FRESH_MS = 20_000
+COOLDOWN_MS = 180_000
+KIND_COOLDOWN_MS = {"time": 0, "question": 300_000, "task": 600_000, "talk_time": 900_000,
+                    "recall": 60_000, "fact": 120_000, "outside": 120_000}
+KIND_MAX = {"time": 1, "task": 2, "talk_time": 2, "fact": 3}  # question, recall: só o teto total
+ASKED_MAX = 3
+TEXT_MAX = 200
+QUOTE_MAX = 140
+TAG_WORDS = {"né", "certo", "tá", "ok", "sabe", "entendeu", "right", "verdad", "vero", "oder", "non", "да"}
+
+# S4: lembrança (recall) e fato diferente do registro (fact), sem modelo.
+RECALL_WAIT_MS = 10_000
+RECALL_MIN_SHARED = 2  # palavras de conteúdo em comum, no mínimo
+RECALL_MIN_RATIO = 0.5  # e pelo menos esta parte das palavras da pergunta
+RECORD_MIN_WORDS = 4  # linha de ata menor é título
+SEGMENT_MIN_WORDS = 6
+FACT_WAIT_MS = 10_000
+FACT_MIN_WORDS = 6
+FACT_MIN_SHARED = 3
+SOURCE_RANK = ("decision", "task", "minutes", "segment")
+# ponytail: três listas de palavras comuns (sessions._STOPWORDS). Outra língua: as palavras de função dela num
+# conjunto local, as linhas dela no C49, e depois em RECORD_LANGS.
+RECORD_LANGS = ("pt", "en", "es")
+ACRONYM_CHARS = 3
+WORD_CHARS = 4
+STEM_CHARS = 6  # palavra de 6+ letras casa com toda palavra que começa com ela
+SUFFIX_MAX = 2  # palavra de 4 ou 5 letras só casa com ela + até 2 letras ("custo" e "custos", não "corporativa")
+# Verbos comuns (pt/en/es, dobrados) que casam com quase toda ata: teste ao vivo de 2026-12-04, "possa" e
+# "passar" lembraram uma reunião sem relação. Só para recall e fact.
+_COMMON_VERBS = frozenset(
+    """
+    possa possam posso podemos podem pode poder pude passar passa passou passam ficar fica ficou ficam fazer
+    faz fez fazem feito tinha tinham temos tenho estar estao esteve estamos falar falou dizer disse diz
+    achar acho achou vamos vai vem vir dar deu ver viu sabe saber sei acontece acontecer existe existir
+    make made does doing going know think said says come came take took want seem seems
+    puede pueden hacer hace hizo tener tiene tengo estoy decir dice dijo creo pasar pasa paso
+    """.split()  # noqa: SIM905 (mesmo formato de sessions._STOPWORDS)
+)
+
+
+@dataclass(frozen=True)
+class Record:
+    """Uma linha registrada em outra conversa: decisão ou linha da ata, tarefa, ou fala."""
+
+    kind: str  # decision | minutes | task | segment
+    session_id: str
+    source_id: str | None  # id da tarefa ou da fala; None para a ata
+    text: str  # limpa, uma linha
+    started_at: datetime
+    ms: int | None = None
+    raw: str = field(default="", repr=False)  # texto da fonte como lido; só para o insert guardado, nunca em log
+
+
+@dataclass(frozen=True)
+class RuleInput:
+    segments: Sequence[TranscriptSegment]  # a sessão inteira, em ordem
+    now_ms: int  # relógio da transcrição
+    mine: Callable[[TranscriptSegment], bool]
+    can_tell_user: bool  # False: só microfone e sem dono do microfone
+    pending: Sequence[TaskItem]
+    minutes_left: float | None
+    asked: bool = False  # verificação pedida pela pessoa
+    records: Mapping[str, Sequence[Record]] = field(default_factory=dict)  # já buscados, por id da fala
+    names: Sequence[str] = ()  # todos os nomes do cadastro de pessoas
+    lang: str = ""  # idioma da sessão, quando a fala não tem
+    outside_path: str | None = None  # S5: web | cloud | local; None, sem resposta de fora
+
+
+@dataclass(frozen=True)
+class Candidate:
+    kind: str
+    key: str  # chave única na sessão
+    params: dict[str, str | int]  # só: quote, text, minutes, count
+    seek_ms: int | None = None
+    source: str | None = field(default=None, compare=False)  # texto cru da fonte; só para o insert guardado
+    record: Record | None = field(default=None, compare=False)  # S4: o registro citado
+    ask: str | None = field(default=None, compare=False)  # S5: a pergunta que sai do PC; nunca gravada
+
+
+def _one_line(text: str, limit: int = QUOTE_MAX) -> str:
+    """Uma linha até `limit`, nunca cortada no meio da frase: no último fim de frase (. ; ! ?) da segunda metade,
+    senão na última palavra inteira, com "…" dentro do limite."""
+    line = " ".join(text.split())
+    if len(line) <= limit:
+        return line
+    head = line[: limit + 1]
+    end = max(head.rfind(mark) for mark in (". ", "; ", "! ", "? "))
+    if end >= limit // 2:
+        return head[:end] if head[end] == ";" else head[: end + 1]
+    return line[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+def _word_count(text: str) -> int:
+    return len(text.split())
+
+
+def speaker_key(segment: TranscriptSegment) -> str | None:
+    return segment.speaker_id or segment.speaker_cluster or segment.source
+
+
+def _unmentioned(pending: Sequence[TaskItem], segments: Sequence[TranscriptSegment]) -> list[TaskItem]:
+    said: set[str] = set()
+    for segment in segments:
+        said |= _words(segment.text)
+    out = []
+    for task in pending:
+        wanted = _words(task.text)
+        # Uma palavra em comum já conta como citada: o lado seguro é o silêncio.
+        if wanted and not any(_same(word, other) for word in wanted for other in said):
+            out.append(task)
+    return out
+
+
+def _unanswered(inp: RuleInput, *, mine_too: bool):
+    """Perguntas sem resposta há QUESTION_WAIT_MS, da mais nova para a mais velha."""
+    segments = list(inp.segments)
+    for index in range(len(segments) - 1, -1, -1):
+        q = segments[index]
+        if inp.now_ms - q.end_ms > QUESTION_LOOKBACK_MS:
+            break
+        text = q.text.strip()
+        if (inp.mine(q) and not mine_too) or not text.endswith("?") or _word_count(text) < QUESTION_MIN_WORDS:
+            continue
+        last = re.sub(r"[^\w]", "", text.split()[-1].casefold())
+        if last in TAG_WORDS or inp.now_ms - q.end_ms < QUESTION_WAIT_MS:
+            continue
+        asker = speaker_key(q)
+        if any(
+            speaker_key(later) != asker
+            # Fala sem rótulo na mesma fonte não prova que outra pessoa respondeu.
+            and (later.speaker_id or later.speaker_cluster or later.source != q.source)
+            and _word_count(later.text) >= ANSWER_MIN_WORDS
+            for later in segments[index + 1 :]
+        ):
+            continue
+        yield q
+
+
+def _question(inp: RuleInput) -> Candidate | None:
+    for q in _unanswered(inp, mine_too=False):
+        return Candidate("question", f"question:{q.id}", {"quote": _one_line(q.text)}, q.start_ms, q.text)
+    return None
+
+
+def _outside(inp: RuleInput) -> Candidate | None:
+    """S5: a pergunta sem resposta (a da própria pessoa também) que passa o portão de saída."""
+    if inp.outside_path is None or not inp.can_tell_user:
+        return None
+    for q in _unanswered(inp, mine_too=True):
+        ask = outbound_question(q.text, lang=q.language or inp.lang, names=inp.names)
+        if ask is not None:
+            return Candidate("outside", f"question:{q.id}", {}, q.start_ms, ask=ask)
+    return None
+
+
+def _talk(inp: RuleInput) -> Candidate | None:
+    if not inp.can_tell_user:
+        return None
+    first = last = None
+    for segment in reversed(inp.segments):
+        if inp.mine(segment):
+            last = last or segment
+            first = segment
+        elif _word_count(segment.text) >= ANSWER_MIN_WORDS:
+            break
+    if first is None or last is None:
+        return None
+    span = last.end_ms - first.start_ms
+    if span < TALK_MS or inp.now_ms - last.end_ms > TALK_FRESH_MS:
+        return None
+    return Candidate("talk_time", f"talk:{first.id}", {"minutes": span // 60_000})
+
+
+# ------------------------------------------------------------------ S4: registros de outras conversas
+
+
+# Marca de tempo ("14:09", "(02:39)", "[00:06]") não é número de fato. Versão ("2.0") continua número:
+# decisão do CEO de 2026-12-04, a regra de versão comia "R$ 1.200.000".
+_TIME_MARK = re.compile(r"[\[(]?\b\d{1,2}:\d{2}(?::\d{2})?\b[\])]?")
+
+
+def numbers(text: str) -> frozenset[str]:
+    """Cada sequência de dígitos, sem zero à esquerda, fora marcas de tempo:
+    "15/12 às 09h" -> {"15", "12", "9"}; "dedicada? 14:09" -> {}."""
+    text = _TIME_MARK.sub(" ", text)
+    return frozenset(str(int(run)) for run in re.findall(r"\d+", text))
+
+
+def _asks(text: str) -> bool:
+    """Linha que termina em pergunta, mesmo com marca de tempo depois: "...dedicada? 14:09"."""
+    return _TIME_MARK.sub(" ", text).rstrip().endswith("?")
+
+
+def _name_words(names: Sequence[str]) -> set[str]:
+    return {word for name in names for word in task_key(name).split()}
+
+
+def content_words(text: str, names: Sequence[str] = ()) -> set[str]:
+    """Palavras de 4+ letras fora das palavras comuns, mais siglas de 3 letras escritas em maiúsculas ("RAG",
+    não "rag" nem "Der"), menos as palavras de todo nome do cadastro (sem busca por pessoa)."""
+    out: set[str] = set()
+    for raw in re.findall(r"[^\W_]+", text):
+        for word in task_key(raw).split():
+            if word.isdigit() or word in _STOPWORDS or word in _COMMON_VERBS:
+                continue
+            if len(word) >= WORD_CHARS or (len(word) == ACRONYM_CHARS and raw.isalpha() and raw.isupper()):
+                out.add(word)
+    return out - _name_words(names)
+
+
+def record_lang(segment_lang: str | None, session_lang: str | None) -> str | None:
+    code = (segment_lang or session_lang or "").split("-")[0].lower()
+    return code if code in RECORD_LANGS else None
+
+
+def minutes_records(session_id: str, started_at: datetime, markdown: str, decisions: Sequence[str]) -> list[Record]:
+    """Uma linha da ata por registro (4 palavras ou mais). É decisão quando bate com um item de `decisions`."""
+    folded = [task_key(item) for item in decisions if task_key(item)]
+    out = []
+    for raw_line in markdown.splitlines():
+        line = clean_line(raw_line)
+        if len(line.split()) < RECORD_MIN_WORDS:
+            continue
+        key = task_key(line)
+        kind = "decision" if any(key in item or item in key for item in folded) else "minutes"
+        out.append(Record(kind, session_id, None, line, started_at, raw=markdown))
+    return out
+
+
+def _close(left: str, right: str) -> bool:
+    """Mesma palavra, ou a mais curta é começo da outra e tem STEM_CHARS+ letras ou só perde até SUFFIX_MAX
+    letras: "custo" e "custos", "contrato" e "contratos" casam; "possa" e "possibilidade", "corpo" e
+    "corporativa" não. Mais estreito que task_autodone._same: melhor perder que citar errado."""
+    short, long_ = sorted((left, right), key=len)
+    if short == long_:
+        return True
+    if len(short) < WORD_CHARS or not long_.startswith(short):
+        return False
+    return len(short) >= STEM_CHARS or len(long_) - len(short) <= SUFFIX_MAX
+
+
+def _shared(wanted: set[str], record: Record, names: Sequence[str]) -> int:
+    have = content_words(record.text, names)
+    return sum(any(_close(word, other) for other in have) for word in wanted)
+
+
+def _best(scored: list[tuple[int, Record]]) -> Record | None:
+    if not scored:
+        return None
+    return max(scored, key=lambda item: (item[0], -SOURCE_RANK.index(item[1].kind), item[1].started_at))[1]
+
+
+def recall_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) -> Record | None:
+    wanted = content_words(text, names)
+    if len(wanted) < RECALL_MIN_SHARED:
+        return None
+    scored = []
+    for record in records:
+        if _asks(record.text) or (record.kind == "segment" and _word_count(record.text) < SEGMENT_MIN_WORDS):
+            continue  # pergunta antiga (ata ou fala) ou fala curta não é resposta
+        shared = _shared(wanted, record, names)
+        if shared >= RECALL_MIN_SHARED and shared >= RECALL_MIN_RATIO * len(wanted):
+            scored.append((shared, record))
+    return _best(scored)
+
+
+def fact_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) -> Record | None:
+    """Registro escrito (ata ou tarefa) do mesmo assunto com números e nenhum número em comum com a fala."""
+    wanted, said = content_words(text, names), numbers(text)
+    scored = []
+    for record in records:
+        if record.kind == "segment" or _asks(record.text):
+            continue  # fala antiga é conversa, pergunta não é fato escrito
+        written = numbers(record.text)
+        if not written or written & said:
+            continue
+        shared = _shared(wanted, record, names)
+        if shared >= FACT_MIN_SHARED:
+            scored.append((shared, record))
+    return _best(scored)
+
+
+def _is_question(text: str) -> bool:
+    text = text.strip()
+    if not text.endswith("?") or _word_count(text) < QUESTION_MIN_WORDS:
+        return False
+    return re.sub(r"[^\w]", "", text.split()[-1].casefold()) not in TAG_WORDS
+
+
+def is_statement(text: str) -> bool:
+    text = text.strip()
+    return not text.endswith("?") and _word_count(text) >= FACT_MIN_WORDS and bool(numbers(text))
+
+
+def lookup_wanted(segment: TranscriptSegment, kinds, session_lang: str | None) -> bool:
+    """Passo 5b do serviço: esta fala precisa de busca nos registros?"""
+    if record_lang(segment.language, session_lang) is None:
+        return False
+    return ("recall" in kinds and _is_question(segment.text)) or ("fact" in kinds and is_statement(segment.text))
+
+
+def _from_record(kind: str, key: str, segment: TranscriptSegment, record: Record) -> Candidate:
+    return Candidate(kind, key, {"quote": _one_line(record.text)}, segment.start_ms, record.raw, record)
+
+
+def _recall(inp: RuleInput) -> Candidate | None:
+    for q in reversed(inp.segments):
+        age = inp.now_ms - q.end_ms
+        if age > QUESTION_LOOKBACK_MS:
+            break
+        if (age < RECALL_WAIT_MS and not inp.asked) or not _is_question(q.text):
+            continue
+        if record_lang(q.language, inp.lang) is None:
+            continue
+        record = recall_for(q.text, inp.records.get(q.id, ()), inp.names)
+        if record is not None:
+            return _from_record("recall", f"question:{q.id}", q, record)
+    return None
+
+
+def _fact(inp: RuleInput) -> Candidate | None:
+    for s in reversed(inp.segments):
+        age = inp.now_ms - s.end_ms
+        if age > QUESTION_LOOKBACK_MS:
+            break
+        if (age < FACT_WAIT_MS and not inp.asked) or not is_statement(s.text):
+            continue
+        if record_lang(s.language, inp.lang) is None:
+            continue
+        record = fact_for(s.text, inp.records.get(s.id, ()), inp.names)
+        if record is not None:
+            return _from_record("fact", f"fact:{s.id}", s, record)
+    return None
+
+
+# ------------------------------------------------------------------ S5: resposta de fora (D6)
+
+MODEL_LANGS = ("pt", "en", "es")  # as línguas de _INSIDE e _JUDGEMENT
+LOCAL_ANSWER = True  # portão G2 passou em 2026-12-04 (qwen2.5:3b); False: o motor local fica no modelo fixo
+OUTBOUND_MAX = 200
+OUTBOUND_DIGITS_MAX = 8
+ANSWER_MAX = 140
+
+_INSIDE = {
+    "pt": [
+        "eu", "me", "mim", "meu", "minha", "meus", "minhas", "comigo", "tu", "te", "ti", "teu", "tua", "teus",
+        "tuas", "contigo", "você", "vocês", "nós", "nos", "nosso", "nossa", "nossos", "nossas", "conosco",
+        "gente", "seu", "sua", "seus", "suas", "ele", "ela", "eles", "elas", "dele", "dela", "deles", "delas",
+        "lhe", "lhes"
+    ],
+    "en": [
+        "i", "me", "my", "mine", "you", "your", "yours", "we", "us", "our", "ours", "he", "him", "his", "she",
+        "her", "hers", "they", "them", "their", "theirs"
+    ],
+    "es": [
+        "yo", "me", "mi", "mis", "mío", "mía", "tú", "tu", "tus", "tuyo", "tuya", "te", "vos", "usted",
+        "ustedes", "nosotros", "nosotras", "nos", "nuestro", "nuestra", "nuestros", "nuestras", "vosotros",
+        "él", "ella", "ellos", "ellas", "su", "sus", "suyo", "suya", "le", "les"
+    ],
+}
+_CURRENCY_WORDS = {
+    "pt": ["reais", "dolar", "dolares", "euro", "euros", "libra", "libras"],
+    "en": ["dollar", "dollars", "euro", "euros", "pound", "pounds", "bucks", "reais"],
+    "es": ["peso", "pesos", "dolar", "dolares", "euro", "euros", "reales"],
+}
+_MAGNITUDE_WORDS = {
+    "pt": {"mil", "milhao", "milhoes", "bilhao", "bilhoes", "k"},
+    "en": {"thousand", "thousands", "million", "millions", "billion", "billions", "k"},
+    "es": {"mil", "millon", "millones", "billon", "billones", "k"},
+}
+_CURRENCY_MARKS = ("r$", "us$", "$", "€", "£")
+_CURRENCY_CODES = {"usd", "brl", "eur"}
+# Rótulo de voz sem nome (summarize.VOICE_WORD) e "Pessoa N".
+_VOICE_LABEL = re.compile(r"\b(?:voz|pessoa|speaker|voce|stimme|voix|голос)\s*\d+\b")
+# Juízo sobre pessoa: humor, caráter e saúde; temas da LGPD art. 5 II; nota. Comparado dobrado (sem acento).
+_JUDGEMENT = {
+    "pt": ("nervos", "irritad", "mentind", "mentiros", "ansios", "agressiv", "incompet", "estressad", "deprimid",
+           "doente", "doenca", "burr", "partido", "eleitor", "eleicao", "religi", "igreja", "sindica", "sexual"),
+    "en": ("nervous", "angry", "lying", "liar", "anxious", "aggressiv", "incompet", "stressed", "depressed",
+           "sick", "illness", "stupid", "politic", "voter", "election", "religio", "church", "unioniz",
+           "labor union", "trade union", "sexual"),
+    "es": ("nervios", "enojad", "irritad", "mintiend", "mentiros", "ansios", "agresiv", "incompet", "estresad",
+           "deprimid", "enferm", "estupid", "partido", "elector", "eleccion", "religi", "iglesia", "sindica",
+           "sexual"),
+}
+_SCORE = re.compile(r"\d+\s*/\s*10\b|\d+\s*%")
+_DOMAIN = re.compile(r"[\w-]+\.[^\W\d_]{2,}", re.IGNORECASE)
+_TAGS = re.compile(r"</?\s*(?:pergunta|afirmacao)\s*>", re.IGNORECASE)
+
+
+def _lang(code: str | None) -> str:
+    return (code or "").split("-")[0].lower()
+
+
+def outside_path(
+    *, provider: str, cloud_ok: bool, web_on: bool, heavy: bool, ui_lang: str
+) -> Literal["web", "cloud", "local"] | None:
+    """Qual caminho responde: as seis linhas da tabela "Which path" da spec."""
+    if _lang(ui_lang) not in MODEL_LANGS:
+        return None
+    if provider == "openai":
+        if not cloud_ok:
+            return None
+        return "web" if web_on else "cloud"
+    return "local" if LOCAL_ANSWER and not heavy else None
+
+
+def digit_total(text: str) -> int:
+    return sum(ch.isdigit() for ch in text)
+
+
+def digit_run(text: str) -> int:
+    """Maior grupo de dígitos, juntando ponto, traço, barra, espaço e parêntese entre dois dígitos."""
+    joined = re.sub(r"(?<=\d)[.\-/ ()]+(?=\d)", "", text)
+    return max((len(run) for run in re.findall(r"\d+", joined)), default=0)
+
+
+def _folded_names(names: Sequence[str]) -> set[str]:
+    return {word for word in _name_words(names) if len(word) >= 3 and word not in _STOPWORDS}
+
+
+def _names_person(text: str, names: Sequence[str]) -> bool:
+    """Nome do cadastro (dobrado, palavra inteira) ou rótulo de voz."""
+    folded = task_key(text)
+    return bool(set(folded.split()) & _folded_names(names)) or bool(_VOICE_LABEL.search(folded))
+
+
+def _inside(tokens: list[str], lang: str) -> bool:
+    words = _INSIDE[lang]
+    exact = {task_key(word) for word in words if word != "él"}  # "él" dobrado é o artigo "el"
+    stems = [task_key(word) for word in words if len(task_key(word)) >= 5]
+    for token in tokens:
+        if token == "él" and "él" in words:
+            return True
+        folded = task_key(token)
+        if folded in exact or any(_same(folded, stem) for stem in stems):
+            return True
+    return False
+
+
+def _money(text: str, tokens: list[str], lang: str) -> bool:
+    lowered = text.lower()
+    currency = any(mark in lowered for mark in _CURRENCY_MARKS) or any(
+        task_key(token) in _CURRENCY_CODES or task_key(token) in _CURRENCY_WORDS[lang] for token in tokens
+    )
+    if not currency:
+        return False
+    split = [task_key(part) for token in tokens for part in re.findall(r"\d+|\D+", token)]
+    magnitude = any(
+        split[i].isdigit() and split[i + 1] in _MAGNITUDE_WORDS[lang] for i in range(len(split) - 1)
+    )
+    return digit_total(text) >= 4 or magnitude
+
+
+def outbound_question(text: str, *, lang: str, names: Sequence[str]) -> str | None:
+    """O texto que pode sair do PC, ou None ("não enviar"). Código, não prompt (spec: Outbound gate)."""
+    line = _TAGS.sub(" ", text)
+    line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", line).split())
+    lang = _lang(lang)
+    if lang not in _INSIDE:
+        return None
+    if _word_count(line) < QUESTION_MIN_WORDS or len(line) > OUTBOUND_MAX:
+        return None
+    if _names_person(line, names):
+        return None
+    tokens = re.findall(r"[^\W_]+", line.lower())
+    if _inside(tokens, lang):
+        return None
+    lowered = line.lower()
+    if "@" in line or "http" in lowered or "www." in lowered or re.search(r"\d{5,}", line):
+        return None
+    if digit_total(line) >= OUTBOUND_DIGITS_MAX or _money(line, tokens, lang):
+        return None
+    return line
+
+
+def clean_plain(text: str, *, locale: str, names: Sequence[str]) -> str | None:
+    """Uma linha de texto simples, ou None. Vale para a resposta simples e para a da web."""
+    line = next((item for item in text.splitlines() if item.strip()), "")
+    line = " ".join(re.sub(r"[\x00-\x1f\x7f*_#{}\"“”]", " ", line).split())
+    # '**digladiar**:' virou 'digladiar :'. O francês mantém o espaço antes de ; : ! ?
+    line = re.sub(r" +([.,…)\]])" if _lang(locale) == "fr" else r" +([.,;:!?…)\]])", r"\1", line)
+    if not line:
+        return None
+    lowered = line.lower()
+    if "http" in lowered or "www." in lowered or any(ch in line for ch in "`<>@"):
+        return None
+    if _DOMAIN.search(line) or digit_run(line) >= 8 or _names_person(line, names):
+        return None
+    folded = task_key(line)
+    if any(stem in folded for stem in _JUDGEMENT.get(_lang(locale), ())) or _SCORE.search(line):
+        return None
+    return line
+
+
+def cut_sentence(text: str, limit: int) -> str | None:
+    """Corta no último fim de frase dentro do limite; sem fim de frase, None. Menos de 3 palavras: None."""
+    if len(text) > limit:
+        head = text[: limit + 1]
+        end = max(head.rfind(mark) for mark in (". ", "! ", "? "))
+        if end < 0:
+            return None
+        text = head[: end + 1]
+    return text if _word_count(text) >= 3 else None
+
+
+def safe_answer(raw: str, *, locale: str, names: Sequence[str]) -> str | None:
+    """Checagem de saída da resposta simples (os dois motores): JSON com dois `true` literais e um texto limpo."""
+    return safe_answer_why(raw, locale=locale, names=names)[0]
+
+
+def safe_answer_why(raw: str, *, locale: str, names: Sequence[str]) -> tuple[str | None, str]:
+    """Como safe_answer, mais o código curto da recusa para o log (nunca o texto)."""
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None, "json"
+    if not isinstance(data, dict) or not isinstance(data.get("resposta", ""), str):
+        return None, "json"
+    if data.get("geral") is not True or data.get("sei") is not True:
+        return None, "declined"
+    answer = data.get("resposta")
+    text = clean_plain(answer, locale=locale, names=names) if isinstance(answer, str) else None
+    text = cut_sentence(text, ANSWER_MAX) if text else None
+    return (text, "") if text else (None, "clean")
+
+
+def candidates(inp: RuleInput) -> list[Candidate]:
+    """Todo motivo verdadeiro agora, na ordem de PRIORITY."""
+    found: list[Candidate] = [c for c in (_fact(inp), _recall(inp)) if c is not None]
+    unmentioned = _unmentioned(inp.pending, inp.segments)
+    if inp.minutes_left is not None and 0 < inp.minutes_left <= TIME_LEFT_MIN:
+        params: dict[str, str | int] = {"minutes": math.ceil(inp.minutes_left), "count": len(unmentioned)}
+        found.append(Candidate("time", f"time:{TIME_LEFT_MIN}", params))
+    for candidate in (_outside(inp), _question(inp)):
+        if candidate:
+            found.append(candidate)
+    if unmentioned and (inp.asked or inp.now_ms >= TASK_AFTER_MS):
+        task = unmentioned[0]
+        found.append(Candidate("task", f"task:{task.id}", {"text": _one_line(task.text)}, source=task.text))
+    talk = _talk(inp)
+    if talk:
+        found.append(talk)
+    return sorted(found, key=lambda c: PRIORITY.index(c.kind))
+
+
+def _fresh(found: Sequence[Candidate], history: Sequence[AdvisorComment], kinds) -> list[Candidate]:
+    used = {comment.dedupe_key for comment in history}
+    return [c for c in found if c.kind in kinds and c.key not in used]
+
+
+def pick(
+    found: Sequence[Candidate], history: Sequence[AdvisorComment], *, kinds, max_total: int, now_ms: int
+) -> Candidate | None:
+    """Tique automático: teto por reunião, intervalo geral (não vale para resposta), teto e intervalo por espécie."""
+    left = _fresh(found, history, kinds)
+    rules = [c for c in history if c.origin == "rule"]
+    if len(rules) >= max_total:
+        return None
+    recent = bool(rules) and now_ms - max(c.at_ms for c in rules) < COOLDOWN_MS
+    for candidate in sorted(left, key=lambda c: PRIORITY.index(c.kind)):
+        if recent and candidate.kind not in ANSWER_KINDS:
+            continue
+        same = [c for c in rules if c.kind == candidate.kind]
+        if candidate.kind in KIND_MAX and len(same) >= KIND_MAX[candidate.kind]:
+            continue
+        if same and now_ms - max(c.at_ms for c in same) < KIND_COOLDOWN_MS[candidate.kind]:
+            continue
+        return candidate
+    return None
+
+
+def pick_asked(found: Sequence[Candidate], history: Sequence[AdvisorComment], *, kinds) -> list[Candidate]:
+    """Pedido da pessoa: sem teto e sem intervalo, até três."""
+    return sorted(_fresh(found, history, kinds), key=lambda c: PRIORITY.index(c.kind))[:ASKED_MAX]
+
+
+_TEMPLATE = {"question": "advisor_question", "task": "advisor_task", "talk_time": "advisor_talk"}
+
+
+def render(candidate: Candidate, locale: str | None) -> str:
+    if candidate.kind == "time":
+        key = "advisor_time_tasks" if candidate.params.get("count") else "advisor_time"
+    elif candidate.kind == "recall" and candidate.record is not None:
+        key = f"advisor_recall_{candidate.record.kind}"
+    elif candidate.kind == "fact":
+        key = "advisor_fact_record"
+    else:
+        key = _TEMPLATE[candidate.kind]
+    return ui_message(locale, key).format(**candidate.params)[:TEXT_MAX]

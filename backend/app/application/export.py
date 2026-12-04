@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 
 from app.core.i18n import ui_message
-from app.domain.models import Person, Session, Summary, TranscriptSegment
+from app.domain.models import AdvisorComment, Person, Session, Summary, TranscriptSegment
 
 ACCENT = "#FF4400"
 INK = "#0C0C0E"
@@ -124,6 +125,34 @@ def _summary_markdown(summary: Summary | None, locale: str | None) -> str:
     return "\n".join(lines)
 
 
+def exportable(comments: Sequence[AdvisorComment]) -> list[AdvisorComment]:
+    """Comentário que cita outra conversa nunca sai na exportação (PDF, Word, Markdown, JSON), em nenhum modo.
+    ponytail: sem opção; um "Incluir o que veio de outras reuniões" desmarcado só quando alguém pedir."""
+    return [item for item in comments if item.source_session_id is None]
+
+
+def advisor_markdown(comments: Sequence[AdvisorComment], locale: str | None) -> str:
+    """Seção do Conselheiro: montada na hora de exportar, nunca gravada no texto da ata. Markdown, PDF e Word
+    passam por aqui, então exportable vale para os três."""
+    comments = exportable(comments)
+    if not comments:
+        return ""
+    lines = [f"## {ui_message(locale, 'export_advisor')}", ui_message(locale, "export_advisor_note"), ""]
+    lines += [f"- [{_clock(item.at_ms)}] {item.text}{_web_source(item, locale)}" for item in comments]
+    return "\n".join(lines)
+
+
+def _web_source(item: AdvisorComment, locale: str | None) -> str:
+    """S5: o endereço guardado (já reconstruído por advisor_web.safe_url) como texto simples, nunca link vivo."""
+    if item.source_kind != "web" or not item.source_url:
+        return ""
+    return f" ({ui_message(locale, 'export_advisor_web').format(url=item.source_url)})"
+
+
+def _notes_with_advisor(summary: Summary | None, advisor: Sequence[AdvisorComment], locale: str | None) -> str:
+    return "\n\n".join(part for part in (_summary_markdown(summary, locale), advisor_markdown(advisor, locale)) if part)
+
+
 # ----------------------------------------------------------------------- PDF
 
 
@@ -135,6 +164,7 @@ def export_pdf(
     locale: str | None = None,
     participants: list[Person] | None = None,
     parts: str = "all",
+    advisor: Sequence[AdvisorComment] = (),
 ) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -145,7 +175,7 @@ def export_pdf(
     body_font, bold_font, mono_font = _register_pdf_fonts()
     names = {item.id: item.name for item in people}
     if parts == "transcript":
-        summary = None
+        summary, advisor = None, ()
     st = {
         "title": ParagraphStyle("DnTitle", fontName=bold_font, fontSize=20, leading=24, textColor=colors.HexColor(ACCENT), spaceAfter=4),
         "meta": ParagraphStyle("DnMeta", fontName=body_font, fontSize=9, leading=12, textColor=colors.HexColor(MUTED), spaceAfter=2),
@@ -172,7 +202,7 @@ def export_pdf(
     story.append(Paragraph(_escape(" · ".join(meta)), st["meta"]))
     story.append(HRFlowable(width="100%", thickness=1.2, color=colors.HexColor(ACCENT), spaceBefore=4, spaceAfter=10))
 
-    blocks = parse_markdown(_summary_markdown(summary, locale))
+    blocks = parse_markdown(_notes_with_advisor(summary, advisor, locale))
     if blocks:
         for block in blocks:
             if block.kind == "title":
@@ -245,6 +275,7 @@ def export_docx(
     locale: str | None = None,
     participants: list[Person] | None = None,
     parts: str = "all",
+    advisor: Sequence[AdvisorComment] = (),
 ) -> bytes:
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -255,7 +286,7 @@ def export_docx(
     accent, ink, soft, muted = RGBColor(0xFF, 0x44, 0x00), RGBColor(0x0C, 0x0C, 0x0E), RGBColor(0x34, 0x34, 0x3A), RGBColor(0x6B, 0x6B, 0x73)
     names = {item.id: item.name for item in people}
     if parts == "transcript":
-        summary = None
+        summary, advisor = None, ()
     document = Document()
     normal = document.styles["Normal"]
     normal.font.name = "Segoe UI"
@@ -315,13 +346,13 @@ def export_docx(
     run.font.size = Pt(20)
     run.font.color.rgb = accent
     meta = document.add_paragraph()
-    parts = [
+    meta_parts = [
         f"{ui_message(locale, 'export_start')}: {session.started_at.astimezone().strftime('%d/%m/%Y %H:%M')}",
         f"{ui_message(locale, 'export_duration')}: {_duration(session, segments)}",
     ]
     if participants:
-        parts.append(f"{ui_message(locale, 'export_participants')}: {_participants(participants)}")
-    meta_run = meta.add_run(" · ".join(parts))
+        meta_parts.append(f"{ui_message(locale, 'export_participants')}: {_participants(participants)}")
+    meta_run = meta.add_run(" · ".join(meta_parts))
     meta_run.font.size = Pt(9)
     meta_run.font.color.rgb = muted
     bottom_border(meta, "FF4400", 12)
@@ -337,7 +368,7 @@ def export_docx(
         if level == 2:
             bottom_border(paragraph, "D9D9DE", 6)
 
-    for block in parse_markdown(_summary_markdown(summary, locale)):
+    for block in parse_markdown(_notes_with_advisor(summary, advisor, locale)):
         if block.kind == "title":
             continue
         if block.kind in {"h2", "h3"}:

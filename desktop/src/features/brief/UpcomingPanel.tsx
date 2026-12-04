@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../../shared/api/client";
 import type { CalendarEvent, Upcoming } from "../../shared/api/types";
@@ -7,6 +7,7 @@ import { bcp47 } from "../../shared/i18n/locales";
 import { useFlag } from "../../shared/lib/useFlag";
 import { Icon } from "../../shared/ui/Icon";
 import { BriefCard } from "./BriefCard";
+import { canOpenUpcomingRow } from "./briefRules";
 
 const REFRESH_MS = 5 * 60_000;
 
@@ -16,23 +17,29 @@ interface UpcomingPanelProps {
   onOpenSession: (sessionId: string) => void;
   onConnect: () => void;
   onTasksChanged?: () => void;
+  /** Chamado a cada carga com a lista de 36 h; lista vazia quando a carga falha. */
+  onEvents?: (events: CalendarEvent[]) => void;
 }
 
-/** Próximas reuniões do calendário (ICS), cada uma com o briefing do que veio antes. */
-export function UpcomingPanel({ disabled, onRecord, onOpenSession, onConnect, onTasksChanged }: UpcomingPanelProps) {
+/** Próximas reuniões do calendário (ICS); a linha com pendências abre a lista do que ficou em aberto. */
+export function UpcomingPanel({ disabled, onRecord, onOpenSession, onConnect, onTasksChanged, onEvents }: UpcomingPanelProps) {
   const { t, locale } = useI18n();
   const [data, setData] = useState<Upcoming | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [later, setLater] = useState<CalendarEvent | null>(null);
   const [folded, toggleFolded] = useFlag("droidnote.upcomingCollapsed");
 
+  const onEventsRef = useRef(onEvents);
+  onEventsRef.current = onEvents;
+
   const load = useCallback(async () => {
     try {
       const next = await api.upcoming(36);
       setData(next);
-      setOpen((current) => current ?? firstSoon(next.events));
+      onEventsRef.current?.(next.events);
     } catch {
       setData(null);
+      onEventsRef.current?.([]);
     }
   }, []);
 
@@ -132,32 +139,37 @@ export function UpcomingPanel({ disabled, onRecord, onOpenSession, onConnect, on
         <ol className="upcoming-list">
           {data.events.map((event) => {
             const key = `${event.uid}-${event.start}`;
-            const expanded = open === key;
+            const canOpen = canOpenUpcomingRow(event.brief.pending.length);
+            const expanded = canOpen && open === key;
             const now = Date.now();
             const live = Date.parse(event.start) <= now && Date.parse(event.end) > now;
             const related = event.brief.related.length;
+            const main = (
+              <>
+                <span className="upcoming-when">
+                  <small>{live ? t("calendar.now") : day(event.start)}</small>
+                  <strong>{time(event.start)}</strong>
+                </span>
+                <span className="upcoming-copy">
+                  <strong>{event.title || t("calendar.untitled")}</strong>
+                  <small>
+                    {event.attendees.length ? t("calendar.people", { count: event.attendees.length }) : t("calendar.noPeople")}
+                    {related ? ` · ${t("calendar.related", { count: related })}` : ""}
+                    {event.brief.pending.length ? ` · ${t("calendar.pendingCount", { count: event.brief.pending.length })}` : ""}
+                  </small>
+                </span>
+              </>
+            );
             return (
               <li key={key} className={expanded ? "upcoming-item is-open" : "upcoming-item"}>
                 <div className="upcoming-row">
-                  <button
-                    type="button"
-                    className="upcoming-main"
-                    aria-expanded={expanded}
-                    onClick={() => setOpen(expanded ? null : key)}
-                  >
-                    <span className="upcoming-when">
-                      <small>{live ? t("calendar.now") : day(event.start)}</small>
-                      <strong>{time(event.start)}</strong>
-                    </span>
-                    <span className="upcoming-copy">
-                      <strong>{event.title || t("calendar.untitled")}</strong>
-                      <small>
-                        {event.attendees.length ? t("calendar.people", { count: event.attendees.length }) : t("calendar.noPeople")}
-                        {related ? ` · ${t("calendar.related", { count: related })}` : ""}
-                        {event.brief.pending.length ? ` · ${t("calendar.pendingCount", { count: event.brief.pending.length })}` : ""}
-                      </small>
-                    </span>
-                  </button>
+                  {canOpen ? (
+                    <button type="button" className="upcoming-main" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : key)}>
+                      {main}
+                    </button>
+                  ) : (
+                    <div className="upcoming-main">{main}</div>
+                  )}
                   <button
                     type="button"
                     className="button button-ghost button-sm"
@@ -170,7 +182,7 @@ export function UpcomingPanel({ disabled, onRecord, onOpenSession, onConnect, on
                 </div>
                 {expanded ? (
                   <div className="upcoming-brief">
-                    <BriefCard brief={event.brief} compact onOpenSession={onOpenSession} onTasksChanged={onTasksChanged} />
+                    <BriefCard brief={event.brief} compact pendingOnly onOpenSession={onOpenSession} onTasksChanged={onTasksChanged} />
                   </div>
                 ) : null}
               </li>
@@ -181,11 +193,6 @@ export function UpcomingPanel({ disabled, onRecord, onOpenSession, onConnect, on
       )}
     </section>
   );
-}
-
-function firstSoon(events: CalendarEvent[]): string | null {
-  const soon = events.find((event) => Date.parse(event.start) - Date.now() < 2 * 3600_000 && event.brief.related.length);
-  return soon ? `${soon.uid}-${soon.start}` : null;
 }
 
 function errorKey(error: string): string {

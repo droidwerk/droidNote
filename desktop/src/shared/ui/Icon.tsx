@@ -41,6 +41,7 @@ export type IconName =
   | "rail"
   | "mindmap"
   | "memory"
+  | "repeat"
   | "help";
 
 const PATHS: Record<IconName, ReactElement> = {
@@ -217,6 +218,7 @@ const PATHS: Record<IconName, ReactElement> = {
   collapse: <path d="m6.5 14.5 5.5-5.5 5.5 5.5" />,
   attach: <path d="M19 11.5 12 18.5a4.6 4.6 0 0 1-6.5-6.5l7.2-7.2a3 3 0 0 1 4.3 4.3l-7.1 7.1a1.5 1.5 0 0 1-2.1-2.1l6.5-6.5" />,
   edit: <path d="M14.5 5.5 18.5 9.5M4.5 19.5l1-4.2L15.8 5a1.4 1.4 0 0 1 2 0l1.2 1.2a1.4 1.4 0 0 1 0 2L8.7 18.5z" />,
+  repeat: <path d="M4.5 11V9.5a3 3 0 0 1 3-3h10M15 4l2.5 2.5L15 9M19.5 13v1.5a3 3 0 0 1-3 3h-10M9 20l-2.5-2.5L9 15" />,
   help: (
     <>
       <circle cx="12" cy="12" r="8.5" />

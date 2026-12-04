@@ -11,20 +11,20 @@ interface BriefCardProps {
   compact?: boolean;
   /** Só as pendências, sem estado vazio: a aba Memória já mostra o fio e as reuniões. */
   pendingOnly?: boolean;
+  /** Com pendingOnly: mostra também o cartão da reunião anterior, mesmo sem pendência. */
+  previous?: boolean;
   onOpenSession?: (sessionId: string) => void;
   onTasksChanged?: () => void;
 }
 
 /** O que ficou da última vez: pendências abertas e decisões das reuniões parecidas. */
-export function BriefCard({ brief, compact = false, pendingOnly = false, onOpenSession, onTasksChanged }: BriefCardProps) {
+export function BriefCard({ brief, compact = false, pendingOnly = false, previous = false, onOpenSession, onTasksChanged }: BriefCardProps) {
   const t = useT();
   const [done, setDone] = useState<Record<string, boolean>>({});
 
   const latest = brief.related[0];
-  if (pendingOnly && !brief.pending.length) return null;
-  if (!latest && !pendingOnly) {
-    return <p className="brief-empty">{t("brief.firstTime")}</p>;
-  }
+  const showLatest = Boolean(latest) && (!pendingOnly || previous);
+  if (!brief.pending.length && !showLatest) return null;
 
   const toggle = async (task: TaskItem) => {
     const next = !(done[task.id] ?? task.done);
@@ -36,8 +36,6 @@ export function BriefCard({ brief, compact = false, pendingOnly = false, onOpenS
       setDone((current) => ({ ...current, [task.id]: !next }));
     }
   };
-
-  const earlier = compact || pendingOnly ? [] : brief.related.slice(1);
 
   return (
     <div className={compact ? "brief is-compact" : "brief"}>
@@ -69,38 +67,19 @@ export function BriefCard({ brief, compact = false, pendingOnly = false, onOpenS
             })}
           </ul>
         </section>
-      ) : (
-        <p className="brief-empty">{t("brief.nothingPending")}</p>
-      )}
+      ) : null}
 
-      {latest && !pendingOnly ? (
+      {latest && showLatest ? (
         <section className="brief-block">
           <h4>{t("brief.lastTime")}</h4>
           <BriefMeeting item={latest} onOpenSession={onOpenSession} />
-        </section>
-      ) : null}
-
-      {earlier.length ? (
-        <section className="brief-block">
-          <h4>{t("brief.before")}</h4>
-          {earlier.map((item) => (
-            <BriefMeeting key={item.session_id} item={item} onOpenSession={onOpenSession} brief />
-          ))}
         </section>
       ) : null}
     </div>
   );
 }
 
-function BriefMeeting({
-  item,
-  onOpenSession,
-  brief = false,
-}: {
-  item: Brief["related"][number];
-  onOpenSession?: (sessionId: string) => void;
-  brief?: boolean;
-}) {
+function BriefMeeting({ item, onOpenSession }: { item: Brief["related"][number]; onOpenSession?: (sessionId: string) => void }) {
   const t = useT();
   return (
     <article className="brief-meeting">
@@ -116,10 +95,10 @@ function BriefMeeting({
         <time>{formatDate(item.started_at)}</time>
         <span className="brief-reason">{t(`brief.reason_${item.reason}`)}</span>
       </header>
-      {!brief && item.overview ? <p className="brief-overview">{item.overview}</p> : null}
+      {item.overview ? <p className="brief-overview">{item.overview}</p> : null}
       {item.decisions.length ? (
         <ul className="brief-decisions">
-          {item.decisions.slice(0, brief ? 2 : 5).map((decision) => (
+          {item.decisions.slice(0, 5).map((decision) => (
             <li key={decision}>{decision}</li>
           ))}
         </ul>

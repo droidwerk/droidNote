@@ -100,6 +100,7 @@ class SessionService:
 
     async def export_markdown(self, session_id: str, locale: str | None = None, parts: str = "all") -> str:
         """`parts`: all (nota + transcrição), notes (só a nota) ou transcript (só a transcrição)."""
+        from app.application.export import advisor_markdown
         from app.application.summarize import voice_label
         from app.core.i18n import ui_message
 
@@ -115,8 +116,11 @@ class SessionService:
             lines.append(f"- {ui_message(locale, 'export_end')}: {session.ended_at.isoformat()}")
         if session.language:
             lines.append(f"- {ui_message(locale, 'export_language')}: {session.language}")
+        advisor = advisor_markdown(await self._store.list_advisor_comments(session_id), locale) if parts != "transcript" else ""
         if parts == "notes" and summary and summary.notes_markdown.strip():
             lines.extend(["", summary.notes_markdown.strip()])
+            if advisor:
+                lines.extend(["", advisor])
             return "\n".join(lines) + "\n"
         if parts != "notes":
             lines.extend(["", f"## {ui_message(locale, 'export_transcript')}", ""])
@@ -144,6 +148,8 @@ class SessionService:
                     lines.append(f"- {item.text}{owner}")
             else:
                 lines.append("- —")
+        if advisor:
+            lines.extend(["", advisor])
         return "\n".join(lines) + "\n"
 
 

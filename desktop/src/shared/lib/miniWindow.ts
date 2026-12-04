@@ -48,6 +48,68 @@ async function fitMiniWindow(width: number, height: number): Promise<void> {
   await win.setSize(new PhysicalSize(w, h));
 }
 
+// Painel aberto: tamanho da janela em px lógicos (com o padding de 8 px da caixa). Mínimo = o painel antigo, 320x420.
+const PANEL_KEY = "droidnote.miniPanel.v1";
+const PANEL_DEFAULT = { w: 396, h: 556 };
+const PANEL_MIN = { w: 336, h: 436 };
+// Tamanho físico que o próprio app pôs no painel: outro tamanho na hora de fechar foi a pessoa que puxou a borda.
+let panelSet: { width: number; height: number } | null = null;
+
+/** Último tamanho do painel, dentro da tela atual. */
+function panelSize(): { w: number; h: number } {
+  let saved: Partial<{ w: number; h: number }> = {};
+  try {
+    saved = JSON.parse(window.localStorage.getItem(PANEL_KEY) ?? "{}") as typeof saved;
+  } catch {
+    /* valor estragado: volta ao padrão */
+  }
+  const fit = (value: unknown, fallback: number, min: number, room: number) =>
+    Math.round(Math.max(min, Math.min(typeof value === "number" && Number.isFinite(value) ? value : fallback, room)));
+  return {
+    w: fit(saved.w, PANEL_DEFAULT.w, PANEL_MIN.w, window.screen.availWidth - 24),
+    h: fit(saved.h, PANEL_DEFAULT.h, PANEL_MIN.h, window.screen.availHeight - 24),
+  };
+}
+
+/** Abre o painel no último tamanho e deixa puxar a borda; a bolha de 48 px nunca fica redimensionável. */
+export function openPanelWindow(): Promise<void> {
+  if (!inTauri()) return Promise.resolve();
+  const size = panelSize();
+  queue = queue
+    .then(async () => {
+      await fitMiniWindow(size.w, size.h);
+      const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      panelSet = await win.innerSize();
+      // Mínimo só depois do tamanho do painel: antes, o Windows esticaria a bolha até ele.
+      await win.setMinSize(new LogicalSize(PANEL_MIN.w, PANEL_MIN.h));
+      await win.setResizable(true);
+    })
+    .catch(() => undefined);
+  return queue;
+}
+
+/** Fecha o painel: guarda o tamanho que a pessoa deixou e trava a janela de novo, antes da bolha encolher. */
+export function closePanelWindow(): Promise<void> {
+  if (!inTauri()) return Promise.resolve();
+  queue = queue
+    .then(async () => {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      await win.setResizable(false);
+      await win.setMinSize(null);
+      const [inner, scale] = await Promise.all([win.innerSize(), win.scaleFactor()]);
+      if (panelSet && (inner.width !== panelSet.width || inner.height !== panelSet.height)) {
+        window.localStorage.setItem(PANEL_KEY, JSON.stringify({ w: Math.round(inner.width / scale), h: Math.round(inner.height / scale) }));
+        // A borda puxada mudou o canto: a bolha volta para o canto novo do painel.
+        corner = null;
+      }
+      panelSet = null;
+    })
+    .catch(() => undefined);
+  return queue;
+}
+
 /** Arrasta a bolha (ou o painel) e esquece o canto antigo. */
 export async function dragMiniWindow(): Promise<void> {
   if (!inTauri()) return;
@@ -72,7 +134,7 @@ export async function setMiniFocus(on: boolean): Promise<void> {
 /** Botão "mini" da janela principal: encolhe o DroidNote para a bolha já aberta no painel. */
 export async function openMiniPanel(): Promise<void> {
   if (!inTauri()) {
-    window.open(`${location.origin}${location.pathname}#mini`, "droidnote-mini", "width=360,height=460");
+    window.open(`${location.origin}${location.pathname}#mini`, "droidnote-mini", `width=${PANEL_DEFAULT.w},height=${PANEL_DEFAULT.h}`);
     return;
   }
   const [{ emitTo }, { getCurrentWindow }] = await Promise.all([import("@tauri-apps/api/event"), import("@tauri-apps/api/window")]);

@@ -9,7 +9,9 @@ from app.api.v1.deps import AppContainer, get_container
 from app.core.i18n import ui_message
 from app.core.logging import get_logger
 from app.core.security import verify_token
-from app.schemas.api import CaptureStartIn, CaptureStateOut, DeviceOut
+from app.application.advisor import comment_out
+from app.application.setup import advisor_mode
+from app.schemas.api import AdvisorCheckOut, AdvisorCommentOut, CaptureStartIn, CaptureStateOut, DeviceOut
 
 router = APIRouter(prefix="/capture", tags=["capture"], dependencies=[Depends(verify_token)])
 log = get_logger("capture.api")
@@ -111,6 +113,23 @@ async def dismiss_idle_alert(request: Request) -> CaptureStateOut:
     return _state_out(capture.state)
 
 
+@router.post("/advisor/check", response_model=AdvisorCheckOut)
+async def advisor_check(request: Request) -> AdvisorCheckOut:
+    """"O que vale notar agora?": regras fixas, sem modelo. Erro com texto fixo, log só com o tipo."""
+    container = get_container(request.app)
+    if not container.capture.state.recording or await advisor_mode(container.store) == "off":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="advisor_unavailable")
+    try:
+        comments = await container.advisor.check_now()
+    except Exception as exc:
+        log.warning("advisor check failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=ui_message(container.settings.ui_language, "advisor_failed"),
+        ) from None
+    return AdvisorCheckOut(comments=[AdvisorCommentOut(**comment_out(item)) for item in comments])
+
+
 @router.get("/meeting")
 async def meeting_status(request: Request) -> dict[str, object]:
     watcher = get_container(request.app).meetings
@@ -146,6 +165,31 @@ async def finish_session(container: AppContainer, session_id: str) -> None:
             {"type": "speakers", "status": "done", "session_id": session_id}
         )
     await auto_summarize(container, session_id)
+
+
+async def auto_tick(container: AppContainer, session_id: str) -> None:
+    """Ata pronta: tarefas antigas que a conversa deu como feitas são marcadas ou sugeridas.
+
+    Falha aqui nunca segura a ata.
+    """
+    service = container.autodone
+    if service is None:
+        return
+    try:
+        # O limite de tempo (task_autodone.AUTO_TICK_TIMEOUT_S) vale para a chamada ao motor, dentro do serviço.
+        result = await service.run(session_id)
+        if result.ticked or result.suggested:
+            await container.bus.publish(
+                {
+                    "type": "tasks",
+                    "session_id": session_id,
+                    "auto_done": result.ticked,
+                    "suggested": result.suggested,
+                }
+            )
+    except Exception as exc:
+        # Só o tipo do erro: a mensagem do motor pode trazer texto da conversa.
+        log.warning("auto tick skipped session=%s error=%s", session_id, type(exc).__name__)
 
 
 async def compare_memory(container: AppContainer, session_id: str) -> None:
@@ -186,6 +230,9 @@ async def auto_summarize(container: AppContainer, session_id: str) -> None:
         log.exception("auto summary failed session=%s", session_id)
         await container.bus.publish({"type": "summary", "status": "error", "session_id": session_id})
         return
-    await compare_memory(container, session_id)
+    # A ata já está salva: o aviso sai antes do passo das tarefas, que chama o motor em quase toda
+    # reunião (até task_autodone.AUTO_TICK_TIMEOUT_S) e na maior parte das vezes só traz sugestão.
     await container.bus.publish({"type": "summary", "status": "done", "session_id": session_id})
+    await auto_tick(container, session_id)  # antes da memória: ela compara com as tarefas já marcadas
+    await compare_memory(container, session_id)
     await container.bus.publish({"type": "tasks", "session_id": session_id})

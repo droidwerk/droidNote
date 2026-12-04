@@ -3,11 +3,37 @@ from __future__ import annotations
 from fastapi import WebSocket, WebSocketDisconnect
 
 from app.api.v1.deps import get_container
+from app.application.advisor import comment_out
+from app.application.setup import advisor_mode
 from app.core.config import get_settings
 
 from fastapi import APIRouter
 
 router = APIRouter(tags=["realtime"])
+
+HELLO_COMMENTS_MAX = 20
+
+
+async def hello_payload(container) -> dict:
+    state = container.capture.state
+    mode = await advisor_mode(container.store)
+    advisor: dict = {"mode": mode, "session_id": None, "comments": []}
+    if state.recording and state.session_id and mode != "off":
+        # Pedidos não têm teto: a lista é cortada aqui (os 20 mais novos, em ordem de at_ms).
+        rows = (await container.store.list_advisor_comments(state.session_id))[-HELLO_COMMENTS_MAX:]
+        advisor = {"mode": mode, "session_id": state.session_id, "comments": [comment_out(c) for c in rows]}
+    return {
+        "type": "hello",
+        "recording": state.recording,
+        "session_id": state.session_id,
+        "started_at": state.started_at.isoformat() if state.started_at else None,
+        "paused": state.paused,
+        "paused_ms": state.paused_ms,
+        "paused_at": state.paused_at.isoformat() if state.paused_at else None,
+        # Janela aberta depois da pergunta ainda recebe o alerta pendente.
+        "idle_alert": container.capture.idle_alert,
+        "advisor": advisor,
+    }
 
 
 @router.websocket("/ws/transcript")
@@ -29,20 +55,7 @@ async def transcript_socket(websocket: WebSocket, token: str | None = None) -> N
     container = get_container(websocket.app)
     queue = await container.bus.subscribe()
     try:
-        state = container.capture.state
-        await websocket.send_json(
-            {
-                "type": "hello",
-                "recording": state.recording,
-                "session_id": state.session_id,
-                "started_at": state.started_at.isoformat() if state.started_at else None,
-                "paused": state.paused,
-                "paused_ms": state.paused_ms,
-                "paused_at": state.paused_at.isoformat() if state.paused_at else None,
-                # Janela aberta depois da pergunta ainda recebe o alerta pendente.
-                "idle_alert": container.capture.idle_alert,
-            }
-        )
+        await websocket.send_json(await hello_payload(container))
         while True:
             event = await queue.get()
             await websocket.send_json(event)

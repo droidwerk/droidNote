@@ -55,7 +55,7 @@ class LlmPort(Protocol):
 
     async def ensure_ready(self, on_progress: Callable[[int, str], None] | None = None) -> None: ...
 
-    async def generate_json(self, prompt: str, *, system: str | None = None) -> str: ...
+    async def generate_json(self, prompt: str, *, system: str | None = None, max_tokens: int | None = None) -> str: ...
 
     async def generate_json_stream(
         self,
@@ -66,7 +66,12 @@ class LlmPort(Protocol):
     ) -> str: ...
 
     async def generate_text(
-        self, prompt: str, *, system: str | None = None, images: Sequence[bytes] | None = None
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        images: Sequence[bytes] | None = None,
+        max_tokens: int | None = None,
     ) -> str: ...
 
     async def generate_text_stream(
@@ -77,6 +82,12 @@ class LlmPort(Protocol):
         system: str | None = None,
         images: Sequence[bytes] | None = None,
     ) -> str: ...
+
+
+class WebSearchPort(Protocol):
+    """Responses API da OpenAI (só a pesquisa do Conselheiro). Erro com texto fixo, sem chave nem corpo."""
+
+    async def responses(self, body: dict) -> dict: ...
 
 
 class SessionRepository(Protocol):
