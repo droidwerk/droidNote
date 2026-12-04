@@ -540,12 +540,6 @@
   display: none;
 }
 
-.shell.is-nav-collapsed .nav-item .nav-rec {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-}
-
 .shell.is-nav-collapsed .sidebar-section {
   display: none;
 }

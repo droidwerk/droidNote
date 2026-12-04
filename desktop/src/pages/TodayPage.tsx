@@ -98,6 +98,8 @@ export function TodayPage({
       })
       .catch(() => {
         if (!alive) return;
+        // As linhas somem: o foco que estava no painel vai para o título, nunca para o body.
+        if (tasksPanel.current?.contains(document.activeElement)) focusAfter.current = 0;
         setOpen(null);
         setFailed(true);
       });
