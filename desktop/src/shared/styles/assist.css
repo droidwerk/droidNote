@@ -711,7 +711,7 @@ button.advisor-balloon-text {
 }
 
 .mini-pane .advisor-list {
-  max-height: 160px;
+  max-height: max(160px, 40vh);
   margin-bottom: 10px;
 }
 

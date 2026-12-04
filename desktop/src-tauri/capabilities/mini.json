@@ -1,12 +1,16 @@
 {
   "identifier": "mini",
-  "description": "Meeting bubble only: resize, move and toggle focus of its own window",
+  "description": "Meeting bubble only: resize (the open panel also by its edge), move and toggle focus of its own window",
   "windows": [
     "mini"
   ],
   "permissions": [
     "core:window:allow-set-size",
     "core:window:allow-set-position",
-    "core:window:allow-set-focusable"
+    "core:window:allow-set-focusable",
+    "core:window:allow-set-resizable",
+    "core:window:allow-set-min-size",
+    "core:window:allow-set-resizable",
+    "core:window:allow-set-min-size"
   ]
 }

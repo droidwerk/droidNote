@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { api, openTranscriptSocket, setBackend } from "../../shared/api/client";
 import type { Brief, CaptureState, IdleAlertKind } from "../../shared/api/types";
 import { useI18n } from "../../shared/i18n";
-import { dragMiniWindow, focusMainWindow, idleKind, resizeMiniWindow, setMiniFocus, surfaceMini } from "../../shared/lib/miniWindow";
+import { closePanelWindow, dragMiniWindow, focusMainWindow, idleKind, openPanelWindow, resizeMiniWindow, setMiniFocus, surfaceMini } from "../../shared/lib/miniWindow";
 import { clusterToken, voiceName } from "../../shared/lib/voices";
 import { activeElapsedMs } from "../../shared/lib/format";
 import { Icon, type IconName } from "../../shared/ui/Icon";
@@ -114,6 +114,12 @@ export function MiniConsole() {
     let timer = 0;
     const resize = (size: { w: number; h: number }) => void resizeMiniWindow(size.w, size.h).catch(() => undefined);
     const fit = () => {
+      // Painel aberto: ele ocupa a janela, e o tamanho vem de openPanelWindow ou da borda puxada.
+      if (el.querySelector(".bubble-panel")) {
+        last = { w: el.offsetWidth, h: el.offsetHeight };
+        window.clearTimeout(timer);
+        return;
+      }
       const target = capsuleTarget(el);
       const grown = { w: Math.max(target.w, last.w), h: Math.max(target.h, last.h) };
       if (grown.w !== last.w || grown.h !== last.h) resize(grown);
@@ -263,6 +269,11 @@ export function MiniConsole() {
   // O balão nunca levanta a bolha nem pega o teclado: só aparece se ela já está à vista.
   const card = alert ? "alert" : recording && advisor.balloon && view !== "panel" ? "advisor" : MEETING_DETECTION_ENABLED && meeting !== null && visible && !recording ? "meeting" : view !== "bubble" && !recording ? "record" : null;
   const panel = view === "panel" && recording && !alert;
+  useEffect(() => {
+    if (!panel) return undefined;
+    void openPanelWindow();
+    return () => void closePanelWindow();
+  }, [panel]);
   // "Ver comentários: N" na linha da cápsula: há comentários e nenhum balão à vista.
   const advisorCount = recording && !advisor.balloon && (advisorShown === "auto" || advisorShown === "quiet") ? advisor.comments.length : 0;
   const openComments = () => {

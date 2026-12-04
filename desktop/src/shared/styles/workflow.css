@@ -801,9 +801,10 @@ html.is-mini #root {
   flex: none;
 }
 
+/* O painel ocupa a janela menos o padding da caixa: o tamanho vem de openPanelWindow e da borda que a pessoa puxa. */
 .bubble-panel {
-  width: 320px;
-  height: 420px;
+  width: calc(100vw - 16px);
+  height: calc(100vh - 16px);
   border-radius: var(--r-lg);
   overflow: hidden;
   transform-origin: bottom right;
