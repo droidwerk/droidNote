@@ -7,8 +7,14 @@ import { formatDate } from "../shared/lib/format";
 import { Icon } from "../shared/ui/Icon";
 import { useToast } from "../shared/ui/Toast";
 import { TourButton } from "../features/onboarding/Tour";
+import { PERSON_ALL, PersonFilter, type PersonEntry } from "../features/tasks/PersonFilter.tsx";
+import { defaultPerson, isMine, splitOwners } from "../features/tasks/personFilter.ts";
 
 type Filter = "open" | "done" | "all";
+
+const PERSON_SELF = "self";
+/** Prefixo das outras pessoas, para um nome nunca colidir com "all" ou "self". */
+const PERSON_NAME = "name:";
 
 interface TasksPageProps {
   revision?: number;
@@ -31,7 +37,11 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
   const toast = useToast();
   const [items, setItems] = useState<TaskItem[]>([]);
   const [filter, setFilter] = useState<Filter>("open");
-  const [owner, setOwner] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  // undefined: ainda buscando quem é o dono do microfone; null: ninguém.
+  const [mic, setMic] = useState<string | null | undefined>(undefined);
+  // null: o padrão ainda não foi aplicado. Depois disso só o usuário muda.
+  const [person, setPerson] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [draftOwner, setDraftOwner] = useState("");
@@ -44,35 +54,66 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
     } catch {
       setItems([]);
     }
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
     void load();
   }, [load, revision]);
 
+  useEffect(() => {
+    let alive = true;
+    Promise.all([api.getSettings(), api.people()])
+      .then(([settings, people]) => alive && setMic(people.find((item) => item.id === settings.self_person_id)?.name ?? null))
+      .catch(() => alive && setMic(null));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const you = t("common.you");
+  const micName = mic ?? null;
+  // Padrão a cada abertura da página: o dono do microfone, se ele tem tarefa aberta.
+  useEffect(() => {
+    if (person === null && loaded && mic !== undefined) setPerson(defaultPerson(items, mic, you));
+  }, [person, loaded, mic, items, you]);
+
   const counts = useMemo(
     () => ({ open: items.filter((item) => !item.done).length, done: items.filter((item) => item.done).length }),
     [items],
   );
   // "Giovanna" sozinha, quando só existe uma "Giovanna Biasin", é a mesma pessoa.
+  const ownerNames = useMemo(() => [...new Set(items.flatMap((item) => splitOwners(item.owner)))], [items]);
   const canon = useMemo(() => {
-    const names = [...new Set(items.flatMap((item) => splitOwners(item.owner)))];
+    const names = micName && !ownerNames.includes(micName) ? [...ownerNames, micName] : ownerNames;
     const map = new Map<string, string>();
     for (const name of names) {
       const fuller = names.filter((other) => other.startsWith(`${name} `));
       map.set(name, !name.includes(" ") && fuller.length === 1 ? fuller[0]! : name);
     }
     return (owner: string | null) => [...new Set(splitOwners(owner).map((name) => map.get(name) ?? name))];
-  }, [items]);
-  const owners = useMemo(
-    () => [...new Set(items.filter((item) => !item.done).flatMap((item) => canon(item.owner)))].sort((a, b) => a.localeCompare(b)),
-    [items, canon],
-  );
+  }, [ownerNames, micName]);
+  const mine = useCallback((owner: string | null) => isMine(owner, micName, you, ownerNames), [micName, you, ownerNames]);
+  // "Você" primeiro, depois as outras pessoas com tarefa aberta, sem repetir o dono do microfone.
+  const people = useMemo<PersonEntry[]>(() => {
+    const open = items.filter((item) => !item.done);
+    const counts = new Map<string, number>();
+    for (const item of open) {
+      for (const name of canon(item.owner)) if (!mine(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const selfCount = open.filter((item) => mine(item.owner)).length;
+    const self = micName || selfCount ? [{ id: PERSON_SELF, label: micName ? t("tasks.personSelf", { name: micName }) : you, count: selfCount }] : [];
+    const others = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => ({ id: PERSON_NAME + name, label: name, count }));
+    return [...self, ...others];
+  }, [items, canon, mine, micName, you, t]);
+  const personName = person?.startsWith(PERSON_NAME) ? person.slice(PERSON_NAME.length) : null;
+  const personLabel = personName ?? (person === PERSON_SELF ? you : t("tasks.everyone"));
 
   const visible = items.filter((item) => {
     if (filter === "open" && item.done) return false;
     if (filter === "done" && !item.done) return false;
-    if (owner && !canon(item.owner).includes(owner)) return false;
+    if (person === PERSON_SELF && !mine(item.owner)) return false;
+    if (personName && !canon(item.owner).includes(personName)) return false;
     const needle = query.trim().toLowerCase();
     if (needle && !`${item.text} ${item.owner ?? ""} ${item.session_title ?? ""}`.toLowerCase().includes(needle)) return false;
     return true;
@@ -176,21 +217,7 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
             </button>
           ))}
         </div>
-        {owners.length ? (
-          <div className="chips task-owners">
-            {owners.map((name) => (
-              <button
-                key={name}
-                type="button"
-                className={owner === name ? "chip is-on" : "chip"}
-                aria-pressed={owner === name}
-                onClick={() => setOwner(owner === name ? null : name)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <PersonFilter value={person ?? PERSON_ALL} label={personLabel} people={people} onChange={setPerson} />
         <label className="search-field">
           <Icon name="search" size={15} />
           <input
@@ -202,7 +229,10 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
         </label>
       </div>
 
-      {groups.length === 0 ? (
+      {person === null ? (
+        // Sem piscar a lista inteira antes de o padrão "Você" entrar.
+        <div data-tour="task-list" className="task-groups" aria-busy="true" />
+      ) : groups.length === 0 ? (
         <div data-tour="task-list" className="empty-block task-empty">
           <Icon name="tasks" size={22} />
           <strong>{filter === "done" ? t("tasks.emptyDone") : t("tasks.emptyOpen")}</strong>
@@ -311,15 +341,6 @@ export function TasksPage({ revision = 0, onOpenSession, onChanged }: TasksPageP
       )}
     </div>
   );
-}
-
-/** "Bufon e Giovanna" vira duas pessoas no filtro. */
-function splitOwners(owner: string | null): string[] {
-  if (!owner) return [];
-  return owner
-    .split(/\s*(?:,|;|&|\/|\s(?:e|and|y|et|und|и)\s)\s*/i)
-    .map((name) => name.trim())
-    .filter(Boolean);
 }
 
 const DUE_WORDS: [number, string[]][] = [
