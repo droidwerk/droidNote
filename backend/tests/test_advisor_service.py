@@ -7,6 +7,7 @@ import inspect
 import logging
 import re
 import zipfile
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -149,7 +150,7 @@ async def test_c23_gates(tmp_path, block) -> None:
 
 def test_c24_no_model_no_emotion() -> None:
     assert "llm" not in inspect.signature(AdvisorService.__init__).parameters
-    for name in ("advisor.py", "advisor_rules.py"):
+    for name in ("advisor.py", "advisor_rules.py", "advisor_recall.py"):
         source = (APP / name).read_text(encoding="utf-8")
         assert "app.infrastructure.llm" not in source
         assert not re.search(r"voices|rms|monitor|energy|emotion", source)
@@ -222,7 +223,7 @@ async def test_c26_pause_reloads_pending(tmp_path) -> None:
 
 @pytest.mark.parametrize("change", ["edit", "delete", "done"])
 async def test_c26_task_changed_after_enter_gives_no_row(tmp_path, change) -> None:
-    from dataclasses import replace
+
 
     env = await _setup(tmp_path, lines=())
     task = await env.store.save_task(TaskItem(id=new_id(), text="Enviar o contrato assinado ao jurídico",
@@ -287,3 +288,187 @@ async def test_run_survives_errors(tmp_path, monkeypatch) -> None:
     with pytest.raises(asyncio.CancelledError):
         await env.service.run()
     assert len(calls) == 2
+
+
+# ================================================================ S4: C55 (busca nos registros)
+
+from app.application.advisor_recall import AdvisorRecall
+from app.domain.models import Summary
+
+NOTES_A = "## Decisões\n- **Entrega da proposta ao cliente no dia 15**\n"
+ASK = "A entrega da proposta ao cliente ficou para qual dia?"
+TITLE_A = "ZZ-TITLE-A Kickoff"
+
+
+class SpyRecall(AdvisorRecall):
+    def __init__(self, store, *, fail: bool = False) -> None:
+        super().__init__(store)
+        self.calls: list[str] = []
+        self.fail = fail
+
+    async def records_for(self, text, sources, *, names):
+        self.calls.append(text)
+        if self.fail:
+            raise RuntimeError(ASK)
+        return await super().records_for(text, sources, names=names)
+
+
+class ReadCountStore(CountingStore):
+    reads: dict[str, int]
+
+    async def list_sessions(self, scope="all"):
+        self.reads["sessions"] = self.reads.get("sessions", 0) + 1
+        return await super().list_sessions(scope)
+
+    async def list_minutes(self):
+        self.reads["minutes"] = self.reads.get("minutes", 0) + 1
+        return await super().list_minutes()
+
+    async def list_tasks(self, *, session_id=None):
+        self.reads["tasks"] = self.reads.get("tasks", 0) + 1
+        return await super().list_tasks(session_id=session_id)
+
+
+async def _setup_recall(tmp_path, *, mode="auto", lines=((ASK, 5000, 10000, "pt"),), fail=False):
+    store = ReadCountStore(tmp_path / "db.sqlite")
+    store.reads = {}
+    await store.initialize()
+    past = datetime.now(tz=UTC) - timedelta(days=3)
+    a = Session(id=new_id(), title=TITLE_A, started_at=past, ended_at=past, status="stopped")
+    await store.create_session(a)
+    await store.save_summary(Summary(id=new_id(), session_id=a.id, highlights=[],
+                                     decisions=["Entrega da proposta ao cliente no dia 15"], action_items=[],
+                                     raw_text="", created_at=past, notes_markdown=NOTES_A))
+    b = Session(id=new_id(), title="B", started_at=datetime.now(tz=UTC), ended_at=None, status="recording",
+                language="pt")
+    await store.create_session(b)
+    for i, (text, start, end, lang) in enumerate(lines):
+        await store.add_segment(TranscriptSegment(id=f"q{i}-{new_id()}", session_id=b.id, start_ms=start, end_ms=end,
+                                                  text=text, speaker_cluster="v1", source="loopback", language=lang))
+    await store.set_setting("advisor_mode", mode)
+    bus = EventBus()
+    capture = FakeCapture(b.id)
+    clock = Clock()
+    recall = SpyRecall(store, fail=fail)
+    service = AdvisorService(store, bus, capture, FakeBrief(), ui_language=lambda: "pt", clock=clock, recall=recall)
+    queue = await bus.subscribe()
+    return SimpleNamespace(store=store, capture=capture, clock=clock, service=service, queue=queue, a=a, b=b,
+                           recall=recall)
+
+
+async def _rows(store) -> int:
+    import aiosqlite
+
+    async with aiosqlite.connect(store._path) as db:
+        return (await (await db.execute("SELECT count(*) FROM advisor_comments")).fetchone())[0]
+
+
+async def test_c55_recall_tick_stores_and_publishes_once(tmp_path, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    env = await _setup_recall(tmp_path)
+    comment = await _fire(env, 15)
+    assert comment is not None and comment.kind == "recall"
+    assert comment.source_kind == "decision" and comment.source_session_id == env.a.id
+    assert comment.quote == "Entrega da proposta ao cliente no dia 15"
+    [event] = _events(env.queue)
+    assert event["comment"]["source"]["title"] == TITLE_A and event["comment"]["source"]["started_at"]
+    assert "quote" not in event["comment"] and "dedupe_key" not in event["comment"]
+    for _ in range(4):
+        env.clock.t += 10
+        assert await env.service.tick() is None
+    assert len(env.recall.calls) == 1
+    records = [r for r in caplog.records if r.name.startswith("droidnote")]
+    for secret in (ASK, "Entrega da proposta", "ZZ-TITLE-A", NOTES_A.strip()):
+        assert not any(secret in r.getMessage() for r in records)
+    assert any("kind=recall" in r.getMessage() for r in records)
+    assert "llm" not in inspect.signature(AdvisorService.__init__).parameters
+
+
+async def test_c55_kinds_off_modes_busy_and_failure(tmp_path) -> None:
+    env = await _setup_recall(tmp_path / "off")
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "recall", "fact"]')
+    await _fire(env, 15)
+    assert env.recall.calls == []
+    for mode in ("off", "ask"):
+        env = await _setup_recall(tmp_path / mode, mode=mode)
+        await _fire(env, 15)
+        assert env.recall.calls == []
+    env = await _setup_recall(tmp_path / "busy")
+    env.capture.busy = True
+    await _fire(env, 15)
+    assert env.recall.calls == []
+    env = await _setup_recall(tmp_path / "fail", fail=True)
+    assert await _fire(env, 15) is None
+    assert len(env.recall.calls) == 1 and await env.store.list_advisor_history(env.b.id) == []
+
+
+async def test_c55a_source_deleted_between_lookup_and_store(tmp_path) -> None:
+    env = await _setup_recall(tmp_path)
+    await env.service.tick()  # busca (a pergunta ainda é nova demais para comentar)
+    assert len(env.recall.calls) == 1
+    await env.store.delete_session(env.a.id)
+    env.clock.t += 15
+    assert await env.service.tick() is None
+    assert await _rows(env.store) == 0 and _events(env.queue) == []
+    env.clock.t += 10
+    await env.service.tick()
+    assert len(env.recall.calls) == 2
+
+
+async def test_c55b_rename_reaches_event(tmp_path) -> None:
+    env = await _setup_recall(tmp_path)
+    await env.service.tick()
+    await env.store.update_session(replace(env.a, title="Kickoff renomeado"))
+    env.clock.t += 15
+    assert await env.service.tick() is not None
+    assert _events(env.queue)[0]["comment"]["source"]["title"] == "Kickoff renomeado"
+
+
+async def test_c55c_one_read_per_tick(tmp_path) -> None:
+    lines = ((ASK, 1000, 4000, "pt"), ("O treinamento da equipe comercial ficou para quando?", 5000, 8000, "pt"),
+             ("a entrega da proposta ao cliente ficou para o dia 20 então", 9000, 10000, "pt"))
+    env = await _setup_recall(tmp_path, lines=lines)
+    await env.service.tick()
+    assert len(env.recall.calls) == 3
+    assert env.store.reads == {"sessions": 1, "minutes": 1, "tasks": 1}
+
+
+async def test_c55d_ask_mode_check_now_looks_up(tmp_path) -> None:
+    env = await _setup_recall(tmp_path, mode="ask")
+    await env.service.tick()
+    assert env.recall.calls == []
+    env.clock.t += 1
+    first = await env.service.check_now()
+    assert [c.kind for c in first] == ["recall"] and first[0].source_title == TITLE_A
+    assert first[0].origin == "asked" and len(env.recall.calls) == 1
+    await env.service.check_now()
+    assert len(env.recall.calls) == 1
+
+
+async def test_c55e_check_now_while_busy(tmp_path) -> None:
+    env = await _setup_recall(tmp_path, mode="ask")
+    env.capture.busy = True
+    assert [c.kind for c in await env.service.check_now()] == []
+    assert env.recall.calls == []
+
+
+async def test_c55f_language_gate(tmp_path) -> None:
+    env = await _setup_recall(tmp_path, lines=((ASK, 5000, 10000, "de"),))
+    await _fire(env, 15)
+    assert env.recall.calls == [] and await _rows(env.store) == 0
+
+
+async def test_c55g_trashed_between_insert_and_read(tmp_path, monkeypatch) -> None:
+    env = await _setup_recall(tmp_path)
+    await env.service.tick()
+    joined = env.store.list_advisor_comments
+
+    async def trash_first(session_id):
+        await env.store.set_session_deleted(env.a.id, datetime.now(tz=UTC))
+        return await joined(session_id)
+
+    monkeypatch.setattr(env.store, "list_advisor_comments", trash_first)
+    env.clock.t += 15
+    assert await env.service.tick() is None
+    assert _events(env.queue) == []
+    assert [c.kind for c in await env.store.list_advisor_history(env.b.id)] == ["recall"]

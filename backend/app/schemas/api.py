@@ -530,6 +530,15 @@ class MemoryOut(BaseModel):
     pending: list[TaskOut] = Field(default_factory=list)
 
 
+class AdvisorSourceOut(BaseModel):
+    kind: Literal["decision", "minutes", "task", "segment", "web"]
+    session_id: str | None = None
+    title: str | None = None
+    started_at: datetime | None = None
+    ms: int | None = None
+    url: str | None = None
+
+
 class AdvisorCommentOut(BaseModel):
     id: str
     session_id: str
@@ -540,6 +549,7 @@ class AdvisorCommentOut(BaseModel):
     origin: str
     created_at: datetime
     worded: bool = False
+    source: AdvisorSourceOut | None = None  # S4: conversa de origem (título e data juntados na leitura)
 
 
 class AdvisorCheckOut(BaseModel):

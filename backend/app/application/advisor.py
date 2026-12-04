@@ -1,7 +1,8 @@
-"""Conselheiro durante a gravação (spec docs/specs/advisor.md, S2).
+"""Conselheiro durante a gravação (spec docs/specs/advisor.md, S2 e S4).
 
 Um laço permanente: a cada ADVISOR_TICK_S olha a gravação e, nos modos auto e quiet, grava no máximo um
-comentário por regra fixa. Nenhum modelo de IA é chamado aqui (bloco legal L3). Log só com ids e espécie.
+comentário por regra fixa. S4: busca local nos registros de outras conversas (AdvisorRecall), uma vez por fala.
+Nenhum modelo de IA é chamado aqui (bloco legal L3). Log só com ids e espécie.
 """
 
 from __future__ import annotations
@@ -9,10 +10,12 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 from app.application import advisor_rules as rules
+from app.application.advisor_recall import AdvisorRecall
 from app.application.setup import advisor_kinds, advisor_max, advisor_mode
 from app.core.logging import get_logger
 from app.domain.models import AdvisorComment, TaskItem, TranscriptSegment
@@ -25,8 +28,22 @@ log = get_logger("advisor")
 _RESET = object()
 
 
+def _source_out(comment: AdvisorComment) -> dict[str, Any] | None:
+    if comment.source_kind is None:
+        return None
+    started = comment.source_started_at
+    return {
+        "kind": comment.source_kind,
+        "session_id": comment.source_session_id,
+        "title": comment.source_title,
+        "started_at": started.isoformat() if started else None,
+        "ms": comment.source_ms,
+        "url": comment.source_url,
+    }
+
+
 def comment_out(comment: AdvisorComment) -> dict[str, Any]:
-    """Forma pública (AdvisorCommentOut): sem chave, sem fonte copiada."""
+    """Forma pública (AdvisorCommentOut): sem chave, sem citação nem id da fonte; título e data juntados na leitura."""
     return {
         "id": comment.id,
         "session_id": comment.session_id,
@@ -37,6 +54,7 @@ def comment_out(comment: AdvisorComment) -> dict[str, Any]:
         "origin": comment.origin,
         "created_at": comment.created_at.isoformat(),
         "worded": comment.worded,
+        "source": _source_out(comment),
     }
 
 
@@ -51,6 +69,7 @@ class AdvisorService:
         ui_language: Callable[[], str],
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], datetime] = lambda: datetime.now(tz=UTC),
+        recall: AdvisorRecall | None = None,
     ) -> None:
         self._store = store
         self._bus = bus
@@ -65,6 +84,10 @@ class AdvisorService:
         self._pending: list[TaskItem] = []
         self._last_key: object = _RESET
         self._mark = 0.0
+        self._recall = recall
+        self._lang: str | None = None
+        self._looked: set[str] = set()  # falas já buscadas nesta gravação
+        self._records: dict[str, list[rules.Record]] = {}
 
     async def run(self) -> None:
         while True:
@@ -91,6 +114,8 @@ class AdvisorService:
             self._last_key = _RESET
             session = await self._store.get_session(session_id)
             self._meeting = session is not None and session.capture_mode == "meeting"
+            self._lang = session.language if session is not None else None
+            self._looked, self._records = set(), {}
             self._pending = []
             if self._meeting and self._brief is not None:
                 try:
@@ -106,6 +131,42 @@ class AdvisorService:
         if key != self._last_key:
             self._last_key, self._mark = key, now
         return (last.end_ms if last else 0) + int((now - self._mark) * 1000)
+
+    async def _lookup(self, session_id: str, inp: rules.RuleInput, kinds) -> rules.RuleInput:
+        """Passo 5b: cada fala nova com forma de pergunta (recall) ou de afirmação com número (fact) é buscada
+        uma vez por gravação. Desligadas as duas espécies, não lê nada."""
+        if self._recall is None or not {"recall", "fact"} & set(kinds):
+            return inp
+        wanted = [
+            segment
+            for segment in inp.segments
+            if inp.now_ms - segment.end_ms <= rules.QUESTION_LOOKBACK_MS
+            and segment.id not in self._looked
+            and rules.lookup_wanted(segment, kinds, self._lang)
+        ]
+        names = [person.name for person in await self._store.list_people()]
+        if wanted:
+            try:
+                sources = await self._recall.load(exclude=session_id)
+            except Exception as exc:
+                log.warning("advisor recall failed: %s", type(exc).__name__)
+                sources = None
+            for segment in wanted:
+                found: list[rules.Record] = []
+                if sources is not None:
+                    try:
+                        found = await self._recall.records_for(segment.text, sources, names=names)
+                    except Exception as exc:
+                        log.warning("advisor recall failed: %s", type(exc).__name__)
+                self._records[segment.id] = found
+                self._looked.add(segment.id)
+        return replace(inp, records=self._records, names=names)
+
+    def _forget(self, candidate: rules.Candidate) -> None:
+        """Insert recusado: a fonte mudou ou saiu. A fala volta a ser buscada no próximo tique."""
+        segment_id = candidate.key.split(":", 1)[1]
+        self._records.pop(segment_id, None)
+        self._looked.discard(segment_id)
 
     async def _input(self, session_id: str, *, asked: bool) -> rules.RuleInput:
         segments = await self._store.list_segments(session_id)
@@ -125,11 +186,15 @@ class AdvisorService:
             pending=self._pending,
             minutes_left=left,
             asked=asked,
+            lang=self._lang or "",
         )
 
     async def _store_comment(
         self, session_id: str, candidate: rules.Candidate, *, at_ms: int, origin: str
     ) -> AdvisorComment | None:
+        """Grava pelo insert guardado e relê pela leitura que junta a origem (título e data de hoje). None quando
+        nada foi gravado ou quando a origem foi para a lixeira entre o insert e a leitura (sem evento)."""
+        record = candidate.record
         comment = AdvisorComment(
             id=new_id(),
             session_id=session_id,
@@ -140,11 +205,18 @@ class AdvisorService:
             origin=origin,
             created_at=self._wall(),
             seek_ms=candidate.seek_ms,
+            source_kind=record.kind if record else None,
+            source_session_id=record.session_id if record else None,
+            source_id=record.source_id if record else None,
+            source_ms=record.ms if record else None,
+            quote=str(candidate.params.get("quote")) if record else None,
         )
         if not await self._store.add_advisor_comment(comment, source_text=candidate.source):
+            if record is not None:
+                self._forget(candidate)
             return None  # outro tique ganhou a chave, ou a fonte mudou ou saiu
         log.info("advisor comment session=%s kind=%s origin=%s", session_id, comment.kind, origin)
-        return comment
+        return next((row for row in await self._store.list_advisor_comments(session_id) if row.id == comment.id), None)
 
     async def tick(self) -> AdvisorComment | None:
         mode = await advisor_mode(self._store)
@@ -157,12 +229,13 @@ class AdvisorService:
             return None
         self._busy = True
         try:
-            inp = await self._input(session_id, asked=False)
+            kinds = await advisor_kinds(self._store)
+            inp = await self._lookup(session_id, await self._input(session_id, asked=False), kinds)
             history = await self._store.list_advisor_history(session_id)
             chosen = rules.pick(
                 rules.candidates(inp),
                 history,
-                kinds=await advisor_kinds(self._store),
+                kinds=kinds,
                 max_total=await advisor_max(self._store),
                 now_ms=inp.now_ms,
             )
@@ -185,7 +258,7 @@ class AdvisorService:
             kinds = await advisor_kinds(self._store)
             if self._capture.asr_busy():  # transcrição atrasada: só o que não depende da fala recente
                 kinds = [kind for kind in kinds if kind in ("task", "time")]
-            inp = await self._input(session_id, asked=True)
+            inp = await self._lookup(session_id, await self._input(session_id, asked=True), kinds)
             history = await self._store.list_advisor_history(session_id)
             out = []
             for candidate in rules.pick_asked(rules.candidates(inp), history, kinds=kinds):

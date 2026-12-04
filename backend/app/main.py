@@ -23,6 +23,7 @@ from app.application.capture import CaptureService
 from app.application.chat import ChatService
 from app.application.brief import BriefService
 from app.application.advisor import AdvisorService
+from app.application.advisor_recall import AdvisorRecall
 from app.application.calendar_watch import CalendarRecorder, migrate_auto_record
 from app.application.mindmap import MindMapService
 from app.application.memory import MemoryService
@@ -191,8 +192,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         container.memory = memory
         # Modelo local leve nunca marca sozinho: tudo vira sugestão.
         container.autodone = TaskAutoDone(llm, store, brief, light=lambda: is_light_model(llm.is_cloud, llm.local.model))
-        # Conselheiro: regras fixas, sem modelo (S2).
-        container.advisor = AdvisorService(store, bus, capture, brief, ui_language=lambda: resolved.ui_language)
+        # Conselheiro: regras fixas, sem modelo (S2); busca local nos registros de outras conversas (S4).
+        container.advisor = AdvisorService(
+            store, bus, capture, brief, ui_language=lambda: resolved.ui_language, recall=AdvisorRecall(store)
+        )
         container.mindmaps = MindMapService(store, llm, memory)
         container.documents = DocumentService(store, resolved.data_dir / "tmp")
         retention = RetentionService(store, lambda session_id: session_recording_path(resolved, session_id))
