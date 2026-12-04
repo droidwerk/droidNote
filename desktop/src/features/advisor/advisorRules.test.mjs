@@ -12,6 +12,7 @@ import {
   commentFrom,
   consentText,
   dropComments,
+  focusAfterDelete,
   mergeComments,
   modeFrom,
   noticeKey,
@@ -245,8 +246,15 @@ test("sourceLink: casos fora do fixture, mais estritos que o URL do navegador", 
 
 test("polish: lista vazia devolve o foco ao pai; anel do switch aria-disabled sem opacidade", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  assert.match(read("./AdvisorList.tsx"), /else onEmpty\?\.\(\)/);
+  assert.match(read("./AdvisorList.tsx"), /if \(!next\) \{\s*if \(onEmpty\) onEmpty\(\);/);
   assert.match(read("./AdvisorStrip.tsx"), /onEmpty=\{\(\) => askButton\.current\?\.focus\(\)\}/);
   assert.match(read("../../pages/SessionPage.tsx"), /onEmpty=\{\(\) => document\.getElementById\(tabId\("side", "doc"\)\)\?\.focus\(\)\}/);
   assert.match(read("../../shared/styles/tokens.css"), /input\[aria-disabled="true"\]:focus-visible \+ \.check-box \{\s*opacity: 1;/);
+});
+
+test("polish 2: apagar a última linha devolve null (foco no pai), senão a vizinha de baixo ou de cima", () => {
+  assert.equal(focusAfterDelete(["a"], "a"), null);
+  assert.equal(focusAfterDelete(["a", "b", "c"], "b"), "c");
+  assert.equal(focusAfterDelete(["a", "b", "c"], "c"), "b");
+  assert.equal(focusAfterDelete(["a", "b"], "x"), null);
 });

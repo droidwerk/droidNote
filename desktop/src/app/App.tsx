@@ -59,6 +59,11 @@ export function App() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const mainScroll = useRef<HTMLDivElement>(null);
+  // Outra reunião abre do topo: o scroll da anterior cortava o título.
+  useEffect(() => {
+    mainScroll.current?.scrollTo(0, 0);
+  }, [activeId]);
   /** Sessão da captura (a que o "Ao vivo" mostra); independe da conversa aberta em "Conversas". */
   const [captureId, setCaptureId] = useState<string | null>(null);
   const [capture, setCapture] = useState<CaptureState>(idleCapture);
@@ -1027,7 +1032,7 @@ export function App() {
           voiceReady={voiceReady}
           onOpenPalette={() => setPaletteOpen(true)}
         />
-        <div className="main-scroll">
+        <div ref={mainScroll} className="main-scroll">
           {MEETING_DETECTION_ENABLED && meetingNotice ? (
             <MeetingBanner
               notice={meetingNotice}

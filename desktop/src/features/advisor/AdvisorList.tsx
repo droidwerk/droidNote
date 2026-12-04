@@ -4,7 +4,7 @@ import type { AdvisorComment, AdvisorSource } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock, formatDay } from "../../shared/lib/format";
 import { openExternal } from "../../shared/lib/openExternal";
-import { sourceLabel, sourceLink } from "./advisorRules";
+import { focusAfterDelete, sourceLabel, sourceLink } from "./advisorRules";
 
 export type OpenSource = (sessionId: string, atMs?: number) => void;
 
@@ -81,20 +81,26 @@ export function AdvisorList({
 
   const remove = async (id: string) => {
     setFailed(false);
-    const index = comments.findIndex((item) => item.id === id);
-    const next = comments[index + 1] ?? comments[index - 1];
+    const next = focusAfterDelete(
+      comments.map((item) => item.id),
+      id,
+    );
     try {
       await onDelete?.(id);
     } catch {
       setFailed(true);
       return;
     }
-    // A linha some: o foco vai para a vizinha, ou para a lista. Lista vazia desmonta: o pai recebe o foco.
+    // A linha some: o foco vai para a vizinha. Era a última: o pai recebe o foco já, sem esperar
+    // a lista desmontar (o rAF pode rodar antes do render do pai e o foco cairia no body).
     requestAnimationFrame(() => {
-      const target = next ? root.current?.querySelector<HTMLElement>(`[data-id="${next.id}"] button`) : null;
-      const el = target ?? root.current;
-      if (el) el.focus();
-      else onEmpty?.();
+      if (!next) {
+        if (onEmpty) onEmpty();
+        else root.current?.focus();
+        return;
+      }
+      const target = root.current?.querySelector<HTMLElement>(`[data-id="${next}"] button`);
+      (target ?? root.current)?.focus();
     });
   };
 

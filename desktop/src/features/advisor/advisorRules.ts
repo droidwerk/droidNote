@@ -177,6 +177,14 @@ export function dropComments(list: AdvisorComment[], ids: readonly string[]): Ad
   return ids.some((id) => list.some((item) => item.id === id)) ? list.filter((item) => !ids.includes(item.id)) : list;
 }
 
+/** Depois de apagar `id`: a vizinha que recebe o foco (a de baixo, senão a de cima). null = era a última,
+ *  a lista vai desmontar e o foco é do pai (nunca da lista, que some antes do pai renderizar). */
+export function focusAfterDelete(ids: readonly string[], id: string): string | null {
+  const index = ids.indexOf(id);
+  if (index < 0) return null;
+  return ids[index + 1] ?? ids[index - 1] ?? null;
+}
+
 /** Balão: só em "Comenta sozinho"; o comentário de regra mais novo, não dispensado e dentro do tempo.
  *  Decidido por created_at: reconectar nunca reabre um balão velho. */
 export function balloonFor(input: {
