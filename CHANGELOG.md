@@ -11,6 +11,34 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+## [2.6.0] — 2026-12-04
+
+### Added
+- A new start screen, "Today". The app opens on it and shows your upcoming meetings, your open tasks, the latest conversations and one "Record now" button. The arrow beside the button picks Meeting, Lecture or Dictation and opens "Prepare recording". When a calendar meeting starts within 15 minutes, the recording takes its name.
+- Tasks can tick themselves: when someone says in a call that an older task is already done, DroidNote marks it as done after the note is written. The Tasks page lists these under "Ticked by the meeting", with the sentence that was said and an Undo. A task you reopen is not ticked by a call again.
+- When the call only suggests a task is done (another person reports it, the report is partial, or a light local model is in use), the task stays open and the Tasks page lists it under "To confirm" with the sentence that was said: "Mark done" ticks it and "Not done" keeps it open and stops the suggestion for that task.
+- The Advisor, a new tab in Preferences. It comes switched off and shows that on the recording screen and in the bubble, with a button to its settings. In "Only when I call it" you can ask about the call from the recording screen too, and the recording notice gains one sentence about it. It only talks about the conversation and does not assess people.
+- The Advisor can now comment by itself ("Comments on its own") or only take notes ("Only notes"). It points out a question nobody answered, an earlier task not yet mentioned, the time running out before the planned end, and, if you turn it on, that you have been talking for a long time. Comments show as a short balloon on the recording screen and in the bubble, stay with the meeting in an "Advisor" tab and under the minutes, go into the exports, and can be deleted one by one. "Anything worth noting now?" checks on request. While you are on another screen, the recording notice at the top counts new comments.
+- The Advisor now recalls your earlier meetings. When a question in the call matches a decision, a line of the minutes, a task or something said in another recorded conversation, it shows that record with the meeting name and date and an "Open meeting" button; when a number said now differs from a written record, it shows what the record says. This runs on your computer with no AI model, works for conversations in Portuguese, English and Spanish, and has two new switches in Preferences, both on. In the bubble, a record of another meeting shows only "There is a record from another meeting about this." and the text opens on click. These comments are never exported, and they disappear when their source meeting goes to the trash or changes. The recording notice now says the assistant looks up earlier meetings.
+- The Advisor can now answer a question nobody answered in the call, with the AI model you already use: the one on this computer or OpenAI. The answer shows with its kind name, like every other comment, under "Automatic comments. They can be wrong." A new switch, "Search the internet", available only with the OpenAI engine and off by default, answers from an OpenAI web search instead and shows a "Source" button that opens the page in your browser; its hint gives the price (about US$ 0.02 per search on your OpenAI account) and the limits per meeting and per day, and with it on the recording notice says that questions may be searched on the internet. "Your instructions", "Tone" and "Length" shape the answer. On a computer without a video card of at least 6 GB, or with little memory, the local answer stays off so the transcript does not slow down.
+- The "Memory" tab of a call now shows a "Previous meeting" card with the summary and the decisions of the last related conversation. While you record, a small dot on the tab tells you there is something from the previous meeting to read.
+
+### Changed
+- "Live" is now only the recording screen. While you record, the menu shows "Recording" with the elapsed time. With nothing recording, the same screen is "Prepare recording", where language, note template and sound sources are set.
+- The side bar is shorter: Today, Conversations, Tasks and Chat on top, and one "Options" button at the bottom with Preferences, Help and the choice between Local models and OpenAI.
+- "Recent" keeps meetings that repeat together. Click the name to open the latest one, or the arrow to see the dates. Recordings that happened once sit under "One-off", and "See all" opens Conversations.
+- The side bar closes by itself while Conversations is open, to give the list more room. Open it there once and it stays open.
+- The Tasks page has one person filter in place of the row of names, with a search when there are many people. It opens on your own tasks when your name is set on the microphone.
+- "Upcoming meetings" is shorter: a meeting opens only when it has open tasks, and it shows only those tasks. The summary of the previous meeting moved into the call.
+- When a call ends, the Live screen goes back to its clean start and the conversation you just recorded opens by itself, if you were on Live. A note you were still typing is kept.
+- The privacy text now says that, with the OpenAI API on, transcript excerpts are also sent for the task check, together with the text and owner of open tasks from earlier conversations.
+- The bubble's meeting panel opens larger, so comments, quick questions and their sources fit without scrolling as much. Drag its edge to make it bigger or smaller; it opens at that size the next time.
+
+### Fixed
+- The end of the transcript now appears on the conversation page without a reload, also when automatic notes are turned off.
+- The local transcript no longer repeats a short phrase over and over when the speech recognition gets stuck in a loop.
+- When DroidNote's local service does not answer for a moment (for example while it restarts), the app tries a read once more and then shows a clear message instead of "Failed to fetch".
+
 ## [2.5.0] — 2026-11-26
 
 ### Added
@@ -256,7 +284,8 @@ _No notes were written for this release._
 ### Added
 - First version of the DroidNote Windows app: capture, local transcription, minutes.
 
-[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/droidwerk/droidNote/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/droidwerk/droidNote/compare/v2.4.2...v2.5.0
 [2.4.2]: https://github.com/droidwerk/droidNote/compare/v2.4.1...v2.4.2
 [2.4.1]: https://github.com/droidwerk/droidNote/compare/v2.4.0...v2.4.1

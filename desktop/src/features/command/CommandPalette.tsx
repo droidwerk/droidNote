@@ -19,6 +19,7 @@ interface CommandPaletteProps {
   onOpenChat: () => void;
   onOpenSettings: () => void;
   onOpenLive: () => void;
+  onOpenToday: () => void;
   onOpenTasks: () => void;
 }
 
@@ -44,6 +45,7 @@ export function CommandPalette({
   onOpenChat,
   onOpenSettings,
   onOpenLive,
+  onOpenToday,
   onOpenTasks,
 }: CommandPaletteProps) {
   const t = useT();
@@ -103,7 +105,9 @@ export function CommandPalette({
         meta: `${MOD_KEY} Shift R`,
         run: onToggleCapture,
       },
-      { key: "live", group: "actions", icon: "console", title: t("palette.openLive"), run: onOpenLive },
+      { key: "today", group: "actions", icon: "calendar", title: t("nav.today"), run: onOpenToday },
+      // Um destino, um verbo: gravando leva à gravação; parado, ao preparo.
+      { key: "live", group: "actions", icon: "console", title: recording ? t("today.goRecording") : t("live.prepare"), run: onOpenLive },
       { key: "chat", group: "actions", icon: "chat", title: t("palette.newChat"), run: onOpenChat },
       { key: "settings", group: "actions", icon: "settings", title: t("palette.openSettings"), run: onOpenSettings },
       { key: "tour", group: "actions", icon: "help", title: t("tour.paletteCommand"), run: () => requestTour() },

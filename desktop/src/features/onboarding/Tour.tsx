@@ -346,7 +346,7 @@ export function Tour({
             <Button
               size="sm"
               onClick={() => {
-                onNavigate("live");
+                onNavigate("today");
                 setPhase("paused");
               }}
             >

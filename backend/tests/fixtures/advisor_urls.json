@@ -1,0 +1,179 @@
+{
+ "version": 1,
+ "rows": [
+  {
+   "url": "http://",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "http://example.com/a",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "javascript:alert(1)",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://user@example.com/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://:pw@example.com/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://user:pw@example.com/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://example.com:8443/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://127.0.0.1/x",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://0x7f.1/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://2130706433/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://intranet/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://localhost/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://exämple.com/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://example.com/a\\b",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://example.com/a b",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://example.com/a\tb",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://example.com/a\nb",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "isto não é um endereço",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://example.c0m/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://example.com:abc/",
+   "ok": false,
+   "href": null,
+   "host": null
+  },
+  {
+   "url": "https://learn.example.com/a",
+   "ok": true,
+   "href": "https://learn.example.com/a",
+   "host": "learn.example.com"
+  },
+  {
+   "url": "https://example.com:443/a#frag",
+   "ok": true,
+   "href": "https://example.com/a",
+   "host": "example.com"
+  },
+  {
+   "url": "https://example.com/a?utm_source=x&id=2",
+   "ok": true,
+   "href": "https://example.com/a?id=2",
+   "host": "example.com"
+  },
+  {
+   "url": "https://example.com/a(b)[c]",
+   "ok": true,
+   "href": "https://example.com/a%28b%29%5Bc%5D",
+   "host": "example.com"
+  },
+  {
+   "url": "https://Learn.Example.COM/a?utm_medium=y#top",
+   "ok": true,
+   "href": "https://learn.example.com/a",
+   "host": "learn.example.com"
+  },
+  {
+   "url": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com/",
+   "ok": true,
+   "href": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com/",
+   "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com"
+  }
+ ]
+}

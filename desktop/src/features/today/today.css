@@ -1,0 +1,197 @@
+/* Tela inicial "Hoje". Espaços só da escala 4/8/12/16/24/32. */
+
+.today-date::first-letter {
+  text-transform: uppercase;
+}
+
+/* O "?" fica na linha do botão, não no meio do botão com a dica. */
+.today-page .page-actions {
+  align-items: flex-start;
+}
+
+/* "Gravar agora": botão e seletor de tipo formam um controle só. */
+.record-control {
+  min-width: 0;
+}
+
+.record-split {
+  display: inline-flex;
+}
+
+.record-split > .button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.record-split > .record-caret {
+  gap: 4px;
+  padding: 0 10px 0 12px;
+  font-weight: 500;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  /* Divisor entre as duas metades, na cor do texto do botão. */
+  border-left: 1px solid color-mix(in srgb, var(--accent-ink) 35%, transparent);
+}
+
+.record-split > .button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.record-control .nav-rec {
+  margin-left: 0;
+}
+
+/* A regra de colunas olha a largura da área principal, não a da janela (a barra lateral abre e fecha).
+   container-type fica aqui, não no <main>: contenção de layout viraria o bloco de quem é position: fixed. */
+.today-wrap {
+  container-type: inline-size;
+}
+
+.today-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+/* O painel de reuniões some enquanto carrega: sem ele, nada de linha vazia na grade. */
+.today-meetings {
+  display: grid;
+  min-width: 0;
+}
+
+.today-meetings:empty {
+  display: none;
+}
+
+/* 896px = área principal de 960px menos os 32px de cada lado de .page. */
+@container (min-width: 896px) {
+  .today-grid {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .today-meetings,
+  .today-recent {
+    grid-column: 1;
+  }
+
+  .today-tasks {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  /* Primeira abertura: um painel sozinho ocupa a linha inteira. */
+  .today-grid > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.today-panel {
+  min-width: 0;
+}
+
+.today-panel .panel-head {
+  padding: 12px 16px;
+}
+
+.today-panel h2 {
+  min-width: 0;
+  font-size: 14px;
+}
+
+.today-panel h2:focus-visible {
+  outline-offset: 4px;
+}
+
+.today-all {
+  flex: none;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.today-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.today-task {
+  align-items: flex-start;
+  padding: 8px 16px;
+}
+
+/* A caixa acompanha a primeira linha do texto. */
+.today-task .task-check {
+  margin-top: 1px;
+}
+
+.today-task-copy {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.today-task-copy .task-text {
+  overflow-wrap: anywhere;
+}
+
+.today-task-meta {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.today-task-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.today-task-link:hover {
+  color: var(--accent-text);
+}
+
+.today-rows {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.today-row {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  transition: background var(--t-fast);
+}
+
+.today-row:hover {
+  background: var(--hover);
+}
+
+.today-row strong {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-row small {
+  color: var(--muted);
+  font-size: 12px;
+}

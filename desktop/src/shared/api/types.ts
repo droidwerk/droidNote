@@ -69,6 +69,13 @@ export interface TaskItem {
   session_id: string | null;
   session_title: string | null;
   session_started_at: string | null;
+  /** Marcada sozinha pela reunião; opcionais para rodar com um backend sem essa parte. */
+  done_auto?: boolean;
+  done_session_id?: string | null;
+  done_session_title?: string | null;
+  done_quote?: string | null;
+  /** Aberta, com um "Parece concluída" à espera do usuário. */
+  done_suggested?: boolean;
 }
 
 export type TaskStatus = "open" | "done" | "all";
@@ -264,6 +271,7 @@ export interface SessionDetail {
   segments: Segment[];
   summary: Summary | null;
   participants?: Person[];
+  advisor_comments?: AdvisorComment[];
 }
 
 export interface CaptureState {
@@ -354,6 +362,50 @@ export interface Settings {
   calendar_auto_record_offer?: boolean;
   /** Agenda só livre/ocupado: gravar esses blocos também (padrão desligado). */
   calendar_record_busy?: boolean;
+  /** Conselheiro: ausente vale "off" (backend antigo ou instalação nova). */
+  advisor_mode?: "off" | "ask" | "auto" | "quiet";
+  /** Modelo local ao lado da transcrição pesa neste PC (só leitura). */
+  advisor_heavy?: boolean;
+  /** Tipos de comentário ligados; ausente vale task, time e question. */
+  advisor_kinds?: AdvisorKind[];
+  advisor_max?: 3 | 6 | 10;
+  /** Segundos do balão; 0 = até fechar. */
+  advisor_balloon_s?: 0 | 10 | 15 | 30;
+  /** "Pesquisar na internet": só vale com o motor da OpenAI. */
+  advisor_web?: boolean;
+  /** Tetos de pesquisas (só leitura), mostrados na dica do interruptor. */
+  advisor_web_day_max?: number;
+  advisor_web_session_max?: number;
+  /** Estilo da resposta de fora (modelo local ou OpenAI); nunca vai na pesquisa. */
+  advisor_instructions?: string;
+  advisor_tone?: "neutral" | "direct" | "warm";
+  advisor_length?: "short" | "normal";
+}
+
+export type AdvisorKind = "task" | "time" | "question" | "talk_time" | "recall" | "fact" | "outside";
+
+/** Comentário do Conselheiro (AdvisorCommentOut). O texto é sempre texto puro. */
+export interface AdvisorComment {
+  id: string;
+  session_id: string;
+  at_ms: number;
+  seek_ms: number | null;
+  kind: string;
+  text: string;
+  origin: string;
+  created_at: string;
+  worded?: boolean;
+  /** S4: outra reunião (decisão, ata, tarefa, fala) ou, na S5, a web. Null nos tipos sem fonte. */
+  source?: AdvisorSource | null;
+}
+
+export interface AdvisorSource {
+  kind: "decision" | "minutes" | "task" | "segment" | "web";
+  session_id?: string | null;
+  title?: string | null;
+  started_at?: string | null;
+  ms?: number | null;
+  url?: string | null;
 }
 
 export interface ModelOption {

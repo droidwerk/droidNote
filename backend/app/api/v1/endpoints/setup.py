@@ -5,6 +5,7 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from app.api.v1.deps import get_container
+from app.application.setup import advisor_mode
 from app.core.security import verify_token
 from app.schemas.api import (
     BootstrapIn,
@@ -113,6 +114,7 @@ async def get_settings(request: Request) -> SettingsOut:
 @router.put("/settings", response_model=SettingsOut)
 async def put_settings(payload: SettingsIn, request: Request) -> SettingsOut:
     container = get_container(request.app)
+    mode_before = await advisor_mode(container.store)
     try:
         await container.setup.apply_settings(payload)
     except ValueError as exc:
@@ -120,6 +122,9 @@ async def put_settings(payload: SettingsIn, request: Request) -> SettingsOut:
     self_id = payload.self_person_id
     if self_id is not None and container.capture.state.recording:
         container.capture.set_self_person(self_id or None)
+    if payload.advisor_mode is not None and payload.advisor_mode != mode_before:
+        # As duas janelas (principal e cápsula) seguem o modo sem recarregar.
+        await container.bus.publish({"type": "advisor", "mode": payload.advisor_mode})
     return await container.setup.settings_out()
 
 

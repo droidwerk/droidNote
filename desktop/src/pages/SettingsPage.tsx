@@ -23,17 +23,22 @@ import { MEETING_DETECTION_ENABLED } from "../features/meeting/MeetingBanner";
 import { TemplateManager } from "../features/templates/TemplateManager";
 import { useToast } from "../shared/ui/Toast";
 import { TourButton } from "../features/onboarding/Tour";
+import { AdvisorSettings } from "../features/advisor/AdvisorSettings";
 
-export type SettingsTab =
-  | "transcription"
-  | "language"
-  | "appearance"
-  | "people"
-  | "meetings"
-  | "templates"
-  | "files"
-  | "privacy"
-  | "about";
+/** Ids das abas, na ordem da tela; a bolha só pode pedir um destes (settingsTabFrom). */
+export const SETTINGS_TABS = [
+  "transcription",
+  "language",
+  "appearance",
+  "people",
+  "meetings",
+  "advisor",
+  "templates",
+  "files",
+  "privacy",
+  "about",
+] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 interface SettingsPageProps {
   onSaved?: (settings: Settings) => void;
@@ -67,6 +72,7 @@ export function SettingsPage({
     { id: "appearance", label: t("settings.tabAppearance") },
     { id: "people", label: t("settings.tabPeople") },
     { id: "meetings", label: t("settings.tabMeetings") },
+    { id: "advisor", label: t("settings.tabAdvisor") },
     { id: "templates", label: t("templates.tab") },
     { id: "files", label: t("settings.tabFiles") },
     { id: "privacy", label: t("settings.tabPrivacy") },
@@ -902,6 +908,8 @@ export function SettingsPage({
             <RetentionCard settings={settings} persist={persist} />
           </>
         ) : null}
+
+        {tab === "advisor" ? <AdvisorSettings settings={settings} persist={persist} /> : null}
 
         {tab === "meetings" ? (
           <>

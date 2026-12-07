@@ -153,6 +153,14 @@
   animation: led-pulse 1.6s ease-in-out infinite;
 }
 
+/* Item "Gravando": o ponto fica no lugar do ícone (18px), com a barra aberta, recolhida ou em janela estreita. */
+.nav .nav-item.is-rec .nav-rec {
+  position: static;
+  display: block;
+  flex: none;
+  margin: 0 5px;
+}
+
 .sidebar-section {
   flex: 1;
   min-height: 0;
@@ -161,10 +169,6 @@
 }
 
 /* Pastas */
-.folder-sidebar {
-  padding: 12px 10px 8px;
-}
-
 .folder-heading {
   display: flex;
   align-items: center;
@@ -314,82 +318,93 @@
   flex: none;
 }
 
-.folder-action-menu,
-.session-move-menu {
-  margin: 4px 6px 8px;
-  padding: 5px;
-  display: grid;
-  gap: 1px;
-}
-
-.folder-action-menu button,
-.session-move-menu button {
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-soft);
-  font-size: 12.5px;
-  text-align: left;
-}
-
-.folder-action-menu button:hover,
-.session-move-menu button:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.session-move-menu > span {
-  padding: 4px 10px 2px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-.session-move-menu button.is-current {
-  color: var(--accent-hi);
-}
-
-.folder-error,
-.session-move-error {
-  padding: 4px 10px;
-  font-size: 11.5px;
-  color: var(--danger);
-}
-
 /* Sessões */
 .session-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 1px;
   padding: 4px 10px 12px;
 }
 
-.session-group {
+/* Recentes por série: título com "Ver todas", linha do grupo, datas do grupo aberto. */
+.sidebar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidebar-heading-link {
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.sidebar-heading-link:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.recent-group {
+  min-width: 0;
+}
+
+.recent-group .session-item-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-chevron {
+  flex: none;
+  margin-left: auto;
+}
+
+.recent-chevron svg {
+  fill: none;
+  stroke-width: 1.5;
+  transition: transform var(--t-fast);
+}
+
+[aria-expanded="true"] > .recent-chevron svg,
+.recent-chevron[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.recent-sub {
   display: grid;
   gap: 1px;
-  padding-bottom: 10px;
+  margin: 2px 0 8px 21px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
 }
 
-.session-group-label {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 8px 10px 5px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--faint);
-  background: linear-gradient(var(--bg-deep) 70%, transparent);
+.recent-sub[hidden] {
+  display: none;
 }
 
-[data-theme="light"] .session-group-label,
-[data-theme="paper"] .session-group-label {
-  background: linear-gradient(var(--surface-2) 70%, transparent);
+.recent-more {
+  justify-self: start;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.recent-more:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .session-entry {
@@ -488,11 +503,87 @@
   color: var(--faint);
 }
 
+/* Rodapé: um botão "Opções" e o painel que abre acima dele (à direita da barra quando recolhida). */
 .sidebar-footer {
+  position: relative;
   display: grid;
-  gap: 10px;
-  padding: 12px 14px 14px;
+  margin-top: auto;
+  padding: 10px;
   border-top: 1px solid var(--line);
+}
+
+.sidebar-footer .nav-item > span:first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-options-value {
+  flex: none;
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.sidebar-options-menu {
+  position: absolute;
+  z-index: 90;
+  left: 10px;
+  right: 10px;
+  bottom: calc(100% - 4px);
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  animation: pop-in var(--t-med) var(--ease);
+}
+
+.sidebar-options-menu:focus {
+  outline: none;
+}
+
+.sidebar-options-menu > button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.sidebar-options-menu > button:hover,
+.sidebar-options-menu > button:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sidebar-options-label {
+  margin-top: 4px;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.sidebar-options-menu .sidebar-credit-row {
+  padding: 8px 6px 2px;
+}
+
+.shell.is-nav-collapsed .sidebar-footer {
+  padding: 10px 8px;
+}
+
+.shell.is-nav-collapsed .sidebar-options-menu {
+  left: calc(100% + 6px);
+  right: auto;
+  bottom: 8px;
+  width: 232px;
 }
 
 .engine-switch {
@@ -836,47 +927,7 @@
     --sidebar: 72px;
   }
 
-  .sidebar-brand {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .brand-logo {
-    height: 22px;
-    max-width: 52px;
-    object-fit: cover;
-    object-position: left;
-  }
-
-  .nav-item {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .nav-item span,
-  .nav-badge,
-  .folder-sidebar,
-  .session-group-label,
-  .session-item-copy,
-  .session-entry .sidebar-more,
-  .sidebar-credit-row .app-version,
-  .engine-switch {
-    display: none;
-  }
-
-  .nav-rec {
-    position: absolute;
-    top: 6px;
-    right: 10px;
-  }
-
-  .session-item {
-    justify-content: center;
-  }
-
-  .sidebar-credit-row {
-    justify-content: center;
-  }
+  /* A barra lateral estreita é a forma recolhida (.is-nav-collapsed), ligada pelo App nesta mesma largura. */
 
   .strip-hide-sm {
     display: none;

@@ -1,4 +1,5 @@
 import type {
+  AdvisorComment,
   BackendInfo,
   CaptureMode,
   CaptureState,
@@ -39,10 +40,12 @@ import type {
   Upcoming,
 } from "./types";
 import { tr } from "../i18n/runtime";
+import { fetchOrOffline, readOrOffline } from "./network";
 
 export type { SearchResult } from "./types";
 
 const TOKEN_HEADER = "X-DroidNote-Token";
+const offline = () => tr("common.offline");
 
 let backend: BackendInfo = {
   url: import.meta.env.VITE_DROIDNOTE_URL ?? "http://127.0.0.1:8765",
@@ -81,7 +84,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !headers.has("Content-Type") && !(init.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
-  const response = await fetch(`${backend.url}${path}`, { ...init, headers });
+  const response = await fetchOrOffline(`${backend.url}${path}`, { ...init, headers }, offline);
   if (response.status === 204) {
     return undefined as T;
   }
@@ -97,15 +100,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
-    return (await response.json()) as T;
+    return (await readOrOffline(() => response.json(), offline)) as T;
   }
-  return (await response.text()) as T;
+  return (await readOrOffline(() => response.text(), offline)) as T;
 }
 
 async function download(path: string): Promise<Blob> {
-  const response = await fetch(`${backend.url}${path}`, {
+  const response = await fetchOrOffline(`${backend.url}${path}`, {
     headers: { [TOKEN_HEADER]: backend.token },
-  });
+  }, offline);
   if (!response.ok) {
     let detail = response.statusText;
     try {
@@ -116,7 +119,7 @@ async function download(path: string): Promise<Blob> {
     }
     throw new Error(detail);
   }
-  return response.blob();
+  return readOrOffline(() => response.blob(), offline);
 }
 
 export const api = {
@@ -221,6 +224,10 @@ export const api = {
   pauseCapture: () => request<CaptureState>("/capture/pause", { method: "POST" }),
   resumeCapture: () => request<CaptureState>("/capture/resume", { method: "POST" }),
   dismissIdleAlert: () => request<unknown>("/capture/idle-alert/dismiss", { method: "POST" }),
+  /** "O que vale notar agora?": regras do Conselheiro, sem modelo. 409 fora da gravação ou desligado. */
+  checkAdvisor: () => request<{ comments: AdvisorComment[] }>("/capture/advisor/check", { method: "POST" }),
+  deleteAdvisorComment: (sessionId: string, commentId: string) =>
+    request<void>(`/sessions/${sessionId}/advisor/${encodeURIComponent(commentId)}`, { method: "DELETE" }),
   sessions: (tagId?: string, scope: SessionScope = "active") => {
     const params = new URLSearchParams({ scope });
     if (tagId) params.set("tag_id", tagId);
@@ -289,7 +296,7 @@ export const api = {
   tasks: (status: TaskStatus = "all") => request<TaskItem[]>(`/tasks?status=${status}`),
   createTask: (payload: { text: string; owner?: string | null; due?: string | null; session_id?: string | null }) =>
     request<TaskItem>("/tasks", { method: "POST", body: JSON.stringify(payload) }),
-  updateTask: (id: string, payload: Partial<Pick<TaskItem, "text" | "owner" | "due" | "done">>) =>
+  updateTask: (id: string, payload: Partial<Pick<TaskItem, "text" | "owner" | "due" | "done">> & { done_suggested?: false }) =>
     request<TaskItem>(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
   brief: (query: { sessionId?: string; title?: string; people?: string[] }) => {
@@ -372,12 +379,12 @@ export async function askChat(
   const headers = new Headers();
   headers.set(TOKEN_HEADER, backend.token);
   headers.set("Content-Type", "application/json");
-  const response = await fetch(`${backend.url}/chat/ask`, {
+  const response = await fetchOrOffline(`${backend.url}/chat/ask`, {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
     signal,
-  });
+  }, offline);
   if (!response.ok || !response.body) {
     let detail = response.statusText;
     try {
@@ -386,7 +393,8 @@ export async function askChat(
     } catch {
       /* keep */
     }
-    throw new Error(detail);
+    // status vai junto: o chat ao vivo trata 409 (outra pergunta em andamento) à parte.
+    throw Object.assign(new Error(detail), { status: response.status });
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -394,7 +402,7 @@ export async function askChat(
   let doneChat: ChatThread | null = null;
   let doneMessage: ChatMessage | null = null;
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await readOrOffline(() => reader.read(), offline);
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const parts = buffer.split("\n\n");

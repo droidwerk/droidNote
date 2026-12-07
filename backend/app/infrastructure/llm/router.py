@@ -43,8 +43,8 @@ class LlmRouter:
     def set_api_key(self, key: str) -> None:
         self.openai.api_key = key
 
-    async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
-        return await self._engine().generate_json(prompt, system=system)
+    async def generate_json(self, prompt: str, *, system: str | None = None, max_tokens: int | None = None) -> str:
+        return await self._engine().generate_json(prompt, system=system, max_tokens=max_tokens)
 
     async def generate_json_stream(
         self,
@@ -56,9 +56,14 @@ class LlmRouter:
         return await self._engine().generate_json_stream(prompt, on_token, system=system)
 
     async def generate_text(
-        self, prompt: str, *, system: str | None = None, images: Sequence[bytes] | None = None
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        images: Sequence[bytes] | None = None,
+        max_tokens: int | None = None,
     ) -> str:
-        return await self._engine().generate_text(prompt, system=system, images=images)
+        return await self._engine().generate_text(prompt, system=system, images=images, max_tokens=max_tokens)
 
     async def generate_text_stream(
         self,

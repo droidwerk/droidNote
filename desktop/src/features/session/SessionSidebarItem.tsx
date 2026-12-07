@@ -2,17 +2,32 @@ import { useRef, useState, type DragEvent } from "react";
 
 import type { Session, SessionBulkAction, Tag } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
-import { formatClock, withoutTrailingDate } from "../../shared/lib/format";
+import type { TranslateFn } from "../../shared/i18n/I18nProvider";
+import { formatClock, formatDate, withoutTrailingDate } from "../../shared/lib/format";
 import { Icon } from "../../shared/ui/Icon";
 import { useToast } from "../../shared/ui/Toast";
 import { modeIcon } from "../command/CommandPalette";
+import { dayKind } from "./recentSeries.ts";
 import { rowKeyAction, SessionRowMenu, type SessionRowMenuHandle } from "./SessionRowMenu";
+
+/** Dia de uma conversa na barra lateral: hoje ou ontem (com a hora, quando pedida), senão dia da semana, dia e mês.
+ * Sem a hora o texto divide a linha com a contagem do grupo, por isso o mês vai em número. */
+export function recentDay(iso: string, t: TranslateFn, withTime: boolean): string {
+  const date = new Date(iso);
+  const lang = document.documentElement.lang || undefined;
+  const kind = dayKind(iso, Date.now());
+  if (kind === "older") return date.toLocaleDateString(lang, { weekday: "short", day: "numeric", month: withTime ? "short" : "numeric" });
+  const day = t(kind === "today" ? "days.today" : "days.yesterday");
+  return withTime ? `${day} ${date.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}` : day.toLowerCase();
+}
 
 interface SessionSidebarItemProps {
   session: Session;
   active: boolean;
   live?: boolean;
   busy?: boolean;
+  /** Dentro de uma série a linha mostra a data no lugar do título (que é o mesmo em todas). */
+  label?: "title" | "date";
   folders: Tag[];
   onOpen: () => void;
   onMove: (sessionId: string, folderId: string | null) => Promise<void>;
@@ -25,6 +40,7 @@ export function SessionSidebarItem({
   active,
   live = false,
   busy = false,
+  label = "title",
   folders,
   onOpen,
   onMove,
@@ -113,12 +129,8 @@ export function SessionSidebarItem({
               <Icon name={modeIcon(session.capture_mode)} size={14} />
             </span>
             <span className="session-item-copy">
-              <strong title={session.title}>{withoutTrailingDate(session.title)}</strong>
-              <span>
-                {new Date(session.started_at).toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" })}
-                {" · "}
-                {formatClock(session.duration_ms)}
-              </span>
+              <strong title={session.title}>{label === "date" ? recentDay(session.started_at, t, true) : withoutTrailingDate(session.title)}</strong>
+              <span>{label === "date" ? formatClock(session.duration_ms) : `${formatDate(session.started_at)} · ${formatClock(session.duration_ms)}`}</span>
             </span>
           </button>
         )}

@@ -247,6 +247,7 @@ class OllamaManager:
         format_json: bool = True,
         system: str | None = None,
         images: Sequence[bytes] | None = None,
+        max_tokens: int | None = None,
     ) -> dict[str, object]:
         payload: dict[str, object] = {
             "model": self.model,
@@ -256,7 +257,7 @@ class OllamaManager:
             "options": {
                 "temperature": 0,
                 # Teto de saída: modelo pequeno em loop não fica 3 minutos repetindo JSON até o timeout.
-                "num_predict": MAX_OUTPUT_TOKENS,
+                "num_predict": max_tokens or MAX_OUTPUT_TOKENS,
                 # Janela de contexto do tamanho do pedido. Sem isso o Ollama abre a janela máxima do
                 # modelo (131k no Gemma 4): o cache de atenção enche a placa de vídeo e a geração cai
                 # de 69 para 3 tokens/s (medido numa RTX de 8 GB).
@@ -270,10 +271,12 @@ class OllamaManager:
         payload["think"] = False
         return payload
 
-    async def generate_json(self, prompt: str, *, system: str | None = None) -> str:
+    async def generate_json(self, prompt: str, *, system: str | None = None, max_tokens: int | None = None) -> str:
         # Em streaming: um modelo lento mas vivo (3 tokens/s numa placa pequena) termina a ata em vez
         # de morrer no timeout de leitura; o que cai é só o modelo que para de responder.
-        return await self._stream(prompt, lambda _token: None, format_json=True, system=system)
+        return await self._stream(
+            prompt, lambda _token: None, format_json=True, system=system, max_tokens=max_tokens
+        )
 
     async def generate_json_stream(
         self,
@@ -285,12 +288,19 @@ class OllamaManager:
         return await self._stream(prompt, on_token, format_json=True, system=system)
 
     async def generate_text(
-        self, prompt: str, *, system: str | None = None, images: Sequence[bytes] | None = None
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        images: Sequence[bytes] | None = None,
+        max_tokens: int | None = None,
     ) -> str:
         async with httpx.AsyncClient(timeout=180.0) as client:
             response = await client.post(
                 f"{self.base_url}/api/generate",
-                json=self.build_payload(prompt, stream=False, format_json=False, system=system, images=images),
+                json=self.build_payload(
+                    prompt, stream=False, format_json=False, system=system, images=images, max_tokens=max_tokens
+                ),
             )
             response.raise_for_status()
             return str(response.json().get("response") or "")
@@ -313,6 +323,7 @@ class OllamaManager:
         format_json: bool,
         system: str | None,
         images: Sequence[bytes] | None = None,
+        max_tokens: int | None = None,
     ) -> str:
         chunks: list[str] = []
         # O primeiro token pode demorar minutos (carregar o modelo e ler a transcrição inteira na CPU);
@@ -323,7 +334,7 @@ class OllamaManager:
                 "POST",
                 f"{self.base_url}/api/generate",
                 json=self.build_payload(
-                    prompt, stream=True, format_json=format_json, system=system, images=images
+                    prompt, stream=True, format_json=format_json, system=system, images=images, max_tokens=max_tokens
                 ),
             ) as response:
                 response.raise_for_status()

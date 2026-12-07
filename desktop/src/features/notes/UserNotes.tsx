@@ -8,6 +8,7 @@ import { AiThinking } from "../../shared/ui/AiThinking";
 import { InfoTip } from "../../shared/ui/InfoTip";
 import { Icon, type IconName } from "../../shared/ui/Icon";
 import { useToast } from "../../shared/ui/Toast";
+import { clearDraft, getDraft, setDraft } from "./noteDrafts";
 
 interface UserNotesProps {
   sessionId: string;
@@ -41,7 +42,8 @@ export function UserNotes({ sessionId, recording, momentMs = null, revision = 0,
   const { t, locale } = useI18n();
   const toast = useToast();
   const [notes, setNotes] = useState<UserNote[]>([]);
-  const [draft, setDraft] = useState("");
+  // O rascunho sobrevive à troca de tela: a parada da gravação desmonta este campo.
+  const [draft, setDraftText] = useState(() => getDraft(sessionId));
   const [kind, setKind] = useState<NoteKind | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [busy, setBusy] = useState(false);
@@ -65,6 +67,10 @@ export function UserNotes({ sessionId, recording, momentMs = null, revision = 0,
   }, [load, revision]);
 
   useEffect(() => {
+    setDraftText(getDraft(sessionId));
+  }, [sessionId]);
+
+  useEffect(() => {
     if (recording) window.setTimeout(() => input.current?.focus(), 30);
   }, [recording]);
 
@@ -75,7 +81,8 @@ export function UserNotes({ sessionId, recording, momentMs = null, revision = 0,
     try {
       const note = await api.addNote(sessionId, text, recording ? null : momentMs, kind);
       setNotes((current) => [...current, note].sort((a, b) => a.at_ms - b.at_ms));
-      setDraft("");
+      setDraftText("");
+      clearDraft(sessionId);
       window.setTimeout(() => list.current?.lastElementChild?.scrollIntoView({ block: "nearest" }), 20);
     } finally {
       setBusy(false);
@@ -293,7 +300,10 @@ export function UserNotes({ sessionId, recording, momentMs = null, revision = 0,
             value={draft}
             rows={Math.min(5, Math.max(2, draft.split("\n").length))}
             placeholder={recording ? t("notes.placeholderLive") : t("notes.placeholder")}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraftText(event.target.value);
+              setDraft(sessionId, event.target.value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();

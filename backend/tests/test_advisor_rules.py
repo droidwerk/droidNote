@@ -1,0 +1,252 @@
+"""Conselheiro S2, regras puras (spec docs/specs/advisor.md: C14 a C19). Falas inventadas."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from app.application import advisor_rules as rules
+from app.application.advisor_rules import Candidate, RuleInput, candidates, pick, pick_asked, render
+from app.core.i18n import UI_LANGUAGES
+from app.domain.models import AdvisorComment, TaskItem, TranscriptSegment
+
+FIXTURE = Path(__file__).parent / "fixtures" / "advisor_eval.json"
+NOW = datetime.now(tz=UTC)
+MIN = 60_000
+
+
+def _mine(segment: TranscriptSegment) -> bool:
+    return segment.source == "mic"
+
+
+def _seg(i: int, text: str, start_ms: int, end_ms: int, cluster: str | None = "v1", source: str = "loopback"):
+    return TranscriptSegment(id=f"s{i}", session_id="S", start_ms=start_ms, end_ms=end_ms, text=text,
+                             speaker_cluster=cluster, source=source)
+
+
+def _inp(segments, now_ms, *, pending=(), minutes_left=None, asked=False, can_tell_user=True) -> RuleInput:
+    return RuleInput(segments=segments, now_ms=now_ms, mine=_mine, can_tell_user=can_tell_user,
+                     pending=pending, minutes_left=minutes_left, asked=asked)
+
+
+def _kinds(found) -> list[str]:
+    return [c.kind for c in found]
+
+
+# ------------------------------------------------------------------------- C14
+
+CASES = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
+
+
+def test_c14_fixture_size() -> None:
+    assert len(CASES) >= 12
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
+def test_c14_question_eval(case) -> None:
+    segments = [_seg(i, t, int(a * 1000), int(b * 1000), v, src) for i, (t, a, b, v, src) in enumerate(case["lines"])]
+    found = [c for c in candidates(_inp(segments, case["now_s"] * 1000)) if c.kind == "question"]
+    assert bool(found) is case["fires"]
+    if found:
+        assert found[0].key.startswith("question:") and found[0].seek_ms is not None
+
+
+# ------------------------------------------------------------------------- C15
+
+TASK = TaskItem(id="T1", text="Enviar o contrato assinado ao jurídico", created_at=NOW)
+
+
+def test_c15_task() -> None:
+    talk = [_seg(0, "Bom dia a todos, vamos começar pela agenda", 0, 5000)]
+    assert "task" not in _kinds(candidates(_inp(talk, 14 * MIN, pending=[TASK])))
+    found = [c for c in candidates(_inp(talk, 15 * MIN, pending=[TASK])) if c.kind == "task"]
+    assert found and found[0].key == "task:T1" and found[0].params["text"] == TASK.text
+    said = talk + [_seg(1, "Falta o contrato ainda", 6000, 8000)]
+    assert "task" not in _kinds(candidates(_inp(said, 15 * MIN, pending=[TASK])))
+    empty = TaskItem(id="T2", text="Ver isso com ele", created_at=NOW)
+    assert "task" not in _kinds(candidates(_inp(talk, 15 * MIN, pending=[empty])))
+    assert "task" in _kinds(candidates(_inp(talk, 1 * MIN, pending=[TASK], asked=True)))
+
+
+# ------------------------------------------------------------------------- C16
+
+
+def test_c16_time() -> None:
+    for left in (None, 0, -1, 10.5):
+        assert "time" not in _kinds(candidates(_inp([], MIN, minutes_left=left)))
+    for left in (10, 0.5):
+        found = [c for c in candidates(_inp([], MIN, minutes_left=left)) if c.kind == "time"]
+        assert found and found[0].key == "time:10"
+    two = [TASK, TaskItem(id="T3", text="Revisar orçamento trimestral", created_at=NOW)]
+    found = [c for c in candidates(_inp([], MIN, pending=two, minutes_left=10)) if c.kind == "time"]
+    assert render(found[0], "pt") == "Faltam 10 min para o fim marcado. Tarefas anteriores ainda não citadas: 2."
+    assert render(Candidate("time", "time:10", {"minutes": 3, "count": 0}), "pt") == "Faltam 3 min para o fim marcado."
+
+
+# ------------------------------------------------------------------------- C17
+
+
+def _talk_segments(span_ms: int, other_words: str | None = None):
+    segs = [_seg(0, "Então eu queria explicar o plano todo", 0, 60_000, None, "mic")]
+    if other_words:
+        segs.append(_seg(1, other_words, 61_000, 62_000, "v2"))
+    segs.append(_seg(2, "e seguindo com o resto do plano aqui", 63_000, span_ms, None, "mic"))
+    return segs
+
+
+def test_c17_talk_time() -> None:
+    segs = _talk_segments(4 * MIN, "Sim, claro")
+    assert "talk_time" in _kinds(candidates(_inp(segs, 4 * MIN + 5000)))
+    assert "talk_time" not in _kinds(candidates(_inp(_talk_segments(4 * MIN - 1000), 4 * MIN)))
+    assert "talk_time" not in _kinds(candidates(_inp(_talk_segments(4 * MIN, "Sim, claro, entendi"), 4 * MIN + 5000)))
+    assert "talk_time" not in _kinds(candidates(_inp(segs, 4 * MIN + 5000, can_tell_user=False)))
+    assert "talk_time" not in _kinds(candidates(_inp(segs, 4 * MIN + 21_000)))
+
+
+# ------------------------------------------------------------------------- C18
+
+
+def _row(kind: str, key: str, at_ms: int, origin: str = "rule") -> AdvisorComment:
+    return AdvisorComment(id=key, session_id="S", at_ms=at_ms, kind=kind, text="x", dedupe_key=key,
+                          origin=origin, created_at=NOW)
+
+
+ALL = rules.KINDS
+
+
+def test_c18_pick() -> None:
+    q = Candidate("question", "question:a", {"quote": "x"})
+    t = Candidate("time", "time:10", {"minutes": 9, "count": 0})
+    now = 60 * MIN
+    assert pick([q], [_row("question", "question:a", 0)], kinds=ALL, max_total=6, now_ms=now) is None
+    six = [_row("time", f"k{i}", 0) for i in range(6)]
+    assert pick([q], six, kinds=ALL, max_total=6, now_ms=now) is None
+    asked = [_row("question", f"a{i}", 0, "asked") for i in range(6)]
+    assert pick([q], asked, kinds=ALL, max_total=6, now_ms=now) == q
+    assert pick([t], [_row("task", "task:x", now - 179_000)], kinds=ALL, max_total=6, now_ms=now) is None
+    assert pick([t], [_row("task", "task:x", now - 180_000)], kinds=ALL, max_total=6, now_ms=now) == t
+    tasks = [_row("task", "task:1", 0), _row("task", "task:2", 0)]
+    third = Candidate("task", "task:3", {"text": "x"})
+    assert pick([third], tasks, kinds=ALL, max_total=6, now_ms=now) is None
+    last_q = [_row("question", "question:old", now - 299_000)]
+    assert pick([q, t], last_q, kinds=ALL, max_total=6, now_ms=now) == t
+    assert pick([q], last_q, kinds=ALL, max_total=6, now_ms=now) is None
+    assert pick([t], [], kinds=("question",), max_total=6, now_ms=now) is None
+    talk = Candidate("talk_time", "talk:a", {"minutes": 4})
+    task = Candidate("task", "task:9", {"text": "x"})
+    assert pick([talk, task, q, t], [], kinds=ALL, max_total=6, now_ms=now) == t
+    assert pick([talk, task, q], [], kinds=ALL, max_total=6, now_ms=now) == q
+    assert pick([talk, task], [], kinds=ALL, max_total=6, now_ms=now) == task
+
+
+# ------------------------------------------------------------------------- C56 (S4)
+
+SEVEN = ("task", "time", "question", "talk_time", "recall", "fact", "outside")
+
+
+def test_c56_pick_answer_kinds() -> None:
+    now = 60 * MIN
+    recall = Candidate("recall", "question:q", {"quote": "x"})
+    task = Candidate("task", "task:9", {"text": "x"})
+    assert pick([recall], [_row("task", "task:1", now - 30_000)], kinds=ALL, max_total=6, now_ms=now) == recall
+    assert pick([task], [_row("recall", "question:r", now - 30_000)], kinds=ALL, max_total=6, now_ms=now) is None
+    assert pick([recall], [_row("recall", "question:r", now - 59_000)], kinds=ALL, max_total=6, now_ms=now) is None
+    assert pick([recall], [_row("recall", "question:r", now - 60_000)], kinds=ALL, max_total=6, now_ms=now) == recall
+    three = [_row("time", f"k{i}", 0) for i in range(3)]
+    assert pick([recall], three, kinds=ALL, max_total=3, now_ms=now) is None
+    for kind in ("question", "recall", "outside"):
+        taken = [_row(kind, "question:Q", 0)]
+        same = [Candidate(k, "question:Q", {"quote": "x"}) for k in ("question", "recall", "outside")]
+        assert pick(same, taken, kinds=SEVEN, max_total=6, now_ms=now) is None
+    facts = [_row("fact", f"fact:{i}", i * 200_000) for i in range(3)]
+    assert pick([Candidate("fact", "fact:9", {"quote": "x"})], facts, kinds=ALL, max_total=10, now_ms=now) is None
+    order = [Candidate(k, f"{k}:x", {"quote": "x", "minutes": 4, "text": "x", "count": 0})
+             for k in reversed(rules.PRIORITY)]
+    picked = []
+    while (chosen := pick(order, [], kinds=SEVEN, max_total=10, now_ms=now)) is not None:
+        picked.append(chosen.kind)
+        order = [c for c in order if c is not chosen]
+    assert picked == ["time", "fact", "recall", "outside", "question", "task", "talk_time"]
+
+
+def test_c56_hidden_row_still_counts() -> None:
+    # Linha cuja origem está na lixeira: list_advisor_comments esconde (C53), o histórico não. pick usa o histórico.
+    now = 60 * MIN
+    hidden = [_row("recall", "question:Q", 0)]
+    again = Candidate("recall", "question:Q", {"quote": "x"})
+    task = Candidate("task", "task:9", {"text": "x"})
+    assert pick([again, task], hidden, kinds=ALL, max_total=6, now_ms=now) == task
+    assert pick([again, task], hidden, kinds=ALL, max_total=1, now_ms=now) is None
+
+
+def test_pick_asked_no_cap_three_max() -> None:
+    found = [Candidate("talk_time", "talk:a", {"minutes": 4}), Candidate("task", "task:9", {"text": "x"}),
+             Candidate("question", "question:a", {"quote": "x"}), Candidate("time", "time:10", {"minutes": 9})]
+    history = [_row("time", f"k{i}", 0) for i in range(10)]
+    assert [c.kind for c in pick_asked(found, history, kinds=ALL)] == ["time", "question", "task"]
+    assert pick_asked(found, [_row("time", "time:10", 0)], kinds=("time",)) == []
+
+
+# ------------------------------------------------------------------------- C19
+
+SAMPLES = [
+    Candidate("question", "question:a", {"quote": "E quem valida o schema do pedido antes disso?"}),
+    Candidate("task", "task:a", {"text": "Enviar o contrato assinado ao jurídico"}),
+    Candidate("time", "time:10", {"minutes": 10, "count": 0}),
+    Candidate("time", "time:10", {"minutes": 10, "count": 2}),
+    Candidate("talk_time", "talk:a", {"minutes": 4}),
+]
+
+
+@pytest.mark.parametrize("locale", sorted(UI_LANGUAGES))
+def test_c19_render_every_language(locale) -> None:
+    for candidate in SAMPLES:
+        text = render(candidate, locale)
+        assert text and len(text) <= rules.TEXT_MAX and "{" not in text
+
+
+def test_c19_clip_and_braces_and_no_names() -> None:
+    long = Candidate("question", "question:a", {"quote": "palavra " * 50})
+    assert len(render(long, "pt")) <= rules.TEXT_MAX
+    assert render(Candidate("question", "question:a", {"quote": "valor {x} aqui?"}), "pt")
+    # Falantes com nome ("Marina Prado" é a pessoa p1): o texto não cita ninguém.
+    question = [TranscriptSegment(id="q", session_id="S", start_ms=0, end_ms=5000, speaker_id="p1",
+                                  text="E quem valida o schema do pedido antes disso?", source="loopback")]
+    talk = [TranscriptSegment(id="u1", session_id="S", start_ms=6000, end_ms=60_000, text="Eu explico o plano todo",
+                              source="mic"),
+            TranscriptSegment(id="u2", session_id="S", start_ms=61_000, end_ms=5 * MIN, text="e sigo explicando",
+                              source="mic")]
+    found = candidates(_inp(question, 50_000)) + candidates(_inp(talk, 5 * MIN + 5000, minutes_left=5))
+    assert {"question", "time", "talk_time"} <= set(_kinds(found))
+    for candidate in found:
+        assert "Marina" not in render(candidate, "pt") and "Prado" not in render(candidate, "pt")
+
+
+# ------------------------------------------------------------------------- S5: regra outside (C62, C63)
+
+OUTSIDE_Q = "O Arquivo Norte permite um índice maior que 1 GB?"
+
+
+def _outside_inp(segments, *, path="local", can_tell_user=True, names=()) -> RuleInput:
+    return RuleInput(segments=segments, now_ms=60_000, mine=_mine, can_tell_user=can_tell_user, pending=(),
+                     minutes_left=None, names=names, lang="pt", outside_path=path)
+
+
+def test_s5_outside_rule() -> None:
+    other = [_seg(1, OUTSIDE_Q, 5_000, 10_000)]
+    found = candidates(_outside_inp(other))
+    assert _kinds(found) == ["outside", "question"] and found[0].key == found[1].key
+    assert found[0].ask == OUTSIDE_Q and found[0].seek_ms == 5_000 and found[0].params == {}
+    assert _kinds(candidates(_outside_inp(other, path=None))) == ["question"]
+    assert _kinds(candidates(_outside_inp(other, can_tell_user=False))) == ["question"]
+    own = [_seg(1, OUTSIDE_Q, 5_000, 10_000, cluster="v9", source="mic")]
+    assert _kinds(candidates(_outside_inp(own))) == ["outside"]  # a própria pergunta: só a resposta de fora
+    inside = [_seg(1, "Quando nossos clientes migram para o plano novo?", 5_000, 10_000)]
+    assert _kinds(candidates(_outside_inp(inside))) == ["question"]  # o portão recusa: fica o modelo fixo
+    named = [_seg(1, "A Marina já aprovou o orçamento do plano?", 5_000, 10_000)]
+    assert _kinds(candidates(_outside_inp(named, names=["Marina Prado"]))) == ["question"]
+    answered = other + [_seg(2, "Permite sim, até dois gigas", 12_000, 15_000, cluster="v2")]
+    assert candidates(_outside_inp(answered)) == []

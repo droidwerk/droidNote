@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { api } from "../shared/api/client";
 import type { Brief, ChatFocus, NoteTemplate, Person, SessionBulkAction, SessionDetail, Tag } from "../shared/api/types";
 import { UserNotes } from "../features/notes/UserNotes";
+import { AdvisorList } from "../features/advisor/AdvisorList";
 import { BriefCard } from "../features/brief/BriefCard";
 import { MindMapPanel } from "../features/mindmap/MindMapPanel";
 import { MemoryPanel } from "../features/memory/MemoryPanel";
@@ -48,14 +49,14 @@ interface SessionPageProps {
   summaryRevision?: number;
   memoryRevision?: number;
   tasksRevision?: number;
-  onOpenSession?: (sessionId: string) => void;
+  onOpenSession?: (sessionId: string, atMs?: number) => void;
   /** Sessão gravando agora (null sem gravação): o WAV ainda cresce e não pode ser baixado. */
   liveSessionId?: string | null;
 }
 
 type ExportFormat = "markdown" | "pdf" | "docx" | "json";
 type ExportParts = "all" | "notes" | "transcript";
-type SideTab = "doc" | "notes" | "context" | "mindmap" | "memory" | "voices";
+type SideTab = "doc" | "notes" | "context" | "mindmap" | "memory" | "voices" | "advisor";
 
 const EXPORT_OPTIONS: { format: ExportFormat; label: string; ext: string; filter: string }[] = [
   { format: "markdown", label: "Markdown", ext: "md", filter: "Markdown" },
@@ -72,6 +73,7 @@ export function SideTabButton<T extends string>({
   side,
   onPick,
   count,
+  dot,
 }: {
   id: T;
   icon: IconName;
@@ -79,6 +81,8 @@ export function SideTabButton<T extends string>({
   side: T;
   onPick: (id: T) => void;
   count?: number;
+  /** Ponto de aviso na aba; o texto é o nome acessível do ponto. */
+  dot?: string;
 }) {
   return (
     <button
@@ -95,6 +99,7 @@ export function SideTabButton<T extends string>({
       <Icon name={icon} size={15} />
       <span className="tab-label">{label}</span>
       {count ? <span className="tab-count">{count}</span> : null}
+      {dot ? <span className="tab-dot" role="img" aria-label={dot} title={dot} /> : null}
     </button>
   );
 }
@@ -275,7 +280,18 @@ export function SessionPage({
   // Na lixeira a conversa é só leitura: sem chat e sem gerar a ata de novo.
   const trashedAt = detail.session.deleted_at ?? null;
   const onAsk = trashedAt ? undefined : onAskProp;
-  const side: SideTab = trashedAt && sideTab === "memory" ? "doc" : sideTab;
+  // Comentários do Conselheiro: só leitura no "doc"; a aba própria existe só quando há algum.
+  const advisorComments = detail.advisor_comments ?? [];
+  const side: SideTab =
+    (trashedAt && sideTab === "memory") || (sideTab === "advisor" && !advisorComments.length) ? "doc" : sideTab;
+  const deleteAdvisor = trashedAt
+    ? undefined
+    : async (commentId: string) => {
+        await api.deleteAdvisorComment(sessionId, commentId);
+        setDetail((current) =>
+          current ? { ...current, advisor_comments: (current.advisor_comments ?? []).filter((item) => item.id !== commentId) } : current,
+        );
+      };
 
   const filtered = query.trim()
     ? segments.filter((item) => item.text.toLowerCase().includes(query.trim().toLowerCase()))
@@ -574,7 +590,9 @@ export function SessionPage({
             onPatchSegment={async (segmentId, payload) => {
               const updated = await api.assignSegmentSpeaker(sessionId, segmentId, payload);
               const speakerChanged = payload.speaker_id !== undefined || Boolean(payload.name);
-              if (speakerChanged) {
+              // Texto mudou: o comentário que citava a fala saiu no servidor; relê para a aba e o bloco da ata.
+              const quoteMayGo = payload.text !== undefined && advisorComments.length > 0;
+              if (speakerChanged || quoteMayGo) {
                 await reload();
                 if (payload.name) await loadPeople();
                 return;
@@ -598,6 +616,9 @@ export function SessionPage({
               <SideTabButton id="memory" icon="memory" label={t("memory.tab")} side={side} onPick={setSide} count={stillOpen ?? undefined} />
             )}
             <SideTabButton id="voices" icon="voice" label={t("voices.title")} side={side} onPick={setSide} count={roster.length} />
+            {advisorComments.length ? (
+              <SideTabButton id="advisor" icon="chat" label={t("advisor.tab")} side={side} onPick={setSide} count={advisorComments.length} />
+            ) : null}
           </div>
           {side === "notes" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
@@ -634,7 +655,17 @@ export function SessionPage({
                 onTasksChanged={onTagsChanged}
                 onStillOpen={setStillOpen}
               />
-              {brief ? <BriefCard brief={brief} pendingOnly onOpenSession={onOpenSession} onTasksChanged={onTagsChanged} /> : null}
+              {brief ? <BriefCard brief={brief} pendingOnly previous onOpenSession={onOpenSession} onTasksChanged={onTagsChanged} /> : null}
+            </div>
+          ) : side === "advisor" ? (
+            <div className="side-body" {...tabPanelProps("side", side)}>
+              <AdvisorList
+                comments={advisorComments}
+                onSeek={cite}
+                onDelete={deleteAdvisor}
+                onOpenSource={onOpenSession}
+                onEmpty={() => document.getElementById(tabId("side", "doc"))?.focus()}
+              />
             </div>
           ) : side === "doc" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
@@ -663,6 +694,12 @@ export function SessionPage({
                   />
                 }
               />
+              {advisorComments.length ? (
+                <section className="advisor-minutes" aria-labelledby="advisor-minutes-title">
+                  <h3 id="advisor-minutes-title">{t("advisor.minutesTitle")}</h3>
+                  <AdvisorList compact comments={advisorComments} onSeek={cite} onOpenSource={onOpenSession} />
+                </section>
+              ) : null}
             </div>
           ) : (
             <div className="side-body" {...tabPanelProps("side", side)}>

@@ -11,7 +11,7 @@ interface AboutPageProps {
 
 export function AboutPage({ onOpenPrivacy }: AboutPageProps) {
   const t = useT();
-  const [version, setVersion] = useState("2.5.0");
+  const [version, setVersion] = useState("2.6.0");
 
   useEffect(() => {
     void import("@tauri-apps/api/app")

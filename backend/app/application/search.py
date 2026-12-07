@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import re
 import unicodedata
 from dataclasses import dataclass
 
+from app.core.textclean import clean_line
 from app.infrastructure.persistence.sqlite import SqliteStore
 
 LIMIT = 8
@@ -75,7 +75,7 @@ async def search_extras(store: SqliteStore, query: str) -> ExtraHits:
 def _matching_line(markdown: str, needle: str) -> str | None:
     """A linha da ata que contém o termo, sem a marcação de markdown, cortada em volta dele."""
     for raw in markdown.splitlines():
-        line = re.sub(r"^\s*(#+|[-*]|\d+\.)\s*", "", raw).replace("`", "").replace("**", "").strip()
+        line = clean_line(raw)
         folded = fold(line)
         at = folded.find(needle)
         if at < 0:

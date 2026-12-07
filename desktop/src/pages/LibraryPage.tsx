@@ -29,17 +29,19 @@ interface LibraryPageProps {
   liveSessionId: string | null;
   onOpenSession: (sessionId: string) => void;
   onChanged: () => Promise<void> | void;
-  /** Leva para Ao vivo: o estado vazio do primeiro uso oferece gravar. */
-  onGoLive?: () => void;
+  /** Leva para Hoje, onde fica "Gravar agora": o estado vazio do primeiro uso oferece gravar. */
+  onRecordFirst?: () => void;
+  /** Texto com que a busca abre ("Mais N" de uma série em Recentes). */
+  initialQuery?: string;
 }
 
 /** Conversas: pastas à esquerda, lista à direita, seleção (Ctrl, Shift, Ctrl+A) para mover, arquivar ou apagar várias de uma vez. */
-export function LibraryPage({ sessions, folders, liveSessionId, onOpenSession, onChanged, onGoLive }: LibraryPageProps) {
+export function LibraryPage({ sessions, folders, liveSessionId, onOpenSession, onChanged, onRecordFirst, initialQuery = "" }: LibraryPageProps) {
   const { t, locale } = useI18n();
   const confirm = useConfirm();
   const toast = useToast();
   const [filter, setFilter] = useState<FolderFilter>("all");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [sort, setSort] = useState<Sort>("recent");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -546,8 +548,8 @@ export function LibraryPage({ sessions, folders, liveSessionId, onOpenSession, o
           ) : sessions.length === 0 && !virtual ? (
             <div className="library-empty">
               <strong>{t("library.firstEmpty")}</strong>
-              {onGoLive ? (
-                <Button variant="primary" onClick={onGoLive}>
+              {onRecordFirst ? (
+                <Button variant="primary" onClick={onRecordFirst}>
                   <Icon name="mic" size={15} />
                   {t("library.firstRecord")}
                 </Button>

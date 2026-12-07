@@ -134,7 +134,13 @@ def _decode_images(payload: ChatAskIn, locale: str) -> list[ChatImageIn]:
 async def ask_chat(request: Request, payload: ChatAskIn) -> StreamingResponse:
     container = get_container(request.app)
     queue: asyncio.Queue[tuple[str, object]] = asyncio.Queue()
-    images = _decode_images(payload, payload.ui_language or container.settings.ui_language)
+    locale = payload.ui_language or container.settings.ui_language
+    images = _decode_images(payload, locale)
+    state = container.capture.state
+    live = bool(payload.session_id) and state.recording and state.session_id == payload.session_id
+    if live and container.chat.active > 0:
+        # Um modelo local responde uma pergunta por vez enquanto o Whisper transcreve.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ui_message(locale, "chat_live_busy"))
     scope = (
         ChatScope(
             days=payload.scope.days,
@@ -197,9 +203,15 @@ async def ask_chat(request: Request, payload: ChatAskIn) -> StreamingResponse:
                 queue.put_nowait(("error", ui_message(locale, "llm_not_ready")))
             else:
                 queue.put_nowait(("error", str(exc) or ui_message(locale, "chat_no_reply")))
+        finally:
+            container.chat.active -= 1
+
+    # Conta e dispara no mesmo passo (sem await entre a checagem e aqui): cliente que
+    # cai antes do primeiro byte não deixa o contador preso.
+    container.chat.active += 1
+    task = asyncio.create_task(run())
 
     async def events():
-        task = asyncio.create_task(run())
         try:
             while True:
                 kind, data = await queue.get()

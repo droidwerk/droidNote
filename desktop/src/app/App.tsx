@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CommandPalette } from "../features/command/CommandPalette";
 import { CaptureAlertBanner, MEETING_DETECTION_ENABLED, MeetingBanner, type MeetingNotice } from "../features/meeting/MeetingBanner";
-import { SessionSidebarItem } from "../features/session/SessionSidebarItem";
+import { RecentSeries, type RecentRowContext } from "../features/session/RecentSeries.tsx";
+import { SidebarOptions } from "../features/shell/SidebarOptions";
 import { useSessionActions } from "../features/session/useSessionActions";
 import { WelcomeModal, WhatsNewModal } from "../features/onboarding/Onboarding";
 import { Tour, type TourStart } from "../features/onboarding/Tour";
@@ -12,30 +13,35 @@ import { ChatPage } from "../pages/ChatPage";
 import { HelpPage } from "../pages/HelpPage";
 import { LivePage } from "../pages/LivePage";
 import { SessionPage } from "../pages/SessionPage";
-import { SettingsPage, type SettingsTab } from "../pages/SettingsPage";
+import { SETTINGS_TABS, SettingsPage, type SettingsTab } from "../pages/SettingsPage";
+import { modeFrom, settingsTabFrom, shownMode, unseenCount, type AdvisorMode } from "../features/advisor/advisorRules";
+import { useAdvisorComments } from "../features/advisor/useAdvisorComments";
 import { LibraryPage } from "../pages/LibraryPage";
 import { TasksPage } from "../pages/TasksPage";
+import { TodayPage } from "../pages/TodayPage";
 import { copyConsent } from "../features/consent/consent";
+import { autoDoneToastCount, suggestedToastCount } from "../features/tasks/autoDone";
+import { liveAfter, reloadsOpenSession, showLiveBanner, type LiveCaptureEvent, type LiveSource } from "../features/capture/liveReset";
 import { api, openTranscriptSocket, setBackend } from "../shared/api/client";
 import type { CaptureMode, CaptureState, ChatFocus, Device, IdleAlertKind, MonitorFrame, NoteTemplate, Provider, Segment, Session, SessionBulkAction, Settings, Tag } from "../shared/api/types";
 import { isCaptureLanguage, isUiLanguage, useI18n, type CaptureLanguage } from "../shared/i18n";
 import { idleKind, openMiniPanel, requestAttention, setTrayHint } from "../shared/lib/miniWindow";
 import { mergeSegmentLists } from "../shared/lib/segments";
 import { MOD_KEY } from "../shared/lib/platform";
+import { activeElapsedMs, formatClock } from "../shared/lib/format";
 import { useFlag } from "../shared/lib/useFlag";
 import { useUpdateNotice } from "../shared/lib/useUpdateNotice";
 import { decideOnboarding, LAST_VERSION_KEY, readStored, WELCOME_KEY, writeStored } from "../shared/lib/whatsNew";
-import { AppVersion, BrandLockup, SiteCredit } from "../shared/ui/Brand";
+import { BrandLockup } from "../shared/ui/Brand";
 import { BootScreen } from "../shared/ui/BootScreen";
 import { useConfirm } from "../shared/ui/ConfirmDialog";
-import { EngineSwitch } from "../shared/ui/EngineSwitch";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { StatusStrip } from "../shared/ui/StatusStrip";
 import { useToast } from "../shared/ui/Toast";
+import { collapseFlag, navItems, sidebarCollapsed, viewAfterBoot, type View } from "./shellRules";
 
-type View = "live" | "session" | "settings" | "chat" | "tasks" | "library" | "help";
-
-const RECENT_LIMIT = 14;
+/** Janela estreita: a barra lateral fica sempre na forma recolhida. */
+const NARROW_QUERY = "(max-width: 900px)";
 
 const idleCapture: CaptureState = {
   recording: false,
@@ -50,10 +56,15 @@ export function App() {
   const { t, setLocale } = useI18n();
   const [ready, setReady] = useState(false);
   const [needsWizard, setNeedsWizard] = useState(true);
-  const [view, setView] = useState<View>("live");
+  const [view, setView] = useState<View>("today");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const mainScroll = useRef<HTMLDivElement>(null);
+  // Outra reunião abre do topo: o scroll da anterior cortava o título.
+  useEffect(() => {
+    mainScroll.current?.scrollTo(0, 0);
+  }, [activeId]);
   /** Sessão da captura (a que o "Ao vivo" mostra); independe da conversa aberta em "Conversas". */
   const [captureId, setCaptureId] = useState<string | null>(null);
   const [capture, setCapture] = useState<CaptureState>(idleCapture);
@@ -98,9 +109,29 @@ export function App() {
   const [tasksRevision, setTasksRevision] = useState(0);
   const [openTasks, setOpenTasks] = useState(0);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("transcription");
+  // Modo do Conselheiro: hello e evento "advisor" bastam, sem buscar os ajustes.
+  const [advisorMode, setAdvisorMode] = useState<AdvisorMode>("off");
+  // Busca com que Conversas abre; `n` muda quando a tela precisa nascer de novo com outro texto.
+  const [libraryQuery, setLibraryQuery] = useState({ text: "", n: 0 });
   // Quem atualizou com agenda conectada recebe uma vez a oferta de gravar as reuniões sozinho.
   const [calendarOffer, setCalendarOffer] = useState(false);
-  const [navCollapsed, toggleNav] = useFlag("droidnote.navCollapsed");
+  // Barra lateral: em Conversas ela recolhe sozinha, a não ser que a pessoa a tenha aberto lá; nas outras telas vale a escolha salva.
+  const [navStored, toggleNavStored] = useFlag("droidnote.navCollapsed");
+  const [navLibraryOpen, toggleNavLibraryOpen] = useFlag("droidnote.navLibraryOpen");
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
+  useEffect(() => {
+    const media = window.matchMedia(NARROW_QUERY);
+    const onChange = () => setNarrow(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  const navCollapsed = sidebarCollapsed({ view, stored: navStored, libraryOpen: navLibraryOpen, narrow });
+  const toggleNav = useCallback(() => {
+    // Janela estreita: a barra fica sempre recolhida e o atalho não muda a escolha salva.
+    if (narrow) return;
+    if (collapseFlag(view) === "libraryOpen") toggleNavLibraryOpen();
+    else toggleNavStored();
+  }, [narrow, view, toggleNavLibraryOpen, toggleNavStored]);
   const [summaryBusy, setSummaryBusy] = useState<string | null>(null);
   const [summaryRevision, setSummaryRevision] = useState(0);
   const [memoryRevision, setMemoryRevision] = useState(0);
@@ -117,6 +148,37 @@ export function App() {
   const [engineInfo, setEngineInfo] = useState({ asr: "—", note: "—" });
   const captureIdRef = useRef<string | null>(null);
   captureIdRef.current = captureId;
+  const viewRef = useRef<View>(view);
+  // Comentários da gravação em andamento (S2); a bolha tem a sua própria cópia.
+  const advisorShown = shownMode(advisorMode, true);
+  const advisorLive = useAdvisorComments(advisorShown, capture.recording ? capture.session_id : null);
+  const advisorOnEvent = advisorLive.onEvent;
+  // Último momento em que a pessoa estava na tela da gravação: o aviso do topo conta o que veio depois.
+  const [advisorSeenAt, setAdvisorSeenAt] = useState(() => Date.now());
+  useEffect(() => {
+    if (view !== "live") return undefined;
+    setAdvisorSeenAt(Date.now());
+    return () => setAdvisorSeenAt(Date.now());
+  }, [view]);
+  const advisorUnseen = unseenCount({ comments: advisorLive.comments, seenAtMs: advisorSeenAt, mode: advisorShown });
+  viewRef.current = view;
+  // Único ponto que decide o que o Ao vivo mostra depois de um estado de captura (boot, hello, evento, resposta do stop).
+  const applyLive = useCallback((source: LiveSource, event: LiveCaptureEvent) => {
+    const outcome = liveAfter({ source, event, previousLiveId: captureIdRef.current, view: viewRef.current });
+    // No mesmo tick: o segundo caminho do mesmo stop já encontra o Ao vivo vazio e não age.
+    captureIdRef.current = outcome.liveId;
+    setCaptureId(outcome.liveId);
+    if (outcome.cleared) {
+      // Quem estava nesta reunião fica gravado nela; a próxima começa com a sala vazia.
+      setLiveSegments([]);
+      setParticipantIds([]);
+    }
+    if (outcome.open) {
+      setActiveId(outcome.open);
+      setSessionSeek(null);
+      setView("session");
+    }
+  }, []);
   const updateSettled = useUpdateNotice(ready && !needsWizard && !bootError);
   // Instalação nova = o assistente abriu nesta execução. Só ela vê as boas-vindas; quem já usava não.
   const freshInstall = useRef(false);
@@ -389,7 +451,9 @@ export function App() {
         const state = await api.captureState();
         if (!cancelled) {
           setCapture(state);
-          if (state.session_id) setCaptureId(state.session_id);
+          applyLive("boot", state);
+          // Gravação em curso é o que há para ver; sem ela, fica a tela em que a pessoa já estava.
+          setView((current) => viewAfterBoot(current, state.recording));
         }
       } catch (err) {
         if (!cancelled) {
@@ -412,7 +476,13 @@ export function App() {
     if (!ready || needsWizard) return;
     return openTranscriptSocket(
       (event) => {
+        advisorOnEvent(event);
         if (event.type === "hello") {
+          const advisor = event.advisor && typeof event.advisor === "object" ? (event.advisor as { mode?: unknown }) : null;
+          setAdvisorMode(modeFrom(advisor?.mode));
+          if (typeof event.recording === "boolean") {
+            applyLive("hello", { recording: event.recording, session_id: typeof event.session_id === "string" ? event.session_id : null });
+          }
           setCapture((current) => ({
             ...current,
             recording:
@@ -452,6 +522,7 @@ export function App() {
             return [...current.filter((item) => item.id !== next.id), next];
           });
         }
+        if (event.type === "advisor" && "mode" in event) setAdvisorMode(modeFrom(event.mode));
         if (event.type === "capture") {
           setCapture((current) => ({
             ...current,
@@ -470,7 +541,7 @@ export function App() {
                 : current.started_at
               : null,
           }));
-          if (typeof event.session_id === "string") setCaptureId(event.session_id);
+          applyLive("capture", { recording: Boolean(event.recording), session_id: typeof event.session_id === "string" ? event.session_id : null });
           if (!event.recording) {
             setMonitor(null);
             setLastMonitorAt(null);
@@ -498,6 +569,8 @@ export function App() {
         if (event.type === "speakers") {
           setSpeakersBusy(event.status === "start");
         }
+        // Fim do escoamento da fila: a conversa aberta recarrega e mostra o fim da transcrição.
+        if (reloadsOpenSession(event)) setVoicesRevision((value) => value + 1);
         if (MEETING_DETECTION_ENABLED && event.type === "meeting") {
           const app = typeof event.app === "string" ? event.app : "";
           if (event.status === "detected" || event.status === "auto-started") {
@@ -536,6 +609,27 @@ export function App() {
         }
         if (event.type === "tasks") {
           setTasksRevision((value) => value + 1);
+          // A reunião marcou tarefas sozinha: avisa uma vez, com o caminho para conferir e desfazer.
+          const ticked = autoDoneToastCount(event);
+          if (ticked) {
+            toast.push({
+              tone: "info",
+              key: "tasks-auto-done",
+              title: t("tasks.autoDoneToast", { count: ticked }),
+              durationMs: 10_000,
+              action: { label: t("tasks.autoDoneSee"), onClick: () => setView("tasks") },
+            });
+          }
+          const suggested = suggestedToastCount(event);
+          if (suggested) {
+            toast.push({
+              tone: "info",
+              key: "tasks-suggested",
+              title: t("tasks.suggestedToast", { count: suggested }),
+              durationMs: 10_000,
+              action: { label: t("tasks.autoDoneSee"), onClick: () => setView("tasks") },
+            });
+          }
         }
         if (event.type === "summary") {
           onSummaryEvent.current(event);
@@ -563,7 +657,7 @@ export function App() {
         }
       },
     );
-  }, [ready, needsWizard, loadSessions, socketGeneration]);
+  }, [ready, needsWizard, loadSessions, socketGeneration, advisorOnEvent]);
 
   useEffect(() => {
     if (!capture.recording) {
@@ -616,8 +710,7 @@ export function App() {
         setCapture(state);
         setMonitor(null);
         setLastMonitorAt(null);
-        // Quem estava nesta reunião fica gravado nela; a próxima começa com a sala vazia.
-        setParticipantIds([]);
+        applyLive("stopReply", state);
         await loadSessions();
         return;
       }
@@ -758,6 +851,29 @@ export function App() {
     return () => unlisten?.();
   }, [ready, needsWizard, toggle]);
 
+  // A bolha pede uma aba das Preferências ("Abrir ajustes do Conselheiro"); id desconhecido não faz nada.
+  useEffect(() => {
+    if (!ready || needsWizard) return undefined;
+    let unlisten: (() => void) | undefined;
+    let dead = false;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<unknown>("open-settings", (event) => {
+          const tab = settingsTabFrom(event.payload, SETTINGS_TABS);
+          if (tab) openSettings(tab as SettingsTab);
+        }),
+      )
+      .then((fn) => {
+        if (dead) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      dead = true;
+      unlisten?.();
+    };
+  }, [ready, needsWizard]);
+
   if (!ready) {
     return <BootScreen message={t("boot.loading")} />;
   }
@@ -779,13 +895,21 @@ export function App() {
     return <Wizard onDone={() => setNeedsWizard(false)} />;
   }
 
-  const recentSessions = sessions.slice(0, RECENT_LIMIT);
-
   const moveSessionToFolder = async (sessionId: string, folderId: string | null) => {
     const assigned = await api.setSessionTags(sessionId, folderId ? [folderId] : []);
     setSessions((current) =>
       current.map((session) => session.id === sessionId ? { ...session, tags: assigned } : session),
     );
+  };
+
+  /**
+   * Abre Conversas. Só "Mais N" de uma série chega com texto na busca; os outros caminhos abrem com ela vazia.
+   * `focusSearch`: o controle clicado some (a barra recolhe sozinha em Conversas), então o foco vai para a busca.
+   */
+  const openLibrary = (focusSearch = false, search = "") => {
+    setLibraryQuery((current) => (search || current.text ? { text: search, n: current.n + 1 } : current));
+    setView("library");
+    if (focusSearch) requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-tour="library-search"] input')?.focus());
   };
 
   const openSession = (sessionId: string, atMs?: number) => {
@@ -794,18 +918,29 @@ export function App() {
     setView("session");
   };
 
-  const groups = groupByDay(recentSessions, t);
+  /** "Gravar" numa linha de Próximas reuniões, na tela Hoje. */
+  const recordEvent = (event: { title: string; end: string }) => {
+    setCaptureMode("meeting");
+    setMicOnly(false);
+    void toggle({ mode: "meeting", title: event.title || undefined, planned_end: event.end || undefined });
+  };
+
+  /** Tipo de gravação: ditado usa só o microfone. O mesmo em Hoje e em Preparar gravação. */
+  const changeCaptureMode = (mode: CaptureMode) => {
+    setCaptureMode(mode);
+    if (mode === "dictation") setMicOnly(true);
+    if (mode === "lecture" || mode === "meeting") setMicOnly(false);
+  };
 
   const renameSidebarSession = async (sessionId: string, title: string) => {
     const updated = await api.renameSession(sessionId, title);
     setSessions((current) => current.map((item) => (item.id === sessionId ? { ...item, title: updated.title } : item)));
   };
 
-  /** Arquivar ou apagar pela barra lateral: a conversa aberta dá lugar à próxima do mesmo dia, senão à anterior, senão a Conversas. */
-  const actOnSidebarRow = async (session: Session, action: SessionBulkAction) => {
-    const group = groups.find((item) => item.items.some((entry) => entry.id === session.id))?.items ?? [];
-    const index = group.findIndex((entry) => entry.id === session.id);
-    const next = group[index + 1] ?? group[index - 1] ?? null;
+  /** Arquivar ou apagar pela barra lateral: a conversa aberta dá lugar à próxima linha visível do mesmo grupo, senão à anterior, senão a Conversas. */
+  const actOnSidebarRow = async (session: Session, action: SessionBulkAction, { visible, groupKey }: RecentRowContext) => {
+    const index = visible.findIndex((entry) => entry.id === session.id);
+    const next = visible[index + 1] ?? visible[index - 1] ?? null;
     const wasOpen = view === "session" && activeId === session.id;
     setRowBusy(session.id);
     const result = await sessionActions.apply([session], action);
@@ -815,12 +950,14 @@ export function App() {
       if (next) openSession(next.id);
       else {
         setActiveId(null);
-        setView("library");
+        openLibrary();
       }
     }
-    // O foco segue para a linha vizinha, nunca para o body.
+    // O foco segue para a linha vizinha, senão para a linha do grupo, senão para "Conversas"; nunca para o body.
     requestAnimationFrame(() => {
-      const target = next ? document.querySelector<HTMLElement>(`[data-session-row="${next.id}"]`) : null;
+      const target =
+        (next ? document.querySelector<HTMLElement>(`[data-session-row="${next.id}"]`) : null) ??
+        (groupKey ? document.querySelector<HTMLElement>(`[data-recent-group="${groupKey}"] button`) : null);
       (target ?? document.querySelector<HTMLElement>('[data-tour="library"]'))?.focus();
     });
   };
@@ -840,72 +977,50 @@ export function App() {
       <aside className="sidebar">
         <div className="sidebar-brand">
           <BrandLockup size="sidebar" />
-          <button
-            type="button"
-            className="sidebar-toggle"
-            onClick={toggleNav}
-            title={`${navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")} (${MOD_KEY} B)`}
-            aria-label={navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
-            aria-expanded={!navCollapsed}
-          >
-            <Icon name="rail" size={16} />
-          </button>
+          {narrow ? null : (
+            <button
+              type="button"
+              className="sidebar-toggle"
+              onClick={toggleNav}
+              title={`${navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")} (${MOD_KEY} B)`}
+              aria-label={navCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+              aria-expanded={!navCollapsed}
+            >
+              <Icon name="rail" size={16} />
+            </button>
+          )}
         </div>
         <nav data-tour="nav" className="nav" aria-label={t("nav.primary")}>
-          <NavButton tour="live" icon="console" label={t("nav.live")} active={view === "live"} onClick={() => setView("live")} badge={capture.recording ? "rec" : undefined} />
-          <NavButton tour="library" icon="folder" label={t("nav.library")} active={view === "library"} onClick={() => setView("library")} />
-          <NavButton icon="tasks" label={t("nav.tasks")} active={view === "tasks"} onClick={() => setView("tasks")} badge={openTasks ? String(openTasks) : undefined} />
-          <NavButton icon="chat" label={t("nav.chat")} active={view === "chat"} onClick={() => openChat()} />
-          <NavButton icon="settings" label={t("nav.settings")} active={view === "settings"} onClick={() => openSettings()} />
-          <NavButton icon="help" label={t("nav.help")} active={view === "help"} onClick={() => setView("help")} />
+          {navItems(capture.recording).map((id) => {
+            if (id === "recording") return <RecordingNav key={id} label={t("nav.recording")} capture={capture} active={view === "live"} onClick={() => setView("live")} />;
+            if (id === "today") return <NavButton key={id} icon="calendar" label={t("nav.today")} active={view === "today"} onClick={() => setView("today")} />;
+            if (id === "library") return <NavButton key={id} tour="library" icon="folder" label={t("nav.library")} active={view === "library"} onClick={() => openLibrary()} />;
+            if (id === "tasks") return <NavButton key={id} icon="tasks" label={t("nav.tasks")} active={view === "tasks"} onClick={() => setView("tasks")} badge={openTasks ? String(openTasks) : undefined} />;
+            return <NavButton key={id} icon="chat" label={t("nav.chat")} active={view === "chat"} onClick={() => openChat()} />;
+          })}
         </nav>
-        <div data-tour="recent" className="sidebar-section">
-          <div className="sidebar-heading">
-            <span>{t("nav.recent")}</span>
-          </div>
-          <div className="session-list">
-            {recentSessions.length === 0 ? (
-              <div className="empty-block">{t("nav.emptySessions")}</div>
-            ) : (
-              groups.map((group) => (
-                <div className="session-group" key={group.label}>
-                  <span className="session-group-label">{group.label}</span>
-                  {group.items.map((session) => (
-                    <SessionSidebarItem
-                      key={session.id}
-                      session={session}
-                      folders={tags}
-                      live={capture.recording && capture.session_id === session.id}
-                      busy={rowBusy === session.id}
-                      active={session.id === activeId && view === "session"}
-                      onOpen={() => openSession(session.id)}
-                      onMove={moveSessionToFolder}
-                      onRename={renameSidebarSession}
-                      onAction={(item, action) => void actOnSidebarRow(item, action)}
-                    />
-                  ))}
-                </div>
-              ))
-            )}
-            {sessions.length > recentSessions.length ? (
-              <button type="button" className="sidebar-all" onClick={() => setView("library")}>
-                {t("nav.seeAll", { count: sessions.length })}
-                <Icon name="arrow" size={13} />
-              </button>
-            ) : null}
-          </div>
-        </div>
-        <div className="sidebar-footer">
-          <EngineSwitch
-            value={asrProvider}
-            disabled={providerBusy || capture.recording || pending !== null}
-            onChange={(next) => void switchProvider(next)}
-          />
-          <div className="sidebar-credit-row">
-            <SiteCredit className="sidebar-credit" />
-            <AppVersion />
-          </div>
-        </div>
+        <RecentSeries
+          sessions={sessions}
+          folders={tags}
+          activeId={view === "session" ? activeId : null}
+          liveId={liveSessionId}
+          busyId={rowBusy}
+          onOpen={(sessionId) => openSession(sessionId)}
+          onMove={moveSessionToFolder}
+          onRename={renameSidebarSession}
+          onAction={(item, action, context) => void actOnSidebarRow(item, action, context)}
+          onSeeAll={() => openLibrary(true)}
+          onMore={(group) => openLibrary(true, group.kind === "series" ? group.title : "")}
+        />
+        <SidebarOptions
+          engine={asrProvider}
+          engineDisabled={providerBusy || capture.recording || pending !== null}
+          collapsed={navCollapsed}
+          active={view === "settings" || view === "help"}
+          onEngineChange={(next) => void switchProvider(next)}
+          onSettings={() => openSettings()}
+          onHelp={() => setView("help")}
+        />
       </aside>
       <main className="main">
         <StatusStrip
@@ -918,7 +1033,7 @@ export function App() {
           voiceReady={voiceReady}
           onOpenPalette={() => setPaletteOpen(true)}
         />
-        <div className="main-scroll">
+        <div ref={mainScroll} className="main-scroll">
           {MEETING_DETECTION_ENABLED && meetingNotice ? (
             <MeetingBanner
               notice={meetingNotice}
@@ -988,12 +1103,39 @@ export function App() {
               }}
             />
           ) : null}
-          {view !== "live" && (capture.recording || asrBusy || speakersBusy) ? (
+          {showLiveBanner({ view, recording: capture.recording }) ? (
             <button type="button" className="live-banner" onClick={() => setView("live")}>
               <span className="state-led" aria-hidden />
               {t("nav.activeTranscript")}
+              {advisorUnseen ? <span className="sr-only">. </span> : null}
+              {advisorUnseen ? <span className="live-banner-note">{t("advisor.bannerCount", { count: advisorUnseen })}</span> : null}
               <Icon name="arrow" size={14} />
             </button>
+          ) : null}
+          {view === "today" ? (
+            <TodayPage
+              capture={capture}
+              busy={busy}
+              pending={pending}
+              captureMode={captureMode}
+              onCaptureModeChange={changeCaptureMode}
+              onStart={(args) => void toggle(args)}
+              onPrepare={() => {
+                setView("live");
+                // O item de menu que tinha o foco some com a troca de tela: o foco vai para o título do preparo.
+                requestAnimationFrame(() => document.querySelector<HTMLElement>(".console .page-head h1")?.focus());
+              }}
+              onOpenLive={() => setView("live")}
+              sessions={sessions}
+              liveSessionId={capture.recording ? capture.session_id : null}
+              tasksRevision={tasksRevision}
+              onTasksChanged={() => setTasksRevision((value) => value + 1)}
+              onOpenSession={(sessionId) => openSession(sessionId)}
+              onOpenTasks={() => setView("tasks")}
+              onOpenLibrary={() => openLibrary(true)}
+              onConnectCalendar={() => openSettings("meetings")}
+              onRecordEvent={recordEvent}
+            />
           ) : null}
           {view === "live" ? (
             <LivePage
@@ -1037,23 +1179,23 @@ export function App() {
               onCopyConsent={consent}
               tasksRevision={tasksRevision}
               onTasksChanged={() => setTasksRevision((value) => value + 1)}
-              onOpenSession={(sessionId) => openSession(sessionId)}
-              onConnectCalendar={() => openSettings("meetings")}
+              onOpenSession={(sessionId, atMs) => openSession(sessionId, atMs)}
               summaryBusySessionId={summaryBusy}
               summaryRevision={summaryRevision}
               memoryRevision={memoryRevision}
               onOpenSettings={() => openSettings("transcription")}
-              onRecordEvent={(event) => {
-                setCaptureMode("meeting");
-                setMicOnly(false);
-                void toggle({ mode: "meeting", title: event.title || undefined, planned_end: event.end || undefined });
+              advisorMode={advisorShown}
+              onOpenAdvisorSettings={() => openSettings("advisor")}
+              advisorComments={advisorLive.comments}
+              advisorBalloon={advisorLive.balloon}
+              onAdvisorDismiss={advisorLive.dismiss}
+              onAdvisorDelete={async (id) => {
+                if (!captureId) return;
+                await api.deleteAdvisorComment(captureId, id);
+                advisorLive.remove(id);
               }}
               engineProvider={asrProvider}
-              onCaptureModeChange={(mode) => {
-                setCaptureMode(mode);
-                if (mode === "dictation") setMicOnly(true);
-                if (mode === "lecture" || mode === "meeting") setMicOnly(false);
-              }}
+              onCaptureModeChange={changeCaptureMode}
               onCaptureLanguageChange={(id) => {
                 setLanguage(id);
                 void api.saveSettings({ language: id }).catch(() => {
@@ -1071,7 +1213,7 @@ export function App() {
               summaryRevision={summaryRevision}
               memoryRevision={memoryRevision}
               tasksRevision={tasksRevision}
-              onOpenSession={(sessionId) => openSession(sessionId)}
+              onOpenSession={(sessionId, atMs) => openSession(sessionId, atMs)}
               seekTo={sessionSeek}
               templates={templates}
               notesRevision={notesRevision}
@@ -1087,7 +1229,7 @@ export function App() {
                 if (next) openSession(next.id);
                 else {
                   setActiveId(null);
-                  setView("library");
+                  openLibrary();
                 }
               }}
               onRenamed={(title) => {
@@ -1101,12 +1243,14 @@ export function App() {
           ) : null}
           {view === "library" ? (
             <LibraryPage
+              key={libraryQuery.n}
+              initialQuery={libraryQuery.text}
               sessions={sessions}
               folders={tags}
               liveSessionId={capture.recording ? capture.session_id : null}
               onOpenSession={(sessionId) => openSession(sessionId)}
               onChanged={loadSessions}
-              onGoLive={() => setView("live")}
+              onRecordFirst={() => setView("today")}
             />
           ) : null}
           {view === "tasks" ? (
@@ -1156,6 +1300,7 @@ export function App() {
         onOpenChat={() => openChat()}
         onOpenSettings={() => openSettings()}
         onOpenLive={() => setView("live")}
+        onOpenToday={() => setView("today")}
         onOpenTasks={() => setView("tasks")}
       />
       {onboarding?.kind === "welcome" ? (
@@ -1179,7 +1324,7 @@ export function App() {
           view={view}
           recording={capture.recording}
           hasSession={tourSessions.length > 0}
-          onNavigate={setView}
+          onNavigate={(next) => (next === "library" ? openLibrary() : setView(next))}
           onOpenSession={openTourSession}
           onEnd={endTour}
         />
@@ -1228,30 +1373,30 @@ function NavButton({
     <button data-tour={tour} className={active ? "nav-item is-active" : "nav-item"} aria-current={active ? "page" : undefined} onClick={onClick} type="button" title={label}>
       <Icon name={icon} size={18} />
       <span>{label}</span>
-      {badge === "rec" ? <span className="nav-rec" aria-hidden /> : badge ? <span className={/^\d+$/.test(badge) ? "nav-badge is-count" : "nav-badge"}>{badge}</span> : null}
+      {badge ? <span className={/^\d+$/.test(badge) ? "nav-badge is-count" : "nav-badge"}>{badge}</span> : null}
     </button>
   );
 }
 
-function groupByDay(items: Session[], t: (key: string) => string): { label: string; items: Session[] }[] {
-  const groups: { label: string; items: Session[] }[] = [];
-  const today = new Date();
-  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  const day = 86_400_000;
-  for (const session of items) {
-    const started = new Date(session.started_at);
-    const stamp = new Date(started.getFullYear(), started.getMonth(), started.getDate()).getTime();
-    const label =
-      stamp === startOfToday
-        ? t("days.today")
-        : stamp === startOfToday - day
-          ? t("days.yesterday")
-          : started.toLocaleDateString(document.documentElement.lang || undefined, { day: "2-digit", month: "short", year: started.getFullYear() === today.getFullYear() ? undefined : "numeric" });
-    const last = groups[groups.length - 1];
-    if (last && last.label === label) last.items.push(session);
-    else groups.push({ label, items: [session] });
-  }
-  return groups;
+/** Item "Gravando" do menu: só existe durante a gravação. O relógio anda aqui dentro, uma vez por segundo, sem redesenhar o App. */
+function RecordingNav({ label, capture, active, onClick }: { label: string; capture: CaptureState; active: boolean; onClick: () => void }) {
+  const { started_at: startedAt = null, paused_ms: pausedMs = 0, paused_at: pausedAt = null } = capture;
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    // Em pausa o tempo fica parado: sem relógio.
+    if (pausedAt) return undefined;
+    const timer = window.setInterval(() => setTick((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [pausedAt]);
+  const time = formatClock(activeElapsedMs(startedAt, pausedMs, pausedAt));
+  // O nome leva o tempo, mas nada é anunciado a cada segundo: sem aria-live e sem role="timer".
+  return (
+    <button className={active ? "nav-item is-rec is-active" : "nav-item is-rec"} aria-current={active ? "page" : undefined} aria-label={`${label} ${time}`} onClick={onClick} type="button" title={label}>
+      <span className="nav-rec" aria-hidden />
+      <span>{label}</span>
+      <span className="nav-badge">{time}</span>
+    </button>
+  );
 }
 
 function isSegment(value: unknown): value is Segment {

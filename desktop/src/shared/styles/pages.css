@@ -294,7 +294,8 @@
 
 .settings-tabs {
   margin-bottom: 18px;
-  overflow-x: auto;
+  /* Dez abas: na janela estreita a fileira quebra em vez de esconder as últimas. */
+  flex-wrap: wrap;
 }
 
 .settings-tabs button {
