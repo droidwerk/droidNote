@@ -11,6 +11,28 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+### Added
+- The Advisor now suggests what to do based on the conversation in progress. It reads the last minutes of the call and shows one suggestion or stays silent, at most about once every 5 minutes. Suggestions show only in the main window, never in the bubble over the call.
+- "Relevant comment?" After the meeting, the Advisor tab asks Yes or No on each comment. With a No, the Advisor avoids similar comments in the next meetings. The answers stay only on this computer and never go into the exports, and a comment marked No is left out of the exports. "Forget what the Advisor learned", in Preferences, Advisor, deletes the answers; the comments stay in the meetings.
+- A privacy page in the repository, PRIVACY.md (English) and PRIVACY.pt-BR.md (Portuguese). The privacy screen in the app links to it and to the GitHub page for questions. That GitHub page is public, so do not paste meeting content there.
+
+### Changed
+- The Advisor works only with the OpenAI engine. With another engine it stays visible and says what it needs to work.
+- The Advisor recalls another meeting only when the subject is the same. It ranks earlier meetings by the words and themes that were said, ignores generic phrases, and asks the OpenAI model to confirm that the record is useful now before it shows. The same record is not shown twice.
+- There is no fixed number of comments per call any more. Waiting times between comments and the spending limits per meeting and per day keep the pace.
+- While you record, the Advisor sits in a bar at the bottom of the recording screen, covering nothing, with one main action per comment and the others grouped. After the meeting, the Advisor tab shows a timeline and one comment at a time.
+- Comments now show their whole text, with no "…" in the bar, the list or the reader. Comments saved by earlier versions stay as they were stored.
+- With the Advisor on, the privacy text and the Advisor settings list everything that goes to OpenAI during the meeting: the last minutes of the conversation text without saying who spoke, the meeting title, up to 3 suggestions already shown in this meeting and up to 3 lines of earlier meetings on the same subject, also of those recorded with local models. Names from your people list are replaced by [name]. Lines about health, religion, politics, trade unions or sex life are not sent; this works with a word list, which does not catch everything.
+
+### Fixed
+- "Search the internet" now answers when it is useful: the answer waits 15 seconds instead of being blocked by an earlier comment on the same question, a source that points to the same page is accepted, and a question that was not sent can be tried again.
+- Words such as "contract", "account" or "context" no longer stop a question from being sent.
+- The "what's new" window now shows after an update, with the news of the exact version you installed.
+
+### Removed
+- The "Maximum comments" setting of the Advisor.
+- The Advisor with local models, for now.
+
 ## [2.6.0] — 2026-12-04
 
 ### Added
