@@ -8,21 +8,36 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.application.advisor_rules import RECALL_MIN_SHARED, Record, content_words, minutes_records
+from app.application.advisor_rules import (
+    RECALL_MIN_SHARED,
+    Learned,
+    Record,
+    content_words,
+    doc_freq,
+    minutes_records,
+)
+from app.application.brief import TITLE_MATCH, title_similarity
 from app.application.sessions import _fts_query
 from app.application.tasks import task_key
 from app.infrastructure.persistence.sqlite import SqliteStore
 
+# advisor 2.6.1 S2 (L-6): pessoas em comum valem +1 na proximidade, só dentro do número. False: +0, nada mais muda.
+RECALL_PEOPLE_SIGNAL = True
+
 
 @dataclass(frozen=True)
 class Sources:
-    """O que se lê uma vez por tique: as conversas buscáveis e os registros escritos delas (ata e tarefas)."""
+    """O que se lê uma vez por tique: as conversas buscáveis e os registros escritos delas (ata e tarefas).
+    Sem id de pessoa e sem contagem de pessoas em comum (L-6): só o número da proximidade."""
 
     started: Mapping[str, datetime]  # id da conversa -> início
     records: tuple[Record, ...]
+    proximity: Mapping[str, int] = field(default_factory=dict)  # id da conversa -> 0 a 4
+    df: Mapping[str, int] = field(default_factory=dict)  # palavra -> conversas com ela num registro escrito
+    docs: int = 0  # conversas com registro escrito
 
 
 def _one_line(text: str) -> str:
@@ -33,10 +48,15 @@ class AdvisorRecall:
     def __init__(self, store: SqliteStore) -> None:
         self._store = store
 
-    async def load(self, *, exclude: str) -> Sources:
+    async def load(self, *, exclude: str, learned: Learned | None = None) -> Sources:
+        """`exclude`: a conversa gravada agora. `learned`: conversas com 2 "Não" e nenhum "Sim" ficam de fora (S6)."""
         # ponytail: lê todas as atas uma vez por tique que tem linha a buscar. Centenas de reuniões cabem; tabela
         # FTS das atas se um perfil mostrar.
-        started = {s.id: s.started_at for s in await self._store.list_sessions() if s.id != exclude}
+        left_out = learned.left_out if learned else frozenset()
+        sessions = await self._store.list_sessions()
+        live = next((s for s in sessions if s.id == exclude), None)
+        others = [s for s in sessions if s.id != exclude and s.id not in left_out]
+        started = {s.id: s.started_at for s in others}
         records: list[Record] = []
         for session_id, notes, decisions in await self._store.list_minutes():
             if session_id in started:
@@ -45,7 +65,29 @@ class AdvisorRecall:
             if task.session_id in started:  # tarefa digitada sem conversa não tem reunião para citar
                 records.append(Record("task", task.session_id, task.id, _one_line(task.text),
                                       started[task.session_id], raw=task.text))
-        return Sources(started, tuple(records))
+        df, docs = doc_freq(records)
+        proximity = await self._proximity(live, others) if live is not None else {}
+        return Sources(started, tuple(records), proximity, df, docs)
+
+    async def _proximity(self, live, others) -> dict[str, int]:
+        """Pasta em comum +2, mesma série pelo título +1, pessoas em comum +1 (regra de brief.py; o próprio
+        usuário sai dos dois lados; sem `self_person_id`, +0 e a tabela de participantes nem é lida)."""
+        ids = [s.id for s in others]
+        tags = await self._store.tags_by_session_ids([live.id, *ids])
+        folders = {tag.id for tag in tags.get(live.id, [])}
+        self_id = await self._store.get_setting("self_person_id") or ""
+        people: dict[str, set[str]] = {}
+        if RECALL_PEOPLE_SIGNAL and self_id:
+            people = await self._store.participant_ids_by_session([live.id, *ids])
+        wanted = people.get(live.id, set()) - {self_id}
+        out: dict[str, int] = {}
+        for other in others:
+            near = 2 if folders & {tag.id for tag in tags.get(other.id, [])} else 0
+            near += title_similarity(live.title, other.title) >= TITLE_MATCH
+            overlap = len(wanted & (people.get(other.id, set()) - {self_id}))
+            near += overlap >= 2 or (overlap >= 1 and len(wanted) == 1)
+            out[other.id] = near
+        return out
 
     async def records_for(self, text: str, sources: Sources, *, names: Sequence[str]) -> list[Record]:
         """Registros escritos mais as falas que a busca de texto acha. Nomes do cadastro saem da consulta."""
