@@ -239,6 +239,18 @@ def test_c73_spend() -> None:
         assert web.spend(broken, today="2026-12-04", session_id="s1", fact=False) is None, broken
 
 
+def test_a31_spend_day() -> None:
+    assert json.loads(web.spend_day(None, today="2026-12-08")) == {"day": "2026-12-08", "n": 1}
+    at_cap = json.dumps({"day": "2026-12-08", "n": web.ADVISOR_DAY_CALLS_MAX})
+    assert web.ADVISOR_DAY_CALLS_MAX == 150
+    assert web.spend_day(at_cap, today="2026-12-08") is None
+    assert json.loads(web.spend_day(at_cap, today="2026-12-09")) == {"day": "2026-12-09", "n": 1}  # dia novo
+    below = json.dumps({"day": "2026-12-08", "n": 149})
+    assert json.loads(web.spend_day(below, today="2026-12-08"))["n"] == 150
+    for broken in ("x", "", "{", "[]", '{"n": "1"}', '{"n": true}', '{"n": -1}', '{"n": 1.5}'):
+        assert web.spend_day(broken, today="2026-12-08") is None, broken
+
+
 # ------------------------------------------------------------------------- C66 (adaptador)
 
 

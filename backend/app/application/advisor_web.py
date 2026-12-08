@@ -19,6 +19,7 @@ from app.application.prompts import ADVISOR_WEB_SYSTEM
 WEB_BUDGET_S = 20.0
 WEB_SESSION_MAX = 5
 WEB_DAY_MAX = 20
+ADVISOR_DAY_CALLS_MAX = 150  # advisor 2.6.1 S4: toda chamada de modelo do Conselheiro, por dia local
 FACT_WEB_CALLS_MAX = 2  # S5c (verificar afirmação) está segurada; o teto já vale em spend
 WEB_MAX_TOKENS = 300
 WEB_REQUEST_SEARCHES_MAX = 3
@@ -174,3 +175,23 @@ def spend(
         return None
     return json.dumps({"day": today, "day_n": day_n + 1, "session": session_id, "session_n": session_n + 1,
                        "fact_n": fact_n + int(fact)})
+
+
+def spend_day(usage: str | None, *, today: str, day_max: int = ADVISOR_DAY_CALLS_MAX) -> str | None:
+    """Conta uma chamada de modelo antes do await. Devolve o novo texto de `advisor_usage` ({"day", "n"}), ou None
+    quando o teto do dia chegou. Valor guardado que não lê é "teto do dia" (falha fechada), como em spend."""
+    data: object = {}
+    if usage is not None:
+        try:
+            data = json.loads(usage)
+        except ValueError:
+            return None
+    if not isinstance(data, dict):
+        return None
+    n = data.get("n", 0)
+    if type(n) is not int or n < 0:
+        return None
+    n = n if data.get("day") == today else 0
+    if n >= day_max:
+        return None
+    return json.dumps({"day": today, "n": n + 1})
