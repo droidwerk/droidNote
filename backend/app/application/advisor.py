@@ -508,6 +508,8 @@ class AdvisorService:
             history = await self._store.list_advisor_history(session_id)
             found = [c for c in rules.candidates(inp) if not (c.kind == "outside" and c.key in self._tried)]
             found = self._open(found)
+            if path and not any(c.kind == "outside" for c in found):
+                self._outside_gate(inp)
             chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace)
             if chosen is None:
                 return None
@@ -574,9 +576,8 @@ class AdvisorService:
         """Os seis passos da spec: portões, chamada, checagem de saída, a regra de novo, gravar ou o modelo fixo."""
         path = inp.outside_path or ""
         start = self._clock()
-        answer, outcome = await self._call(session_id, chosen.ask or "", path, inp.names)
+        answer, outcome = await self._call(session_id, chosen.ask or "", path, inp.names, key=chosen.key)
         comment = None
-        self._tried.add(chosen.key)  # uma pergunta nunca custa duas chamadas
         if answer is not None:
             fresh = await self._input(session_id, asked=False, outside_path=inp.outside_path)
             if any(c.kind == "outside" and c.key == chosen.key for c in rules.candidates(fresh)):
@@ -587,38 +588,61 @@ class AdvisorService:
                 outcome = "stale"  # alguém respondeu enquanto o modelo escrevia
         ms = int((self._clock() - start) * 1000)
         log.info("advisor call session=%s kind=outside path=%s outcome=%s ms=%d", session_id, path, outcome, ms)
-        if answer is not None:
-            return comment
+        self._note("outside", outcome, inp.now_ms)
+        if answer is not None or outcome.startswith("skipped:"):
+            return comment  # skipped: a pergunta espera o próximo tique, sem o modelo fixo no lugar
         line = chosen.key.split(":", 1)[1]  # outside:<id> -> question:<id>, a mesma fala
         fallback = next((c for c in found if c.kind == "question" and c.key == f"question:{line}"), None)
         if fallback and rules.pick([fallback], history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace):
             return await self._store_comment(session_id, fallback, at_ms=inp.now_ms, origin="rule")
         return None
 
-    async def _call(self, session_id: str, ask: str, path: str, names) -> tuple[tuple[str, str | None] | None, str]:
-        """Uma chamada, ou nenhuma. Devolve (resposta, resultado para o log)."""
-        if (
-            self._capture.asr_busy()
-            or getattr(self._chat, "active", 0)
-            or self._calls >= MODEL_CALLS_MAX
-            or self._fails >= FAILS_MAX
-            or (path == "local" and self._local_off)
-        ):
-            return None, "skipped"
+    def _outside_gate(self, inp: rules.RuleInput) -> None:
+        """A pergunta sem resposta que o portão de saída segurou: só o código vai para o status (nada sai)."""
+        if not inp.can_tell_user:
+            return
+        for q in rules._unanswered(inp, mine_too=True, wait_ms=rules.OUTSIDE_WAIT_MS,
+                                   answer_ms=rules.OUTSIDE_ANSWER_WINDOW_MS):
+            _ask, code = rules.outbound_question_why(q.text, lang=q.language or inp.lang, names=inp.names)
+            if code:
+                self._note("outside", code, inp.now_ms)
+            return
+
+    async def _call(
+        self, session_id: str, ask: str, path: str, names, *, key: str
+    ) -> tuple[tuple[str, str | None] | None, str]:
+        """Uma chamada, ou nenhuma. Devolve (resposta, resultado para o log). A pergunta só é gasta (`_tried`) por um
+        pedido que saiu de fato (2.6.1 S5.4): `skipped:*` e `capped:*` deixam tentar de novo."""
+        if self._capture.asr_busy():
+            return None, "skipped:asr_busy"
+        if getattr(self._chat, "active", 0):
+            return None, "skipped:chat_active"
+        if self._calls >= MODEL_CALLS_MAX:
+            return None, "capped:calls"
+        if self._fails >= FAILS_MAX:
+            return None, "capped:fails"
+        if path == "local" and self._local_off:
+            return None, "skipped:local"
         locale = self._ui_language()
         instructions, tone, length = await stored_style(self._store)
         style = advisor_style(locale, tone, length)
+        web_usage = None
         if path == "web":
             today = self._wall().astimezone().date().isoformat()
-            usage = advisor_web.spend(
+            web_usage = advisor_web.spend(
                 await self._store.get_setting("advisor_web_usage"), today=today, session_id=session_id, fact=False
             )
-            if usage is None:
-                return None, "capped"
-            await self._store.set_setting("advisor_web_usage", usage)  # contado antes do await
+            if web_usage is None:
+                return None, "capped:web_session" if self._web_calls >= advisor_web.WEB_SESSION_MAX else "capped:web_day"
+        if not await self._spend_day():  # teto do dia, contado antes do await
+            return None, "capped:day"
+        if web_usage is not None:
+            await self._store.set_setting("advisor_web_usage", web_usage)  # contado antes do await
+            self._web_calls += 1
         cold = path == "local" and not self._local_used
         self._local_used = self._local_used or path == "local"
         self._calls += 1
+        self._tried.add(key)  # uma pergunta nunca custa duas chamadas
         try:
             if path == "web":
                 body = advisor_web.build_request(ask, model=self._web.model, **style)

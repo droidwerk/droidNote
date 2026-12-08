@@ -254,18 +254,22 @@ def test_c62_no_per_answer_label() -> None:
 # ------------------------------------------------------------------------- C63
 
 
+# 2.6.1 S5.4 e A-38: `skipped:*` não gasta a pergunta e não põe o modelo fixo no lugar (ele seguraria a resposta de
+# fora da mesma fala); a chamada sai num tique seguinte.
+
+
 async def test_c63_gate_asr_busy_at_call(tmp_path) -> None:
     env = await _setup(tmp_path)
     env.capture.busy_after = 2  # livre nos dois tiques, ocupado na hora da chamada
     await _fire(env)
-    assert env.llm.calls == []
-    assert [c.kind for c in await _comments(env)] == ["question"]
+    assert env.llm.calls == [] and await _comments(env) == []
+    assert (await env.service.status())["last"]["code"] == "skipped:asr_busy"
 
 
 async def test_c63_gate_chat_active(tmp_path) -> None:
     env = await _setup(tmp_path, active=1)
     await _fire(env)
-    assert env.llm.calls == [] and [c.kind for c in await _comments(env)] == ["question"]
+    assert env.llm.calls == [] and await _comments(env) == []
 
 
 async def test_c63_gate_kind_off(tmp_path) -> None:
@@ -582,3 +586,99 @@ async def test_c73_day_cap_new_session(tmp_path) -> None:
 def test_outside_prompt_asks_full_sentence() -> None:
     # Protege a regra da frase completa contra reversão silenciosa (prompt v2).
     assert "uma frase completa que retoma o assunto da pergunta" in ADVISOR_OUTSIDE_SYSTEM
+
+
+# ================================================ advisor 2.6.1 V4 (A-31, A-32, A-35 serviço, A-38, A-52 simples)
+
+
+def _today() -> str:
+    return datetime.now(tz=UTC).astimezone().date().isoformat()
+
+
+@pytest.mark.parametrize(("usage", "calls", "code"), [
+    (lambda: json.dumps({"day": _today(), "n": 150}), 0, "capped:day"),
+    (lambda: json.dumps({"day": "2000-01-01", "n": 150}), 1, "shown"),
+    (lambda: "x", 0, "capped:day"),
+], ids=["today_at_cap", "yesterday", "broken"])
+async def test_a31_day_cap(tmp_path, usage, calls, code) -> None:
+    env = await _setup(tmp_path)
+    await env.store.set_setting("advisor_usage", usage())
+    await _fire(env)
+    assert len(env.llm.calls) == calls and (await env.service.status())["last"]["code"] == code
+    if code == "capped:day":
+        assert env.service._tried == set() and env.service._calls == 0  # não gastou a pergunta
+
+
+async def test_a31_day_cap_counts_before_the_await(tmp_path) -> None:
+    env = await _setup(tmp_path)
+    seen = []
+
+    async def read():
+        seen.append(json.loads(await env.store.get_setting("advisor_usage")))
+
+    env.llm.on_call = read
+    await _fire(env)
+    assert seen == [{"day": _today(), "n": 1}]
+
+
+async def test_a32_three_failures_across_call_types(tmp_path) -> None:
+    env = await _setup(tmp_path, answers=(RuntimeError("x"),))
+    await env.service.tick()
+    env.service._fails = advisor_module.FAILS_MAX - 1  # duas falhas antes, na checagem e na sugestão
+    env.clock.t += 45
+    await env.service.tick()
+    assert len(env.llm.calls) == 1 and env.service._fails == advisor_module.FAILS_MAX
+    await env.store.add_segment(TranscriptSegment(
+        id=new_id(), session_id=env.session.id, start_ms=60_000, end_ms=63_000, source="loopback",
+        speaker_cluster="v1", text="O Arquivo Norte aceita exportar em PDF hoje?"))
+    await _fire(env, 120)
+    assert len(env.llm.calls) == 1 and (await env.service.status())["last"]["code"] == "capped:fails"
+    # espécies sem modelo seguem: o modelo fixo da pergunta aparece
+    kinds = [c.kind for c in await _comments(env)]
+    assert "question" in kinds
+    other = Session(id=new_id(), title="Nova", started_at=datetime.now(tz=UTC), ended_at=None, status="recording",
+                    capture_mode="meeting", language="pt")
+    await env.store.create_session(other)
+    env.capture.state.session_id = other.id
+    await env.service.tick()
+    assert env.service._fails == 0
+
+
+async def test_a38_chat_active_does_not_burn_the_question(tmp_path) -> None:
+    env = await _setup(tmp_path, active=1)
+    await _fire(env)
+    assert env.llm.calls == [] and (await env.service.status())["last"]["code"] == "skipped:chat_active"
+    assert env.service._tried == set()
+    env.chat.active = 0
+    env.clock.t += 10
+    assert (await env.service.tick()).kind == "outside" and len(env.llm.calls) == 1
+
+
+async def test_a38_filtered_call_is_never_repeated(tmp_path) -> None:
+    env = await _setup(tmp_path, answers=('{"geral": false, "sei": false, "resposta": ""}',))
+    await _fire(env)
+    for _ in range(3):
+        env.clock.t += 130
+        await env.service.tick()
+    assert len(env.llm.calls) == 1
+
+
+@pytest.mark.parametrize("path", ["cloud", "web"])
+@pytest.mark.parametrize("text", ["A Fulana da Acme ainda está doente?",
+                                  "O fornecedor mudou de church management software?"])
+async def test_a35_sensitive_question_never_leaves(tmp_path, path, text) -> None:
+    env = await _setup(tmp_path, path=path, lines=((text, 5000, 10000, "loopback"),))
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question"]')
+    await _fire(env, 20)
+    assert env.llm.calls == [] and env.web.calls == []
+    assert (await env.service.status())["last"]["code"] == "gate:person"
+    assert env.service._tried == set()
+
+
+async def test_a52_plain_answer_of_170_characters_stored_whole(tmp_path) -> None:
+    answer = ("O limite máximo de armazenamento do Arquivo Norte depende exclusivamente do plano contratado; "
+              "cada plano publica aquele valor atualizado nessa documentação institucional.")
+    assert len(answer.split()) == 22 and len(answer) == 170
+    env = await _setup(tmp_path, answers=(_plain(answer),))
+    comment = await _fire(env)
+    assert comment is not None and comment.text == answer
