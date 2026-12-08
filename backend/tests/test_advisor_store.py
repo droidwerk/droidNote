@@ -140,14 +140,22 @@ async def test_c44_copy_follows_segment(tmp_path) -> None:
     store = await _store(tmp_path)
     s = await _session(store)
     seg = await _segment(store, s.id, "E quem valida o schema do pedido antes disso?")
-    await store.add_advisor_comment(_comment(s.id, f"question:{seg.id}"))
-    await store.add_advisor_comment(_comment(s.id, "time:10", kind="time"))
+    other = await _segment(store, s.id, "Outra fala da mesma janela de quatro minutos")
+    anchored = [f"{prefix}:{seg.id}" for prefix in ("question", "fact", "recall", "outside", "suggestion")]
+    for i, key in enumerate(anchored):
+        await store.add_advisor_comment(_comment(s.id, key, kind=key.split(":")[0], at_ms=60_000 + i))
+    await store.add_advisor_comment(_comment(s.id, f"suggestion:{other.id}", kind="suggestion", at_ms=70_000))
+    await store.add_advisor_comment(_comment(s.id, "time:10", kind="time", at_ms=80_000))
 
     await store.save_segment(replace(seg, speaker_cluster="v2", speaker_id=None))
-    assert f"question:{seg.id}" in await _keys(store, s.id)
+    await store.save_segment(seg)  # mesmo texto: nada sai
+    assert set(anchored) <= set(await _keys(store, s.id))
 
     await store.save_segment(replace(seg, text="E quem valida o pedido?"))
-    assert await _keys(store, s.id) == ["time:10"]
+    assert await _keys(store, s.id) == [f"suggestion:{other.id}", "time:10"]
+
+    # B-6 (legal L-2): uma sugestão por linha-base na reunião.
+    assert await store.add_advisor_comment(_comment(s.id, f"suggestion:{other.id}", kind="suggestion")) is False
 
 
 # ------------------------------------------------------------------------- C45
@@ -665,3 +673,92 @@ async def test_b2_participant_ids_by_session(tmp_path, monkeypatch) -> None:
 
     body = inspect.getsource(SqliteStore.participant_ids_by_session)
     assert not any(word in body for word in ("people", "speaker", "voice"))
+
+
+# ============================================================ advisor 2.6.1 B5 (backend.md B-29, B-30, B-33)
+
+CASCADES = ("own_session", "cited_session", "purge_own", "anchor_edit", "task_edit", "task_delete",
+            "minutes_drop", "comment_delete", "suggestion_base_edit")
+
+
+async def _voted_no(tmp_path, case: str):
+    """Reunião A (citada) e B (a do comentário). Um comentário com "Não" na forma que o caso pede."""
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await _minutes(store, a.id)
+    line = await _segment(store, b.id, "a entrega da proposta ao cliente ficou para o dia 20 então")
+    if case in ("task_edit", "task_delete"):
+        task = await _task(store, a.id)
+        comment = _recall(b.id, a.id, source_kind="task", source_id=task.id, key=f"recall:{line.id}")
+        raw = task.text
+    elif case == "suggestion_base_edit":
+        task, raw = None, None
+        comment = replace(_comment(b.id, f"suggestion:{line.id}", kind="suggestion"), worded=True,
+                          seek_ms=line.start_ms)
+    else:
+        task, raw = None, NOTES
+        comment = _recall(b.id, a.id, source_kind="decision", key=f"recall:{line.id}",
+                          quote="Entrega da proposta no dia 15")
+    assert await store.add_advisor_comment(comment, source_text=raw)
+    assert await store.set_advisor_relevance(b.id, comment.id, False)
+    assert [c.id for c in await store.list_advisor_feedback()] == [comment.id]
+    return store, a, b, line, task, comment
+
+
+@pytest.mark.parametrize("case", CASCADES)
+async def test_b5_vote_follows_source(tmp_path, case) -> None:
+    """B-29 (A-50): cada cascata apaga o voto e o que foi aprendido com ele."""
+    from app.application import advisor_rules as rules
+
+    store, a, b, line, task, comment = await _voted_no(tmp_path, case)
+    if comment.kind == "recall":  # um "Não" num registro citado bloqueia; numa sugestão só, ainda não muda o ritmo
+        assert rules.learned(await store.list_advisor_feedback()) != rules.learned([])
+    if case == "own_session":
+        await store.delete_session(b.id)
+    if case == "cited_session":
+        await store.delete_session(a.id)
+    if case == "purge_own":
+        await store.purge_transcript(b.id)
+    if case in ("anchor_edit", "suggestion_base_edit"):
+        await store.save_segment(replace(line, text="a entrega ficou para o dia 21"))
+    if case == "task_edit":
+        await store.save_task(replace(task, text="Enviar o contrato ao financeiro"))
+    if case == "task_delete":
+        await store.delete_task(task.id)
+    if case == "minutes_drop":
+        await store.save_summary_notes(a.id, "Nada mais aqui\n")
+    if case == "comment_delete":
+        await store.delete_advisor_comment(b.id, comment.id)
+    rows = await store.list_advisor_feedback()
+    assert rows == []
+    assert rules.learned(rows) == rules.learned([])
+
+
+@pytest.mark.parametrize("which", ["own", "cited"])
+async def test_b5_trash_hides_and_restores_vote(tmp_path, which) -> None:
+    """B-30: lixeira esconde o voto; restaurar devolve a linha com o voto."""
+    store, a, b, _line, _task, comment = await _voted_no(tmp_path, "anchor_edit")
+    target = b if which == "own" else a
+    await store.set_session_deleted(target.id, datetime.now(tz=UTC))
+    assert await store.list_advisor_feedback() == []
+    await store.set_session_deleted(target.id, None)
+    [row] = await store.list_advisor_feedback()
+    assert (row.id, row.relevant) == (comment.id, False)
+
+
+TABLES_260 = [
+    "advisor_comments", "chat_images", "chat_messages", "chats", "document_chunks", "document_chunks_fts",
+    "document_chunks_fts_config", "document_chunks_fts_data", "document_chunks_fts_docsize",
+    "document_chunks_fts_idx", "documents", "mindmaps", "people", "segment_voices", "segments", "segments_fts",
+    "segments_fts_config", "segments_fts_data", "segments_fts_docsize", "segments_fts_idx", "session_memory",
+    "session_notes", "session_participants", "session_tags", "session_voices", "sessions", "settings", "summaries",
+    "tags", "tasks", "templates", "voiceprints",
+]  # lida de um banco criado pelo SqliteStore de b027053 (2.6.0)
+
+
+async def test_b5_table_list_unchanged(tmp_path) -> None:
+    """B-33: nenhuma tabela nova (nem de sinais aprendidos)."""
+    store = await _store(tmp_path)
+    with sqlite3.connect(store._path) as db:
+        names = sorted(row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"))
+    assert names == TABLES_260

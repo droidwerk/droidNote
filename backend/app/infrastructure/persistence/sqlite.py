@@ -757,7 +757,8 @@ class SqliteStore:
             # Âncora (a pergunta ou a afirmação desta fala) e fonte (S4: esta fala citada em outra reunião).
             await db.execute(
                 "DELETE FROM advisor_comments"
-                " WHERE (dedupe_key IN ('question:' || :id, 'fact:' || :id)"
+                " WHERE (dedupe_key IN ('question:' || :id, 'fact:' || :id, 'recall:' || :id,"
+                "                       'outside:' || :id, 'suggestion:' || :id)"
                 "        OR (source_kind = 'segment' AND source_id = :id))"
                 " AND EXISTS (SELECT 1 FROM segments WHERE id = :id AND text <> :text)",
                 {"id": segment.id, "text": segment.text},
