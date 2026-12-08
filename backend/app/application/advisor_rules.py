@@ -948,6 +948,53 @@ def pick_asked(found: Sequence[Candidate], history: Sequence[AdvisorComment], *,
     return sorted(_fresh(found, history, kinds), key=lambda c: PRIORITY.index(c.kind))[:ASKED_MAX]
 
 
+# ------------------------------------------------------------------ advisor 2.6.1 S6: o que o "Sim" e o "Não" ensinam
+
+FEEDBACK_WINDOW = 20  # respostas mais novas de cada espécie no fator de ritmo
+FEEDBACK_ROWS_MAX = 200  # linhas respondidas lidas, todas as espécies (teto no lugar de decaimento)
+FEEDBACK_NO = -2  # por "Não" num comentário que cita a conversa
+FEEDBACK_YES_MAX = 2  # +1 por "Sim", no máximo +2
+
+
+@dataclass(frozen=True)
+class Learned:
+    """Tudo o que o Conselheiro aprendeu, lido das linhas respondidas; nada guardado à parte. Sem pessoa, voz ou
+    participante (L-6): só registro citado, conversa citada e espécie."""
+
+    blocked: tuple[AdvisorComment, ...] = ()  # N1: "Não" que cita um registro; o registro não volta
+    conversations: Mapping[str, int] = field(default_factory=dict)  # N2/Y1: conversa citada -> pontos na nota
+    left_out: frozenset[str] = frozenset()  # N2: 2 "Não" e nenhum "Sim": a conversa sai da lembrança
+    pace: Mapping[str, int] = field(default_factory=dict)  # N3/Y2: espécie -> 2 (intervalo dobrado)
+
+    def blocks(self, record: Record) -> bool:
+        return _cited(record, self.blocked)
+
+
+def learned(rows: Sequence[AdvisorComment]) -> Learned:
+    """Pura e sem relógio: as mesmas linhas, em qualquer ordem, dão o mesmo Learned (A-41). Mexe só em intervalo e
+    nota, nunca em KIND_MAX nem em teto de custo."""
+    answered = sorted((c for c in rows if c.relevant is not None), key=lambda c: (c.created_at, c.id), reverse=True)
+    answered = answered[:FEEDBACK_ROWS_MAX]
+    cites = [c for c in answered if c.kind in ("recall", "fact") and c.source_session_id]
+    blocked = tuple(sorted((c for c in cites if c.relevant is False), key=lambda c: c.id))
+    no: dict[str, int] = {}
+    yes: dict[str, int] = {}
+    for c in cites:
+        votes = yes if c.relevant else no
+        votes[c.source_session_id] = votes.get(c.source_session_id, 0) + 1
+    conversations = {
+        sid: FEEDBACK_NO * no.get(sid, 0) + min(yes.get(sid, 0), FEEDBACK_YES_MAX) for sid in no.keys() | yes.keys()
+    }
+    left_out = frozenset(sid for sid, count in no.items() if count >= 2 and not yes.get(sid))
+    pace = {}
+    for kind in {c.kind for c in answered}:
+        newest = [c.relevant for c in answered if c.kind == kind][:FEEDBACK_WINDOW]
+        n, y = newest.count(False), newest.count(True)
+        if n >= 3 and n > 2 * y:
+            pace[kind] = 2
+    return Learned(blocked, conversations, left_out, pace)
+
+
 _TEMPLATE = {"question": "advisor_question", "task": "advisor_task", "talk_time": "advisor_talk"}
 
 
