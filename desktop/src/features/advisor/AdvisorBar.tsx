@@ -5,6 +5,7 @@ import type { AdvisorComment, AdvisorStatus } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock } from "../../shared/lib/format";
 import { Icon } from "../../shared/ui/Icon";
+import { AdvisorBalloon } from "./AdvisorBalloon";
 import { AdvisorList } from "./AdvisorList";
 import { LiveAsk } from "./LiveAsk";
 import { availableFrom, DEFAULT_KINDS, NEED_LINE, whyLine, type AdvisorMode } from "./advisorRules";
@@ -12,13 +13,16 @@ import { availableFrom, DEFAULT_KINDS, NEED_LINE, whyLine, type AdvisorMode } fr
 const MODE_LINE = { ask: "advisor.askLine", auto: "advisor.watching", quiet: "advisor.quietLine" } as const;
 
 /** Barra do Conselheiro no fim da tela da gravação (F2): terceiro filho de `.workspace`, nada por cima de nada.
- *  Estados em `data-state`: `bar` (uma linha, um botão) e `open` (lista, linha do motivo e pergunta).
+ *  Estados em `data-state`: `bar` (uma linha, um botão), `new` (o comentário novo, só em "Comenta sozinho";
+ *  o tempo para enquanto o ponteiro ou o foco está nele) e `open` (lista, linha do motivo e pergunta).
  *  Começa recolhida em toda gravação: o pai troca a `key` pela sessão. */
 export function AdvisorBar({
   mode,
   status,
   sessionId,
   comments,
+  balloon = null,
+  onDismiss,
   onSeek,
   onOpenSettings,
   onOpenEngine,
@@ -27,7 +31,7 @@ export function AdvisorBar({
   status: AdvisorStatus;
   sessionId: string;
   comments: AdvisorComment[];
-  /** Comentário novo e dispensa: estado `new` (FE-5b). */
+  /** Comentário novo dentro do tempo (`balloonFor`); `onDismiss` o tira ao recolher. */
   balloon?: AdvisorComment | null;
   onDismiss?: (id: string) => void;
   onSeek?: (ms: number) => void;
@@ -39,7 +43,9 @@ export function AdvisorBar({
   const t = useT();
   const openId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const [state, setState] = useState<"bar" | "open">("bar");
+  const [open, setOpen] = useState(false);
+  // Ponteiro ou foco no comentário novo: ele fica, mesmo depois do tempo.
+  const [held, setHeld] = useState<AdvisorComment | null>(null);
   // Só a regra "pesquisa desligada" da linha do motivo lê os tipos; muda junto com o modo.
   const [kinds, setKinds] = useState<readonly string[]>(DEFAULT_KINDS);
   useEffect(() => {
@@ -74,7 +80,8 @@ export function AdvisorBar({
   }
 
   const ask = mode === "ask";
-  const open = state === "open";
+  const fresh = open ? null : (balloon ?? held);
+  const state = open ? "open" : fresh ? "new" : "bar";
   const newest = comments.length ? comments[comments.length - 1] : null;
   const summary = ask
     ? null
@@ -83,15 +90,21 @@ export function AdvisorBar({
       : t("advisor.barNone");
   const why = whyLine(status, mode, kinds);
 
-  const collapse = (event: KeyboardEvent) => {
+  // Recolher (botão, Esc): o comentário novo que estava à vista não volta.
+  const collapse = () => {
+    if (balloon) onDismiss?.(balloon.id);
+    setHeld(null);
+    setOpen(false);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || state === "bar") return;
     event.stopPropagation();
-    setState("bar");
+    collapse();
     toggleRef.current?.focus();
   };
 
   return (
-    <section className="advisor-bar" data-state={state} aria-label={t("advisor.name")} data-tour="advisor" onKeyDown={collapse}>
+    <section className="advisor-bar" data-state={state} aria-label={t("advisor.name")} data-tour="advisor" onKeyDown={onKeyDown}>
       <p className="advisor-bar-line">
         <span className="advisor-bar-name">
           <Icon name="chat" size={16} />
@@ -106,11 +119,26 @@ export function AdvisorBar({
           className="advisor-btn"
           aria-expanded={open}
           aria-controls={openId}
-          onClick={() => setState(open ? "bar" : "open")}
+          onClick={() => (state === "bar" ? setOpen(true) : collapse())}
         >
-          {t(open ? "advisor.collapse" : ask ? "advisor.openAsk" : "advisor.seeAll")}
+          {t(state !== "bar" ? "advisor.collapse" : ask ? "advisor.openAsk" : "advisor.seeAll")}
         </button>
       </p>
+      {fresh ? (
+        <div
+          className="advisor-bar-new"
+          onPointerEnter={() => setHeld(fresh)}
+          onPointerLeave={(event) => {
+            if (!event.currentTarget.contains(document.activeElement)) setHeld(null);
+          }}
+          onFocus={() => setHeld(fresh)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !event.currentTarget.matches(":hover")) setHeld(null);
+          }}
+        >
+          <AdvisorBalloon comment={fresh} where="live" onSeek={onSeek} />
+        </div>
+      ) : null}
       {/* Fica montado quando recolhido: a resposta da pergunta não se perde. */}
       <div id={openId} className="advisor-bar-open">
         <div className="advisor-bar-info">
