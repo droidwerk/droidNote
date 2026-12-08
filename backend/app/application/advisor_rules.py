@@ -33,6 +33,8 @@ PRIORITY = ("time", "fact", "recall", "outside", "question", "suggestion", "task
 TASK_AFTER_MS = 15 * 60_000
 TIME_LEFT_MIN = 10
 QUESTION_WAIT_MS = 40_000
+OUTSIDE_WAIT_MS = 15_000  # advisor 2.6.1 S5.5: a resposta de fora espera menos
+OUTSIDE_ANSWER_WINDOW_MS = 20_000  # e só uma fala logo depois, ligada à pergunta, conta como resposta
 QUESTION_LOOKBACK_MS = 180_000
 QUESTION_MIN_WORDS = 5
 ANSWER_MIN_WORDS = 3
@@ -180,8 +182,26 @@ def _unmentioned(pending: Sequence[TaskItem], segments: Sequence[TranscriptSegme
     return out
 
 
-def _unanswered(inp: RuleInput, *, mine_too: bool):
-    """Perguntas sem resposta há QUESTION_WAIT_MS, da mais nova para a mais velha."""
+def _answers(later: TranscriptSegment, q: TranscriptSegment, window_ms: int | None) -> bool:
+    """Outra pessoa respondeu. Com `window_ms` (resposta de fora, S5.5): começou até window_ms depois da pergunta e
+    divide uma palavra de conteúdo com ela ou tem um número."""
+    if speaker_key(later) == speaker_key(q) or _word_count(later.text) < ANSWER_MIN_WORDS:
+        return False
+    # Fala sem rótulo na mesma fonte não prova que outra pessoa respondeu.
+    if not (later.speaker_id or later.speaker_cluster or later.source != q.source):
+        return False
+    if window_ms is None:
+        return True
+    if later.start_ms - q.end_ms > window_ms:
+        return False
+    asked = content_words(q.text)
+    return any(ch.isdigit() for ch in later.text) or any(
+        _close(word, other) for word in content_words(later.text) for other in asked
+    )
+
+
+def _unanswered(inp: RuleInput, *, mine_too: bool, wait_ms: int = QUESTION_WAIT_MS, answer_ms: int | None = None):
+    """Perguntas sem resposta há `wait_ms`, da mais nova para a mais velha. `answer_ms`: ver _answers."""
     segments = list(inp.segments)
     for index in range(len(segments) - 1, -1, -1):
         q = segments[index]
@@ -191,16 +211,9 @@ def _unanswered(inp: RuleInput, *, mine_too: bool):
         if (inp.mine(q) and not mine_too) or not text.endswith("?") or _word_count(text) < QUESTION_MIN_WORDS:
             continue
         last = re.sub(r"[^\w]", "", text.split()[-1].casefold())
-        if last in TAG_WORDS or inp.now_ms - q.end_ms < QUESTION_WAIT_MS:
+        if last in TAG_WORDS or inp.now_ms - q.end_ms < wait_ms:
             continue
-        asker = speaker_key(q)
-        if any(
-            speaker_key(later) != asker
-            # Fala sem rótulo na mesma fonte não prova que outra pessoa respondeu.
-            and (later.speaker_id or later.speaker_cluster or later.source != q.source)
-            and _word_count(later.text) >= ANSWER_MIN_WORDS
-            for later in segments[index + 1 :]
-        ):
+        if any(_answers(later, q, answer_ms) for later in segments[index + 1 :]):
             continue
         yield q
 
@@ -215,7 +228,7 @@ def _outside(inp: RuleInput) -> Candidate | None:
     """S5: a pergunta sem resposta (a da própria pessoa também) que passa o portão de saída."""
     if inp.outside_path is None or not inp.can_tell_user:
         return None
-    for q in _unanswered(inp, mine_too=True):
+    for q in _unanswered(inp, mine_too=True, wait_ms=OUTSIDE_WAIT_MS, answer_ms=OUTSIDE_ANSWER_WINDOW_MS):
         ask = outbound_question(q.text, lang=q.language or inp.lang, names=inp.names)
         if ask is not None:
             return Candidate("outside", f"outside:{q.id}", {}, q.start_ms, ask=ask)
@@ -464,16 +477,18 @@ _INSIDE = {
         "eu", "me", "mim", "meu", "minha", "meus", "minhas", "comigo", "tu", "te", "ti", "teu", "tua", "teus",
         "tuas", "contigo", "você", "vocês", "nós", "nos", "nosso", "nossa", "nossos", "nossas", "conosco",
         "gente", "seu", "sua", "seus", "suas", "ele", "ela", "eles", "elas", "dele", "dela", "deles", "delas",
-        "lhe", "lhes"
+        "lhe", "lhes", "convosco", "vosso", "vossa", "vossos", "vossas", "consigo"
     ],
     "en": [
         "i", "me", "my", "mine", "you", "your", "yours", "we", "us", "our", "ours", "he", "him", "his", "she",
-        "her", "hers", "they", "them", "their", "theirs"
+        "her", "hers", "they", "them", "their", "theirs", "myself", "yourself", "yourselves", "ourselves",
+        "himself", "herself", "themselves"
     ],
     "es": [
         "yo", "me", "mi", "mis", "mío", "mía", "tú", "tu", "tus", "tuyo", "tuya", "te", "vos", "usted",
         "ustedes", "nosotros", "nosotras", "nos", "nuestro", "nuestra", "nuestros", "nuestras", "vosotros",
-        "él", "ella", "ellos", "ellas", "su", "sus", "suyo", "suya", "le", "les"
+        "él", "ella", "ellos", "ellas", "su", "sus", "suyo", "suya", "le", "les", "vosotras", "vuestro", "vuestra",
+        "vuestros", "vuestras", "consigo", "conmigo", "contigo"
     ],
 }
 _CURRENCY_WORDS = {
@@ -553,16 +568,10 @@ def _names_person(text: str, names: Sequence[str]) -> bool:
 
 
 def _inside(tokens: list[str], lang: str) -> bool:
+    """Palavra da lista, só por igualdade (2.6.1 S5.2): "contrato" não é "contigo", "deletar" não é "dele"."""
     words = _INSIDE[lang]
     exact = {task_key(word) for word in words if word != "él"}  # "él" dobrado é o artigo "el"
-    stems = [task_key(word) for word in words if len(task_key(word)) >= 5]
-    for token in tokens:
-        if token == "él" and "él" in words:
-            return True
-        folded = task_key(token)
-        if folded in exact or any(_same(folded, stem) for stem in stems):
-            return True
-    return False
+    return any((token == "él" and "él" in words) or task_key(token) in exact for token in tokens)
 
 
 def _money(text: str, tokens: list[str], lang: str) -> bool:
@@ -581,24 +590,35 @@ def _money(text: str, tokens: list[str], lang: str) -> bool:
 
 def outbound_question(text: str, *, lang: str, names: Sequence[str]) -> str | None:
     """O texto que pode sair do PC, ou None ("não enviar"). Código, não prompt (spec: Outbound gate)."""
+    return outbound_question_why(text, lang=lang, names=names)[0]
+
+
+def outbound_question_why(text: str, *, lang: str, names: Sequence[str]) -> tuple[str | None, str]:
+    """Como outbound_question, mais o passo que recusou (`gate:*`, para o log e o status; nunca o texto)."""
     line = _TAGS.sub(" ", text)
     line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", line).split())
     lang = _lang(lang)
     if lang not in _INSIDE:
-        return None
-    if _word_count(line) < QUESTION_MIN_WORDS or len(line) > OUTBOUND_MAX:
-        return None
+        return None, "gate:lang"
+    if _word_count(line) < QUESTION_MIN_WORDS:
+        return None, "gate:short"
+    if len(line) > OUTBOUND_MAX:
+        return None, "gate:long"
     if _names_person(line, names):
-        return None
+        return None, "gate:name"
+    if sensitive(line):  # L-15: saúde, religião, política, sindicato... de qualquer das três línguas
+        return None, "gate:person"
     tokens = re.findall(r"[^\W_]+", line.lower())
     if _inside(tokens, lang):
-        return None
+        return None, "gate:inside"
     lowered = line.lower()
-    if "@" in line or "http" in lowered or "www." in lowered or re.search(r"\d{5,}", line):
-        return None
-    if digit_total(line) >= OUTBOUND_DIGITS_MAX or _money(line, tokens, lang):
-        return None
-    return line
+    if "@" in line or "http" in lowered or "www." in lowered:
+        return None, "gate:link"
+    if re.search(r"\d{5,}", line) or digit_total(line) >= OUTBOUND_DIGITS_MAX:
+        return None, "gate:digits"
+    if _money(line, tokens, lang):
+        return None, "gate:money"
+    return line, ""
 
 
 def clean_plain(text: str, *, locale: str, names: Sequence[str]) -> str | None:
