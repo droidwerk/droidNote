@@ -766,8 +766,8 @@ export const pt = {
     openaiPrivacy: "Privacidade da OpenAI",
     moreTitle: "Página completa e contato",
     fullPage: "Página de privacidade completa",
-    contact: "Dúvidas: Issues do repositório",
-    contactNote: "A página de Issues é pública. Não cole nela conteúdo de reuniões, a sua chave nem dados de outras pessoas.",
+    contact: "Tirar dúvidas no GitHub",
+    contactNote: "Essa página do GitHub é pública. Não cole nela conteúdo de reuniões, a sua chave nem dados de outras pessoas.",
     thirdTitle: "Gravação e terceiros",
     thirdBody:
       "O app ouve o microfone e, se ligado, o áudio do sistema. Ele não avisa os outros participantes da chamada. Grave outras pessoas somente com o consentimento adequado.",

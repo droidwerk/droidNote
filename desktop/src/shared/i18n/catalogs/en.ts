@@ -764,8 +764,8 @@ export const en: Messages = {
     openaiPrivacy: "OpenAI privacy",
     moreTitle: "Full page and contact",
     fullPage: "Full privacy page",
-    contact: "Questions: repository Issues",
-    contactNote: "The Issues page is public. Do not paste meeting content, your key or other people's data there.",
+    contact: "Ask on GitHub",
+    contactNote: "That GitHub page is public. Do not paste meeting content, your key or other people's data there.",
     thirdTitle: "Capture and third parties",
     thirdBody:
       "The app listens to the microphone and, if enabled, system audio. It does not notify other call participants. Record other people only with appropriate consent.",
