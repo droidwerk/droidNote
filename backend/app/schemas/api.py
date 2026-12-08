@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StrictBool, StringConstraints
 
 from app.domain.models import (
     ChatImage,
@@ -550,6 +550,15 @@ class AdvisorCommentOut(BaseModel):
     created_at: datetime
     worded: bool = False
     source: AdvisorSourceOut | None = None  # S4: conversa de origem (título e data juntados na leitura)
+    relevant: bool | None = None  # 2.6.1: resposta Sim (true) / Não (false); null = sem resposta
+
+
+class AdvisorRelevantIn(BaseModel):
+    relevant: StrictBool | None  # chave obrigatória; null desfaz; "yes" e 2 são recusados, não convertidos
+
+
+class AdvisorFeedbackResetOut(BaseModel):
+    cleared: int
 
 
 class AdvisorCheckOut(BaseModel):

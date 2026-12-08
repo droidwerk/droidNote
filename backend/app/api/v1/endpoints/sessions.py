@@ -42,6 +42,7 @@ from app.schemas.api import (
     SessionBulkOut,
     SessionCountsOut,
     AdvisorCommentOut,
+    AdvisorRelevantIn,
     SessionDetailOut,
     SessionOut,
     SessionTagsIn,
@@ -632,6 +633,30 @@ async def delete_advisor_comment(session_id: str, comment_id: str, request: Requ
     if not await container.store.delete_advisor_comment(session_id, comment_id):
         raise _missing(request)
     await container.bus.publish({"type": "advisor", "session_id": session_id, "removed": [comment_id]})
+
+
+@router.put("/{session_id}/advisor/{comment_id}/relevant", response_model=AdvisorCommentOut)
+async def set_advisor_relevant(
+    session_id: str, comment_id: str, payload: AdvisorRelevantIn, request: Request
+) -> AdvisorCommentOut:
+    """Sim / Não / desfaz (null). Só um comentário visível desta sessão: escondido pela fonte na lixeira dá 404."""
+    container = get_container(request.app)
+    try:
+        await container.sessions.get(session_id)
+    except KeyError:
+        raise _missing(request) from None
+    if not any(item.id == comment_id for item in await container.store.list_advisor_comments(session_id)):
+        raise _missing(request)
+    await container.store.set_advisor_relevance(session_id, comment_id, payload.relevant)
+    comment = next((item for item in await container.store.list_advisor_comments(session_id) if item.id == comment_id),
+                   None)
+    if comment is None:  # apagado entre as duas leituras
+        raise _missing(request)
+    if container.advisor is not None:
+        container.advisor.feedback_changed()
+    out = comment_out(comment)
+    await container.bus.publish({"type": "advisor", "session_id": session_id, "silent": True, "comment": out})
+    return AdvisorCommentOut(**out)
 
 
 @router.delete("/{session_id}/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)

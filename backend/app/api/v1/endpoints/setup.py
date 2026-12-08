@@ -8,6 +8,7 @@ from app.api.v1.deps import get_container
 from app.application.setup import advisor_mode
 from app.core.security import verify_token
 from app.schemas.api import (
+    AdvisorFeedbackResetOut,
     BootstrapIn,
     DisclaimerIn,
     ModelsCatalogOut,
@@ -126,6 +127,17 @@ async def put_settings(payload: SettingsIn, request: Request) -> SettingsOut:
         # As duas janelas (principal e cápsula) seguem o modo sem recarregar.
         await container.bus.publish({"type": "advisor", "mode": payload.advisor_mode})
     return await container.setup.settings_out()
+
+
+@router.delete("/advisor/feedback", response_model=AdvisorFeedbackResetOut)
+async def reset_advisor_feedback(request: Request) -> AdvisorFeedbackResetOut:
+    """Apaga só as respostas Sim/Não; os comentários ficam. Não mexe nos tetos de custo (advisor_usage)."""
+    container = get_container(request.app)
+    cleared = await container.store.clear_advisor_feedback()
+    if container.advisor is not None:
+        container.advisor.feedback_changed()  # antes da resposta: o próximo tique já lê vazio (legal L-7)
+    await container.bus.publish({"type": "advisor", "feedback_reset": True})
+    return AdvisorFeedbackResetOut(cleared=cleared)
 
 
 @router.post("/test-key", response_model=TestKeyOut)
