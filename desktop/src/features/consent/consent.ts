@@ -15,7 +15,7 @@ export async function copyConsent(t: TranslateFn): Promise<boolean> {
     const settings = await api.getSettings();
     custom = settings.consent_message ?? "";
     cloud = settings.provider === "openai";
-    advisor = noticeKey(modeFrom(settings.advisor_mode), settings.provider, settings.advisor_web === true);
+    advisor = noticeKey(modeFrom(settings.advisor_mode), settings.advisor_available, settings.advisor_web === true);
   } catch {
     /* sem backend: usa o padrão */
   }

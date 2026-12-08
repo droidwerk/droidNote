@@ -7,13 +7,18 @@ import { test } from "node:test";
 import {
   ADVISOR_KINDS,
   DEFAULT_KINDS,
+  NEED_LINE,
+  availableFrom,
   balloonActions,
   balloonFor,
+  capsuleComments,
   capsuleText,
+  commentActions,
   commentFrom,
   consentText,
   dropComments,
   focusAfterDelete,
+  kindMeta,
   mergeComments,
   modeFrom,
   noticeKey,
@@ -23,20 +28,37 @@ import {
   shownMode,
   sourceLabel,
   sourceLink,
+  statusFrom,
   unseenCount,
   webSwitch,
+  whyLine,
+  withRelevant,
 } from "./advisorRules.ts";
 
 const t = (key) => key;
 
-test("C6 noticeKey: desligado não acrescenta nada; nuvem com OpenAI", () => {
-  assert.equal(noticeKey("off", "neste_pc"), null);
-  assert.equal(noticeKey("off", "openai"), null);
-  assert.equal(noticeKey("ask", "neste_pc"), "consent.advisor");
-  assert.equal(noticeKey("ask", "openai"), "consent.advisorCloud");
-  assert.equal(noticeKey("auto", "openai"), "consent.advisorCloud");
-  assert.equal(noticeKey("quiet", "openai"), "consent.advisorCloud");
-  assert.equal(noticeKey("auto", undefined), "consent.advisor", "sem motor conhecido: local");
+const LANGS = ["pt", "en", "es", "de", "fr", "it", "ru"];
+const CATALOGS = Object.fromEntries(
+  await Promise.all(LANGS.map(async (l) => [l, (await import(`../../shared/i18n/catalogs/${l}.ts`))[l]])),
+);
+const at = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+const flat = (obj, prefix = "") =>
+  Object.entries(obj ?? {}).flatMap(([k, v]) => (typeof v === "string" ? [[prefix + k, v]] : flat(v, `${prefix}${k}.`)));
+
+test("C6 / F-62 noticeKey: só com o código ok; nunca consent.advisor", () => {
+  for (const mode of ["ask", "quiet", "auto"]) assert.equal(noticeKey(mode, "ok"), "consent.advisorCloud", mode);
+  assert.equal(noticeKey("quiet", "ok", true), "consent.advisorCloudWeb");
+  assert.equal(noticeKey("auto", "ok", true), "consent.advisorCloudWeb");
+  assert.equal(noticeKey("ask", "ok", true), "consent.advisorCloud");
+  assert.equal(noticeKey("off", "ok"), null);
+  assert.equal(noticeKey("off", "ok", true), null);
+  for (const mode of ["off", "ask", "quiet", "auto"]) {
+    for (const code of ["needs_openai", "needs_key", "needs_notice", undefined, null, "openai", "OK"]) {
+      for (const web of [false, true]) assert.equal(noticeKey(mode, code, web), null, `${mode} ${code} ${web}`);
+    }
+  }
+  // Aviso próprio com a frase do Conselheiro no fim (consentText não mudou).
+  assert.equal(consentText("Meu aviso.", t, true, noticeKey("quiet", "ok")), "Meu aviso. consent.advisorCloud");
 });
 
 test("C7 consentText: linha do Conselheiro depois do aviso, também do aviso próprio", () => {
@@ -125,7 +147,10 @@ test("C32 unseenCount: só da regra, depois do visto, em auto", () => {
 
 test("commentFrom: só aceita a forma do backend", () => {
   const ok = c("a", 1);
-  assert.deepEqual(commentFrom(ok), { ...ok, source: null });
+  assert.deepEqual(commentFrom(ok), { ...ok, source: null, relevant: null });
+  assert.equal(commentFrom({ ...ok, relevant: true }).relevant, true);
+  assert.equal(commentFrom({ ...ok, relevant: false }).relevant, false);
+  for (const odd of [1, "true", {}, undefined]) assert.equal(commentFrom({ ...ok, relevant: odd }).relevant, null, String(odd));
   assert.equal(commentFrom({ ...ok, seek_ms: undefined }).seek_ms, null);
   for (const bad of [null, "x", { ...ok, id: 1 }, { ...ok, text: null }, { ...ok, at_ms: "1" }, { ...ok, created_at: 5 }, { ...ok, kind: undefined }]) {
     assert.equal(commentFrom(bad), null, JSON.stringify(bad));
@@ -180,9 +205,111 @@ test("S4 commentFrom guarda a fonte e descarta forma estranha", () => {
   assert.equal(commentFrom({ ...recall, source: { kind: 3 } }).source, null);
 });
 
-test("C34 sete tipos na S5: resposta de fora ligada por padrão", () => {
-  assert.deepEqual(ADVISOR_KINDS, ["task", "time", "question", "talk_time", "recall", "fact", "outside"]);
-  assert.deepEqual(DEFAULT_KINDS, ["task", "time", "question", "recall", "fact", "outside"]);
+test("C34 oito tipos: sugestão ligada por padrão, depois da pergunta", () => {
+  assert.deepEqual(ADVISOR_KINDS, ["task", "time", "question", "suggestion", "talk_time", "recall", "fact", "outside"]);
+  assert.deepEqual(DEFAULT_KINDS, ["task", "time", "question", "suggestion", "recall", "fact", "outside"]);
+});
+
+const TOKENS = ["--ok", "--accent-text", "--warn", "--text-soft", "--info", "--danger"];
+
+test("F-42 kindMeta: ícone e token para os 8 tipos; desconhecido = pergunta neutra", () => {
+  for (const kind of ADVISOR_KINDS) {
+    const meta = kindMeta(kind);
+    assert.ok(meta.icon, kind);
+    assert.ok(TOKENS.includes(meta.color), kind);
+  }
+  assert.deepEqual(kindMeta("suggestion"), { icon: "spark", color: "--accent-text" });
+  assert.deepEqual(kindMeta("nova"), { icon: "help", color: "--text-soft" });
+  assert.deepEqual(kindMeta("toString"), { icon: "help", color: "--text-soft" });
+  const css = readFileSync(new URL("../../shared/styles/tokens.css", import.meta.url), "utf8");
+  for (const token of TOKENS) assert.match(css, new RegExp(`${token}:`), token);
+});
+
+test("F-42 kindMeta: o ícone existe em Icon.tsx", { todo: "clock e differ entram no Icon.tsx na FE-4" }, () => {
+  const icons = readFileSync(new URL("../../shared/ui/Icon.tsx", import.meta.url), "utf8");
+  for (const kind of ADVISOR_KINDS) assert.match(icons, new RegExp(`\\n  ${kindMeta(kind).icon}: `), kind);
+});
+
+test("F-36 availableFrom: os quatro códigos passam; o resto vale needs_openai", () => {
+  for (const code of ["ok", "needs_openai", "needs_key", "needs_notice"]) assert.equal(availableFrom(code), code);
+  for (const odd of [undefined, null, 1, "", "OK", {}, "needs_x"]) assert.equal(availableFrom(odd), "needs_openai", String(odd));
+  assert.deepEqual(NEED_LINE, { needs_openai: "advisor.need_openai", needs_key: "advisor.need_key", needs_notice: "advisor.need_notice" });
+});
+
+const status = (over = {}) => ({ available: "ok", web: "on", last: null, counts: {}, caps: {}, ...over });
+const lastCode = (code) => status({ last: { kind: "outside", code, at_ms: 767000 } });
+
+test("F-38 whyLine: um código por linha da tabela; fora dela, nada", () => {
+  const table = {
+    "skipped:asr_busy": "busy", "skipped:chat_active": "busy", "skipped:lang": "lang", "gate:lang": "lang",
+    "capped:calls": "capMeeting", "check:capped": "capMeeting", "capped:suggest": "capMeeting", "capped:day": "capDay",
+    "capped:web_session": "capWebMeeting", "capped:web_day": "capWebDay", "capped:fails": "fails",
+    "gate:short": "gateSize", "gate:long": "gateSize", "gate:name": "gateName", "gate:inside": "gateInside",
+    "gate:link": "gateData", "gate:digits": "gateData", "gate:money": "gateData",
+    timeout: "timeout", "check:timeout": "timeout", error: "error", "check:error": "error",
+    "filtered:no_source": "noSource", "filtered:no_cite": "noSource",
+    "filtered:no_text": "refused", "filtered:sentinel": "refused", "filtered:clean": "refused", "filtered:json": "refused",
+    "filtered:declined": "refused", "check:json": "refused", "suggest:json": "refused", "suggest:clean": "refused",
+    "suggest:ungrounded": "refused", stale: "stale", "suggest:stale": "stale",
+    "check:different": "otherSubject", "check:generic": "otherSubject", "check:not_useful": "otherSubject", "check:none": "otherSubject",
+    "check:person": "person", "gate:person": "person", "suggest:silence": "noSuggestion", "suggest:repeat": "repeat",
+  };
+  for (const [code, key] of Object.entries(table)) {
+    assert.deepEqual(whyLine(lastCode(code), "auto", ["outside"]), { key: `advisor.why.${key}`, atMs: 767000 }, code);
+    assert.equal(typeof at(CATALOGS.pt, `advisor.why.${key}`), "string", key);
+  }
+  for (const code of ["shown", "check:ok", "gate:generic", "gate:no_match", "novo:codigo", "Pergunta sobre o contrato do cliente", "toString"]) {
+    assert.equal(whyLine(lastCode(code), "auto", ["outside"]), null, code);
+  }
+  const webOff = { key: "advisor.why.webOff", atMs: null };
+  assert.deepEqual(whyLine(status({ web: "off" }), "auto", ["outside"]), webOff);
+  assert.deepEqual(whyLine(status({ web: "off" }), "quiet", ["outside"]), webOff);
+  assert.equal(whyLine(status({ web: "off" }), "ask", ["outside"]), null);
+  assert.equal(whyLine(status({ web: "off" }), "auto", ["question"]), null);
+  assert.deepEqual(whyLine(status({ web: "off", last: { kind: "outside", code: "shown", at_ms: 1 } }), "auto", ["outside"]), webOff);
+});
+
+test("F-39 statusFrom: só as chaves de S5.6, só códigos e números", () => {
+  const raw = {
+    available: "ok",
+    web: "on",
+    last: { kind: "outside", code: "gate:name", at_ms: 5, question: "Qual o prazo do contrato?" },
+    counts: { check: 2, suggest: 1, day: 9, person: 3, note: "texto" },
+    caps: { check: 40, web_day: 20, extra: 1 },
+    title: "Reunião com cliente",
+    answer: "texto da resposta",
+  };
+  const out = statusFrom(raw);
+  assert.deepEqual(out, {
+    available: "ok",
+    web: "on",
+    last: { kind: "outside", code: "gate:name", at_ms: 5 },
+    counts: { check: 2, suggest: 1, day: 9 },
+    caps: { check: 40, web_day: 20 },
+  });
+  const json = JSON.stringify(out);
+  for (const leak of ["contrato", "cliente", "texto", "person", "extra"]) assert.ok(!json.includes(leak), leak);
+  assert.deepEqual(statusFrom(undefined), { available: "needs_openai", web: "off", last: null, counts: {}, caps: {} });
+  assert.equal(statusFrom({ last: { kind: "x", code: "c", at_ms: 1 } }).last, null);
+  assert.equal(statusFrom({ last: { kind: "recall", code: 5, at_ms: 1 } }).last, null);
+});
+
+test("F-27 withRelevant: muda só a linha do id", () => {
+  const list = [c("a", 1), c("b", 2)];
+  for (const value of [true, false, null]) {
+    const next = withRelevant(list, "a", value);
+    assert.equal(next[0].relevant, value);
+    assert.equal(next[1], list[1], "as outras linhas são os mesmos objetos");
+    assert.equal(list[0].relevant, undefined, "a lista de entrada não muda");
+  }
+  assert.equal(withRelevant(list, "x", true), list);
+});
+
+test("F-69 capsuleComments: sem sugestão, na mesma ordem", () => {
+  const list = [c("a", 1), c("s", 2, { kind: "suggestion" }), c("b", 3, { kind: "recall" })];
+  assert.deepEqual(capsuleComments(list).map((x) => x.id), ["a", "b"]);
+  const plainList = [c("a", 1), c("b", 2)];
+  assert.equal(capsuleComments(plainList), plainList);
 });
 
 test("C61 (a) outsideNote: as seis linhas da tabela de outside_path", () => {
@@ -204,13 +331,21 @@ test("C61 (b) webSwitch: local, OpenAI sem chave ou aviso, pronto", () => {
   assert.equal(webSwitch(undefined, false), "local");
 });
 
-test("C61 (c) noticeKey com a pesquisa: só OpenAI, só auto e quiet", () => {
-  assert.equal(noticeKey("auto", "openai", true), "consent.advisorCloudWeb");
-  assert.equal(noticeKey("quiet", "openai", true), "consent.advisorCloudWeb");
-  assert.equal(noticeKey("ask", "openai", true), "consent.advisorCloud");
-  assert.equal(noticeKey("auto", "neste_pc", true), "consent.advisor");
-  assert.equal(noticeKey("off", "openai", true), null);
-  assert.equal(noticeKey("auto", "openai", false), "consent.advisorCloud");
+test("F-3 commentActions: no máximo uma ação principal; o resto em Mais", () => {
+  const sugg = { ...plain, id: "s1", kind: "suggestion", seek_ms: 4000 };
+  const rows = [
+    [plain, "main", { primary: "goTo", more: ["delete"] }],
+    [{ ...plain, seek_ms: null }, "main", { primary: null, more: ["delete"] }],
+    [plain, "capsule", { primary: null, more: [] }],
+    [recall, "main", { primary: "goTo", more: ["openSource", "delete"] }],
+    [{ ...recall, seek_ms: null }, "main", { primary: "openSource", more: ["delete"] }],
+    [recall, "capsule", { primary: null, more: [] }],
+    [web, "main", { primary: "sourceWeb", more: ["delete"] }],
+    [web, "capsule", { primary: "sourceWeb", more: [] }],
+    [{ ...web, source: { kind: "web", url: "http://inseguro.example.com" } }, "main", { primary: "goTo", more: ["delete"] }],
+    [sugg, "main", { primary: "goTo", more: ["delete"] }],
+  ];
+  for (const [comment, where, expected] of rows) assert.deepEqual(commentActions(comment, where), expected, `${comment.id} ${where}`);
 });
 
 test("C61 (d) sourceLink concorda com safe_url em cada linha do fixture", () => {
@@ -261,15 +396,7 @@ test("polish 2: apagar a última linha devolve null (foco no pai), senão a vizi
   assert.equal(focusAfterDelete(["a", "b"], "x"), null);
 });
 
-// 2.6.1, catálogos (frontend.md F8, F9; legal L-1 a L-10, Rodada 2).
-const LANGS = ["pt", "en", "es", "de", "fr", "it", "ru"];
-const CATALOGS = Object.fromEntries(
-  await Promise.all(LANGS.map(async (l) => [l, (await import(`../../shared/i18n/catalogs/${l}.ts`))[l]])),
-);
-const at = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
-const flat = (obj, prefix = "") =>
-  Object.entries(obj ?? {}).flatMap(([k, v]) => (typeof v === "string" ? [[prefix + k, v]] : flat(v, `${prefix}${k}.`)));
-
+// 2.6.1, catálogos (frontend.md F8, F9; legal L-1 a L-10, Rodada 2). Carregados no topo do arquivo.
 // Fonte do texto pt: frontend.md F6, F8, F9 (caractere por caractere).
 const PT = {
   "advisor.kind_suggestion": "Sugestão para esta conversa",

@@ -1,6 +1,7 @@
 // Regras puras do Conselheiro. Só imports de tipo: `node --test` carrega este arquivo.
-import type { AdvisorComment, AdvisorKind, AdvisorSource } from "../../shared/api/types";
+import type { AdvisorAvailable, AdvisorComment, AdvisorKind, AdvisorSource, AdvisorStatus } from "../../shared/api/types";
 import type { TranslateFn } from "../../shared/i18n/I18nProvider";
+import type { MessagePath } from "../../shared/i18n/types";
 
 export type AdvisorMode = "off" | "ask" | "auto" | "quiet";
 export type NoticeKey = "consent.advisor" | "consent.advisorCloud" | "consent.advisorCloudWeb";
@@ -23,11 +24,25 @@ export function consentText(
   return advisorKey ? `${base} ${t(advisorKey)}` : base;
 }
 
-/** Frase que o aviso ganha: nenhuma desligado; com o motor da OpenAI, a da nuvem.
- *  `web` (Pesquisar na internet) só conta com a OpenAI e nos modos que comentam sozinhos. */
-export function noticeKey(mode: AdvisorMode, provider: string | null | undefined, web = false): NoticeKey | null {
-  if (mode === "off") return null;
-  if (provider !== "openai") return "consent.advisor";
+const AVAILABLE: readonly AdvisorAvailable[] = ["ok", "needs_openai", "needs_key", "needs_notice"];
+
+/** Disponibilidade vinda do backend: ausente, null ou desconhecida vale "needs_openai" (fecha, como o backend). */
+export function availableFrom(value: unknown): AdvisorAvailable {
+  return AVAILABLE.includes(value as AdvisorAvailable) ? (value as AdvisorAvailable) : "needs_openai";
+}
+
+/** Código needs_* para a linha da tela: uma tabela, nunca montagem de chave (build-order, decisão 7). */
+export const NEED_LINE = {
+  needs_openai: "advisor.need_openai",
+  needs_key: "advisor.need_key",
+  needs_notice: "advisor.need_notice",
+} as const satisfies Record<Exclude<AdvisorAvailable, "ok">, string>;
+
+/** Frase que o aviso ganha: nenhuma desligado ou indisponível; senão a da nuvem.
+ *  `available` passa por availableFrom (fecha no desconhecido). `web` (Pesquisar na internet) só conta nos
+ *  modos que comentam sozinhos. Nunca devolve consent.advisor. */
+export function noticeKey(mode: AdvisorMode, available: unknown, web = false): NoticeKey | null {
+  if (mode === "off" || availableFrom(available) !== "ok") return null;
   return web && (mode === "auto" || mode === "quiet") ? "consent.advisorCloudWeb" : "consent.advisorCloud";
 }
 
@@ -82,12 +97,134 @@ export function refusedAsk(
   return { answer: before, question: typed ? question : "" };
 }
 
-/** Tipos da S5, na ordem da tela. "Você falando há muito tempo" vem desligado. */
-export const ADVISOR_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "talk_time", "recall", "fact", "outside"];
-export const DEFAULT_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "recall", "fact", "outside"];
+/** Tipos na ordem da tela; a sugestão vem logo depois da pergunta. "Você falando há muito tempo" vem desligado. */
+export const ADVISOR_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "suggestion", "talk_time", "recall", "fact", "outside"];
+export const DEFAULT_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "suggestion", "recall", "fact", "outside"];
 
-/** Tipos que respondem com uma fonte ou um trecho: o balão diz o nome do tipo antes do texto. */
-export const ANSWER_KINDS: readonly string[] = ["recall", "fact", "outside"];
+/** Tipos que respondem com uma fonte, um trecho ou uma sugestão: o balão diz o nome do tipo antes do texto. */
+export const ANSWER_KINDS: readonly string[] = ["recall", "fact", "outside", "suggestion"];
+
+/** Ícone (nome de Icon.tsx) e cor (token) de cada tipo; tipo desconhecido = o da pergunta, cor neutra. */
+const KIND_META: Record<AdvisorKind, { icon: string; color: string }> = {
+  task: { icon: "tasks", color: "--ok" },
+  time: { icon: "clock", color: "--accent-text" },
+  question: { icon: "help", color: "--warn" },
+  talk_time: { icon: "mic", color: "--text-soft" },
+  recall: { icon: "memory", color: "--info" },
+  fact: { icon: "differ", color: "--danger" },
+  outside: { icon: "search", color: "--info" },
+  suggestion: { icon: "spark", color: "--accent-text" },
+};
+
+export function kindMeta(kind: string): { icon: string; color: string } {
+  return Object.prototype.hasOwnProperty.call(KIND_META, kind) ? KIND_META[kind as AdvisorKind] : { icon: "help", color: "--text-soft" };
+}
+
+/** Na bolha sobre a chamada não entra sugestão (CEO D10): nem cartão, nem lista, nem contagem. */
+export function capsuleComments(list: AdvisorComment[]): AdvisorComment[] {
+  return list.some((item) => item.kind === "suggestion") ? list.filter((item) => item.kind !== "suggestion") : list;
+}
+
+/** Resposta Sim/Não aplicada na hora (otimista): só a linha do id muda. */
+export function withRelevant(list: AdvisorComment[], id: string, relevant: boolean | null): AdvisorComment[] {
+  return list.some((item) => item.id === id) ? list.map((item) => (item.id === id ? { ...item, relevant } : item)) : list;
+}
+
+export type CommentAction = "goTo" | "openSource" | "sourceWeb" | "delete";
+
+/** Uma ação principal por comentário; as outras ficam em "Mais". A bolha nunca tem Ir, Abrir reunião ou Apagar. */
+export function commentActions(comment: AdvisorComment, where: "main" | "capsule"): { primary: CommentAction | null; more: CommentAction[] } {
+  const main = where === "main";
+  const web = sourceLink(comment.source) !== null;
+  const meeting = main && Boolean(comment.source?.session_id);
+  const primary: CommentAction | null = web ? "sourceWeb" : main && comment.seek_ms !== null ? "goTo" : meeting ? "openSource" : null;
+  const more: CommentAction[] = [];
+  if (meeting && primary !== "openSource") more.push("openSource");
+  if (main) more.push("delete");
+  return { primary, more };
+}
+
+const COUNT_KEYS = ["check", "suggest", "outside", "web_session", "web_day", "day"] as const;
+const LAST_KINDS = ["outside", "recall", "fact", "suggestion"];
+
+function countsFrom(value: unknown): Record<string, number> {
+  const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  for (const key of COUNT_KEYS) if (typeof v[key] === "number") out[key] = v[key] as number;
+  return out;
+}
+
+/** Objeto de status do backend (S5.6): só as chaves conhecidas, só códigos e números. */
+export function statusFrom(value: unknown): AdvisorStatus {
+  const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const last = v.last as Record<string, unknown> | null | undefined;
+  const lastOk = last && typeof last === "object" && LAST_KINDS.includes(last.kind as string) && typeof last.code === "string" && typeof last.at_ms === "number";
+  return {
+    available: availableFrom(v.available),
+    web: v.web === "on" ? "on" : "off",
+    last: lastOk ? { kind: last.kind as string, code: last.code as string, at_ms: last.at_ms as number } : null,
+    counts: countsFrom(v.counts),
+    caps: countsFrom(v.caps),
+  };
+}
+
+export type WhyKey = Extract<MessagePath, `advisor.why.${string}`>;
+
+/** Código de resultado para a linha "por que ficou quieto" (frontend.md F6). Código fora da tabela: nada. */
+const WHY: Record<string, WhyKey> = {
+  "skipped:asr_busy": "advisor.why.busy",
+  "skipped:chat_active": "advisor.why.busy",
+  "skipped:lang": "advisor.why.lang",
+  "gate:lang": "advisor.why.lang",
+  "capped:calls": "advisor.why.capMeeting",
+  "check:capped": "advisor.why.capMeeting",
+  // ponytail: capped:suggest (build-order R-9) usa a linha do limite da reunião até ganhar texto próprio.
+  "capped:suggest": "advisor.why.capMeeting",
+  "capped:day": "advisor.why.capDay",
+  "capped:web_session": "advisor.why.capWebMeeting",
+  "capped:web_day": "advisor.why.capWebDay",
+  "capped:fails": "advisor.why.fails",
+  "gate:short": "advisor.why.gateSize",
+  "gate:long": "advisor.why.gateSize",
+  "gate:name": "advisor.why.gateName",
+  "gate:inside": "advisor.why.gateInside",
+  "gate:link": "advisor.why.gateData",
+  "gate:digits": "advisor.why.gateData",
+  "gate:money": "advisor.why.gateData",
+  timeout: "advisor.why.timeout",
+  "check:timeout": "advisor.why.timeout",
+  error: "advisor.why.error",
+  "check:error": "advisor.why.error",
+  "filtered:no_source": "advisor.why.noSource",
+  "filtered:no_cite": "advisor.why.noSource",
+  "filtered:no_text": "advisor.why.refused",
+  "filtered:sentinel": "advisor.why.refused",
+  "filtered:clean": "advisor.why.refused",
+  "filtered:json": "advisor.why.refused",
+  "filtered:declined": "advisor.why.refused",
+  "check:json": "advisor.why.refused",
+  "suggest:json": "advisor.why.refused",
+  "suggest:clean": "advisor.why.refused",
+  "suggest:ungrounded": "advisor.why.refused",
+  stale: "advisor.why.stale",
+  "suggest:stale": "advisor.why.stale",
+  "check:different": "advisor.why.otherSubject",
+  "check:generic": "advisor.why.otherSubject",
+  "check:not_useful": "advisor.why.otherSubject",
+  "check:none": "advisor.why.otherSubject",
+  "check:person": "advisor.why.person",
+  "gate:person": "advisor.why.person",
+  "suggest:silence": "advisor.why.noSuggestion",
+  "suggest:repeat": "advisor.why.repeat",
+};
+
+export function whyLine(status: AdvisorStatus, mode: AdvisorMode, kinds: readonly string[]): { key: WhyKey; atMs: number | null } | null {
+  const last = status.last;
+  const key = last && Object.prototype.hasOwnProperty.call(WHY, last.code) ? WHY[last.code] : undefined;
+  if (last && key) return { key, atMs: last.at_ms };
+  if (status.web === "off" && (mode === "auto" || mode === "quiet") && kinds.includes("outside")) return { key: "advisor.why.webOff", atMs: null };
+  return null;
+}
 
 function sourceFrom(value: unknown): AdvisorSource | null {
   const v = value as Partial<AdvisorSource> | null;
@@ -165,7 +302,12 @@ export function commentFrom(value: unknown): AdvisorComment | null {
   if (!v || typeof v !== "object") return null;
   const strings = [v.id, v.session_id, v.kind, v.text, v.origin, v.created_at];
   if (strings.some((item) => typeof item !== "string") || typeof v.at_ms !== "number") return null;
-  return { ...(v as AdvisorComment), seek_ms: typeof v.seek_ms === "number" ? v.seek_ms : null, source: sourceFrom(v.source) };
+  return {
+    ...(v as AdvisorComment),
+    seek_ms: typeof v.seek_ms === "number" ? v.seek_ms : null,
+    source: sourceFrom(v.source),
+    relevant: typeof v.relevant === "boolean" ? v.relevant : null,
+  };
 }
 
 /** Junta por id (o que chega substitui) e ordena por at_ms. */

@@ -364,6 +364,8 @@ export interface Settings {
   calendar_record_busy?: boolean;
   /** Conselheiro: ausente vale "off" (backend antigo ou instalação nova). */
   advisor_mode?: "off" | "ask" | "auto" | "quiet";
+  /** Pode comentar? Lido por availableFrom: ausente ou desconhecido vale "needs_openai". */
+  advisor_available?: AdvisorAvailable;
   /** Modelo local ao lado da transcrição pesa neste PC (só leitura). */
   advisor_heavy?: boolean;
   /** Tipos de comentário ligados; ausente vale task, time e question. */
@@ -382,7 +384,18 @@ export interface Settings {
   advisor_length?: "short" | "normal";
 }
 
-export type AdvisorKind = "task" | "time" | "question" | "talk_time" | "recall" | "fact" | "outside";
+export type AdvisorKind = "task" | "time" | "question" | "talk_time" | "recall" | "fact" | "outside" | "suggestion";
+
+export type AdvisorAvailable = "ok" | "needs_openai" | "needs_key" | "needs_notice";
+
+/** Status do Conselheiro (AdvisorStatusOut): só códigos e números, nunca texto de reunião. */
+export interface AdvisorStatus {
+  available: AdvisorAvailable;
+  web: "on" | "off";
+  last: { kind: string; code: string; at_ms: number } | null;
+  counts: Record<string, number>;
+  caps: Record<string, number>;
+}
 
 /** Comentário do Conselheiro (AdvisorCommentOut). O texto é sempre texto puro. */
 export interface AdvisorComment {
@@ -397,6 +410,8 @@ export interface AdvisorComment {
   worded?: boolean;
   /** S4: outra reunião (decisão, ata, tarefa, fala) ou, na S5, a web. Null nos tipos sem fonte. */
   source?: AdvisorSource | null;
+  /** "Comentário relevante?": true Sim, false Não, null sem resposta. */
+  relevant?: boolean | null;
 }
 
 export interface AdvisorSource {
