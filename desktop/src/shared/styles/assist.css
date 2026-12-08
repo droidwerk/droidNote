@@ -517,18 +517,19 @@
 }
 
 /* ------------------------------------------------------------ Conselheiro */
+/* Espaços só dos tokens --s-1 a --s-6 (mais 0, auto, 2px do ícone e 18px do .panel-head): teste F-22. */
 
-/* Faixa no fim do painel lateral da gravação: uma linha com texto e um botão de texto. */
+/* Faixa no fim do painel lateral da gravação (sai com a barra nova, FE-5a). */
 .advisor-strip {
   flex: none;
   display: grid;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
   border-top: 1px solid var(--line);
 }
 
 .workspace.is-ai-first > .side-panel > .advisor-strip {
-  padding-inline: 20px;
+  padding-inline: var(--s-5);
 }
 
 /* Resposta longa rola dentro da faixa e não empurra o painel. */
@@ -541,7 +542,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 10px;
+  gap: 2px var(--s-2);
   margin: 0;
   color: var(--muted);
   font-size: 12.5px;
@@ -549,7 +550,7 @@
 }
 
 .mini-pane .advisor-line {
-  margin-top: 10px;
+  margin-top: var(--s-2);
 }
 
 .advisor-lead {
@@ -561,14 +562,49 @@
 
 .advisor-modes {
   display: grid;
-  gap: 12px;
+  gap: var(--s-3);
 }
 
-/* Balão e lista: texto puro, o tempo em mono, ações como botões de texto. */
+/* Botão do Conselheiro: borda de 1px, nunca sublinhado; o principal é cheio. */
+.advisor-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: 500 12.5px/1.2 var(--font-body);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.advisor-btn:hover {
+  background: var(--surface-3);
+}
+
+.advisor-btn.is-primary {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: #fff;
+}
+
+.advisor-btn.is-primary:hover {
+  background: var(--accent-fill-hi);
+}
+
+.advisor-btn.is-danger {
+  color: var(--danger);
+}
+
+/* Balão: texto puro e inteiro, o tempo em mono. */
 .advisor-balloon {
   display: grid;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
   border: 1px solid var(--accent-line);
   border-radius: var(--r-md);
   background: var(--accent-soft);
@@ -577,7 +613,7 @@
 .advisor-meta {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--s-2);
   margin: 0;
   color: var(--muted);
   font-size: 12px;
@@ -610,73 +646,43 @@ button.advisor-balloon-text {
   cursor: pointer;
 }
 
-/* Nome do tipo antes de um trecho ou resposta: uma linha. */
+/* Nome do tipo antes de um trecho ou resposta: quebra a linha, nunca corta. */
 .advisor-kind {
   margin: 0;
-  overflow: hidden;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
-/* Reunião de origem: o título quebra em até 2 linhas antes das reticências; a data e o link ficam à vista. */
+/* Origem como texto ("Da reunião ..."): o título inteiro quebra a linha. */
 .advisor-source {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 5px;
+  gap: 0 var(--s-2);
   min-width: 0;
   margin: 0;
   color: var(--muted);
   font-size: 12px;
-  white-space: nowrap;
-}
-
-.advisor-source-title {
-  display: -webkit-box;
-  min-width: 0;
-  overflow: hidden;
-  white-space: normal;
   overflow-wrap: anywhere;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
-.advisor-source-date {
-  flex: none;
-}
-
-.advisor-source .mini-link {
-  flex: none;
-  margin-left: 6px;
+/* Fonte da web: o único botão sublinhado do Conselheiro; o nome do site inteiro. */
+.advisor-source.is-web .mini-link {
+  min-width: 0;
+  text-align: left;
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-/* Fonte da web: o nome do site inteiro, quebrando a linha; nunca reticências. */
-.advisor-source.is-web {
-  white-space: normal;
-}
-
-.advisor-source.is-web .mini-link {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-left: 0;
-  text-align: left;
   overflow-wrap: anywhere;
 }
 
 .advisor-acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  align-items: center;
+  gap: var(--s-2);
   margin: 0;
-}
-
-.advisor-acts .mini-link {
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 .mini-link.is-danger {
@@ -685,20 +691,100 @@ button.advisor-balloon-text {
 
 .advisor-list {
   display: grid;
-  gap: 8px;
+  gap: var(--s-2);
 }
 
 .advisor-list ul {
   display: grid;
-  gap: 10px;
+  gap: var(--s-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.advisor-list li {
+/* Grade única de toda linha do Conselheiro: [hora] 64px [ícone] 16px [corpo]. A hora tem a mesma caixa
+ *  sendo texto ou o botão "Ir para o trecho": os dígitos começam no mesmo x. */
+.advisor-row {
   display: grid;
-  gap: 3px;
+  grid-template-columns: 64px 16px minmax(0, 1fr);
+  column-gap: var(--s-2);
+  align-items: baseline;
+  padding-block: var(--s-2);
+}
+
+.advisor-row > .advisor-time {
+  grid-column: 1;
+  grid-row: 1;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 64px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.advisor-row > button.advisor-time {
+  border-color: var(--line-strong);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+
+span.advisor-time {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* O rótulo do tipo some como caixa: ícone na coluna 2, nome na 3. */
+.advisor-row > .kind-label {
+  display: contents;
+}
+
+.advisor-row .kind-icon {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  margin-top: 2px;
+}
+
+.advisor-row .kind-name {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.advisor-row > :not(.advisor-time):not(.kind-label) {
+  grid-column: 3;
+}
+
+.advisor-row > .advisor-text {
+  color: var(--text-soft);
+}
+
+.kind-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+.kind-icon {
+  flex: none;
+  color: var(--kind, var(--text-soft));
+}
+
+.kind-name {
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* Compacta (bolha, resposta do "O que vale notar", lista da ata): só a 1ª linha na grade. */
+.advisor-list.is-compact .advisor-row > :not(.advisor-time):not(.kind-label) {
+  grid-column: 1 / -1;
 }
 
 .advisor-may-err {
@@ -716,14 +802,14 @@ button.advisor-balloon-text {
 
 .mini-pane .advisor-list {
   max-height: max(160px, 40vh);
-  margin-bottom: 10px;
+  margin-bottom: var(--s-2);
 }
 
 .advisor-minutes {
   display: grid;
-  gap: 8px;
-  margin-top: 20px;
-  padding-top: 14px;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+  padding-top: var(--s-3);
   border-top: 1px solid var(--line);
 }
 
@@ -734,7 +820,7 @@ button.advisor-balloon-text {
 
 .advisor-kinds {
   display: grid;
-  gap: 10px;
+  gap: var(--s-3);
 }
 
 .live-banner-note {

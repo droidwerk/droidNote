@@ -42,7 +42,9 @@ export type IconName =
   | "mindmap"
   | "memory"
   | "repeat"
-  | "help";
+  | "help"
+  | "clock"
+  | "differ";
 
 const PATHS: Record<IconName, ReactElement> = {
   console: (
@@ -226,6 +228,14 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M12 16.6v.2" />
     </>
   ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  // Fato diferente do registrado: sinal de diferente.
+  differ: <path d="M5.5 9.5h13M5.5 14.5h13M15 5.5l-6 13" />,
   center: (
     <>
       <circle cx="12" cy="12" r="6.5" />

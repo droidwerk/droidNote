@@ -225,9 +225,34 @@ test("F-42 kindMeta: ícone e token para os 8 tipos; desconhecido = pergunta neu
   for (const token of TOKENS) assert.match(css, new RegExp(`${token}:`), token);
 });
 
-test("F-42 kindMeta: o ícone existe em Icon.tsx", { todo: "clock e differ entram no Icon.tsx na FE-4" }, () => {
+test("F-42 kindMeta: o ícone existe em Icon.tsx", () => {
   const icons = readFileSync(new URL("../../shared/ui/Icon.tsx", import.meta.url), "utf8");
   for (const kind of ADVISOR_KINDS) assert.match(icons, new RegExp(`\\n  ${kindMeta(kind).icon}: `), kind);
+});
+
+const SPACING = /^(0|auto|2px|18px|var\(--s-[1-6]\))$/;
+
+/** Regras com `.advisor-` no seletor: devolve o que fere F-22 (corte, reticências, espaço fora dos tokens). */
+function advisorCssFaults(css) {
+  const faults = [];
+  for (const [, selector, body] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!selector.includes(".advisor-")) continue;
+    const where = selector.trim().replace(/\s+/g, " ");
+    if (/line-clamp/.test(body)) faults.push(`${where}: line-clamp`);
+    if (/text-overflow\s*:\s*ellipsis/.test(body)) faults.push(`${where}: ellipsis`);
+    for (const [, prop, value] of body.matchAll(/(?:^|;)\s*((?:padding|margin)[\w-]*|gap|row-gap|column-gap)\s*:\s*([^;]+)/g)) {
+      for (const part of value.trim().split(/\s+/)) if (!SPACING.test(part)) faults.push(`${where}: ${prop} ${value.trim()}`);
+    }
+  }
+  return faults;
+}
+
+test("F-22 CSS do Conselheiro: sem corte, sem reticências, espaços só dos tokens", () => {
+  for (const file of ["assist.css", "workflow.css"]) {
+    assert.deepEqual(advisorCssFaults(readFileSync(new URL(`../../shared/styles/${file}`, import.meta.url), "utf8")), [], file);
+  }
+  const planted = ".advisor-x { padding: 10px var(--s-2); -webkit-line-clamp: 3; }\n.advisor-y { text-overflow: ellipsis; gap: var(--s-8); }";
+  assert.equal(advisorCssFaults(planted).length, 4);
 });
 
 test("F-36 availableFrom: os quatro códigos passam; o resto vale needs_openai", () => {
