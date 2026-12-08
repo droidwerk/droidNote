@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from datetime import datetime
@@ -23,6 +24,7 @@ from app.application.advisor_rules import (
     record_lang,
     render,
 )
+from app.application.brief import TITLE_MATCH, title_similarity
 from app.application.task_autodone import _words
 from app.core.i18n import UI_LANGUAGES, ui_message
 from app.domain.models import TranscriptSegment
@@ -71,9 +73,24 @@ def test_c49_fixture_shape() -> None:
     assert kinds == {"decision", "minutes", "task", "segment"}
 
 
+DF, DOCS = rules.doc_freq(RECORDS)
+
+
+def _near(live: dict) -> list[Record]:
+    """Proximidade de cada conversa ao caso (pasta +2, série +1), como advisor_recall.load faz (C1)."""
+    out = []
+    for record in RECORDS:
+        conv = FIXTURE["conversations"][record.session_id]
+        near = 2 if live.get("folder") and live["folder"] == conv.get("folder") else 0
+        near += title_similarity(live.get("title", ""), conv.get("title", "")) >= TITLE_MATCH
+        out.append(dataclasses.replace(record, proximity=near))
+    return out
+
+
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_c49_recall_eval(case) -> None:
-    found = _found("recall", _inp([_seg(case["q"], lang=case["lang"])], 25))
+    inp = _inp([_seg(case["q"], lang=case["lang"])], 25, records={"q1": _near(case.get("live", {}))})
+    found = _found("recall", dataclasses.replace(inp, df=DF, docs=DOCS))
     if case["expect"] is None:
         assert found == []
         return
@@ -182,9 +199,9 @@ def test_c51_no_search_by_person() -> None:
     names = ["Marina Prado"]
     assert "marina" not in content_words("o que a Marina decidiu sobre o prazo?", names)
     person = Record("minutes", "A", None, "Marina vai revisar o contrato", T0, raw="x")
-    assert recall_for("o que a Marina Prado achou disso tudo?", [person], names) is None
-    prazo = Record("decision", "A", None, "Prazo da proposta decidido: dia 15", T0, raw="x")
-    assert recall_for("o que a Marina decidiu sobre o prazo da proposta?", [prazo], names) is prazo
+    assert recall_for("o que a Marina Prado achou disso tudo?", [person], names) == []
+    prazo = Record("decision", "A", None, "Prazo da proposta decidido: dia 15", T0, raw="x", proximity=2)
+    assert recall_for("o que a Marina decidiu sobre o prazo da proposta?", [prazo], names)[:1] == [prazo]
 
 
 # ------------------------------------------------------------------------- teste ao vivo de 2026-12-04
@@ -212,13 +229,13 @@ BUSINESS = [Record("minutes", "G", None, text, T0, raw=text) for text in (
     "Existe sentido na natureza das coisas?",
 ])
 def test_recall_live_false_positive(question) -> None:
-    assert recall_for(question, BUSINESS) is None
+    assert recall_for(question, BUSINESS) == []
     assert _found("recall", _inp([_seg(question)], 25, records={"q1": BUSINESS})) == []
 
 
 def test_recall_inflection_still_matches() -> None:
     plural = Record("decision", "A", None, "Contratos de suporte renovados por dois anos", T0, raw="x")
-    assert recall_for("Os contrato de suporte foi renovado por quanto tempo?", [plural]) is plural
+    assert recall_for("Os contrato de suporte foi renovado por quanto tempo?", [plural])[:1] == [plural]
 
 
 def test_quote_never_cut_mid_sentence() -> None:
@@ -265,8 +282,8 @@ def test_a53_long_record_cut_at_sentence_end() -> None:
 
 def test_fact_for_skips_spoken_records() -> None:
     spoken = Record("segment", "A", "g", "Entrega da proposta ao cliente no dia 15", T0, raw="x")
-    assert fact_for(LINE, [spoken]) is None
-    assert fact_for(LINE, [DECISION]) is DECISION
+    assert fact_for(LINE, [spoken]) == []
+    assert fact_for(LINE, [DECISION])[:1] == [DECISION]
 
 
 # ------------------------------------------------------------------ rodada 2 do teste ao vivo de 2026-12-04
@@ -291,7 +308,7 @@ def test_close_live_negatives(pair) -> None:
 
 def test_recall_short_plural_matches() -> None:
     record = Record("decision", "A", None, "Verbas e custos do projeto aprovados pela diretoria", T0, raw="x")
-    assert recall_for("Qual foi a verba e o custo do projeto?", [record]) is record
+    assert recall_for("Qual foi a verba e o custo do projeto?", [record])[:1] == [record]
 
 
 def test_common_verbs_no_duplicates() -> None:
@@ -310,17 +327,17 @@ ASKED = Record("minutes", "B", None, "Qual será o modelo de sustentação dos p
 
 def test_fact_live_ad_is_silent() -> None:
     assert numbers(ASKED.text) == frozenset()  # "P 2.0" da fala continua número; o registro não tem nenhum
-    assert fact_for(AD, [ASKED]) is None
+    assert fact_for(AD, [ASKED]) == []
     assert _found("fact", _inp([_seg(AD)], 25, records={"q1": [ASKED]})) == []
     # Controle: a mesma linha escrita como fato, com número, avisa; como pergunta (com hora no fim), não.
     said = "O modelo de sustentação dos projetos concluídos terá 40 pessoas"
     fact = Record("minutes", "B", None, "O modelo de sustentação dos projetos concluídos terá equipe em 2027", T0,
                   raw="x")
-    assert fact_for(said, [fact]) is fact
+    assert fact_for(said, [fact])[:1] == [fact]
     asks = Record("minutes", "B", None, "Qual o modelo de sustentação dos projetos concluídos em 2027? 14:09", T0,
                   raw="x")
-    assert fact_for(said, [asks]) is None
-    assert recall_for("Qual o modelo de sustentação dos projetos concluídos?", [ASKED]) is None
+    assert fact_for(said, [asks]) == []
+    assert recall_for("Qual o modelo de sustentação dos projetos concluídos?", [ASKED]) == []
 
 
 @pytest.mark.parametrize("text", ["às 14:09", "(02:39)", "[00:06]"])
@@ -338,7 +355,7 @@ def test_fact_money_pair_fires() -> None:
     decision = Record("decision", "A", None, "O orçamento do projeto de migração foi aprovado em R$ 1.200.000", T0,
                       raw="x")
     said = "O orçamento do projeto de migração ficou em 900 mil reais"
-    assert fact_for(said, [decision]) is decision
+    assert fact_for(said, [decision])[:1] == [decision]
     assert _found("fact", _inp([_seg(said)], 25, records={"q1": [decision]})) != []
 
 
@@ -363,13 +380,47 @@ def test_a6_filler_only_line_has_no_content(lang) -> None:
 def test_a7_closing_line_is_not_looked_up(lang) -> None:
     case = next(c for c in CASES if c["name"] == f"closing_line {lang}")
     assert len(content_words(case["q"])) < rules.RECALL_MIN_SPECIFIC
-    assert recall_for(case["q"], RECORDS) is None
+    assert recall_for(case["q"], RECORDS) == []
     assert _found("recall", _inp([_seg(case["q"], lang=lang)], 25, lang=lang)) == []
 
 
 def test_a7_one_content_word_and_question_inside_segment() -> None:
     assert content_words("Alguém mais viu bug na ferramenta?") == {"ferramenta"}
     asked = Record("segment", "E", "g", "Contrato de suporte? Sim, renovado por dois anos com o fornecedor", T0, raw="x")
-    assert recall_for("O contrato de suporte foi renovado com o fornecedor?", [asked]) is None
+    assert recall_for("O contrato de suporte foi renovado com o fornecedor?", [asked]) == []
     plain = Record("segment", "E", "g", "Contrato de suporte renovado por dois anos com o fornecedor", T0, raw="x")
-    assert recall_for("O contrato de suporte foi renovado com o fornecedor?", [plain]) is plain
+    assert recall_for("O contrato de suporte foi renovado com o fornecedor?", [plain])[:1] == [plain]
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1 S2, estágio 2 (A-8, A-17)
+
+X = Record("minutes", "X", None, "Bug na ferramenta de deploy corrigido na atualização de terça.", T0)
+Y = Record("decision", "Y", None, "Ferramenta de relatórios: o erro de exportação volta a ser tratado na sprint 12.",
+           T0, proximity=1)
+Z = Record("segment", "Z", "z1", "A ferramenta de relatórios ficou lenta depois da atualização do banco.", T0)
+WORKED_DF = {"ferramenta": 14, "atualizacao": 11, "voltou": 9, "relatorios": 2}
+
+
+def test_a8_worked_example() -> None:
+    assert recall_for("Alguém mais viu bug na ferramenta?", [X, Y, Z], df=WORKED_DF, docs=40) == []
+    line = "O bug na ferramenta de relatórios voltou depois da atualização?"
+    assert recall_for(line, [X, Y, Z], df=WORKED_DF, docs=40) == [Y]
+    inp = dataclasses.replace(_inp([_seg(line)], 25, records={"q1": [X, Y, Z]}), df=WORKED_DF, docs=40)
+    [found] = _found("recall", inp)
+    assert found.record is Y and found.options == (Y,)
+
+
+def test_a8_top_three_at_most_two_per_meeting() -> None:
+    def rec(session: str, i: int) -> Record:
+        return Record("decision", session, None, f"Ferramenta de relatórios exporta planilha número {i} hoje", T0,
+                      proximity=1)
+    found = recall_for("A ferramenta de relatórios exporta a planilha?", [rec("A", 1), rec("A", 2), rec("A", 3),
+                                                                           rec("B", 4)], df={}, docs=40)
+    assert len(found) == rules.CHECK_TOP and [r.session_id for r in found].count("A") == 2
+
+
+def test_a17_fact_needs_a_rare_word() -> None:
+    record = Record("decision", "A", None, "Entrega da proposta ao cliente no dia 15", T0)
+    common = {"entrega": 9, "proposta": 9, "cliente": 9}
+    assert fact_for(LINE, [record], df=common, docs=40) == []
+    assert fact_for(LINE, [record], df={**common, "proposta": 1}, docs=40) == [record]

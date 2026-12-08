@@ -11,7 +11,7 @@ import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
@@ -28,7 +28,6 @@ from app.domain.models import (
 )
 
 KINDS = ADVISOR_KINDS
-ANSWER_KINDS = ("recall", "fact", "outside")
 PRIORITY = ("time", "fact", "recall", "outside", "question", "suggestion", "task", "talk_time")
 
 TASK_AFTER_MS = 15 * 60_000
@@ -63,6 +62,13 @@ SEGMENT_MIN_WORDS = 6
 FACT_WAIT_MS = 10_000
 FACT_MIN_WORDS = 6
 FACT_MIN_SHARED = 3
+# Advisor 2.6.1 S2, estágio 2: palavra rara (em poucas atas) conta mais que palavra comum.
+RARE_DF_FLOOR = 2
+RARE_DF_SHARE = 0.15
+RECALL_FAR_MIN_SHARED = 3  # fala de outra reunião, ou reunião sem proximidade: prova forte
+RECALL_FAR_MIN_RARE = 2
+CHECK_TOP = 3  # registros que vão para a checagem do modelo
+CHECK_SAME_MAX = 2  # no máximo 2 da mesma conversa
 SOURCE_RANK = ("decision", "task", "minutes", "segment")
 # ponytail: três listas de palavras comuns (sessions._STOPWORDS). Outra língua: as palavras de função dela num
 # conjunto local, as linhas dela no C49, e depois em RECORD_LANGS.
@@ -107,6 +113,8 @@ class Record:
     started_at: datetime
     ms: int | None = None
     raw: str = field(default="", repr=False)  # texto da fonte como lido; só para o insert guardado, nunca em log
+    proximity: int = 0  # 0 a 4: pasta, série e pessoas da conversa (advisor_recall.load); só o número
+    feedback: int = 0  # Sim e Não sobre comentários que citaram a conversa (S6)
 
 
 @dataclass(frozen=True)
@@ -122,6 +130,8 @@ class RuleInput:
     names: Sequence[str] = ()  # todos os nomes do cadastro de pessoas
     lang: str = ""  # idioma da sessão, quando a fala não tem
     outside_path: str | None = None  # S5: web | cloud | local; None, sem resposta de fora
+    df: Mapping[str, int] = field(default_factory=dict)  # S2: em quantas conversas a palavra está escrita
+    docs: int = 0  # conversas com registro escrito
 
 
 @dataclass(frozen=True)
@@ -133,6 +143,7 @@ class Candidate:
     source: str | None = field(default=None, compare=False)  # texto cru da fonte; só para o insert guardado
     record: Record | None = field(default=None, compare=False)  # S4: o registro citado
     ask: str | None = field(default=None, compare=False)  # S5: a pergunta que sai do PC; nunca gravada
+    options: tuple[Record, ...] = field(default=(), compare=False)  # S2: até CHECK_TOP registros, o primeiro é record
 
 
 def _one_line(text: str, limit: int = QUOTE_MAX) -> str:
@@ -297,34 +308,80 @@ def _close(left: str, right: str) -> bool:
     return len(short) >= STEM_CHARS or len(long_) - len(short) <= SUFFIX_MAX
 
 
-def _shared(wanted: set[str], record: Record, names: Sequence[str]) -> int:
+def doc_freq(records: Sequence[Record]) -> tuple[dict[str, int], int]:
+    """S2: df[palavra] = conversas cujo registro escrito (ata, tarefa) tem a palavra; e quantas conversas têm um.
+    # ponytail: só registros escritos; palavra comum na fala e nunca escrita conta como rara. Upgrade: df de
+    segments_fts se o eval mostrar erro."""
+    seen: dict[str, set[str]] = {}
+    sessions: set[str] = set()
+    for record in records:
+        if record.kind == "segment":
+            continue
+        sessions.add(record.session_id)
+        for word in content_words(record.text):
+            seen.setdefault(word, set()).add(record.session_id)
+    return {word: len(ids) for word, ids in seen.items()}, len(sessions)
+
+
+def _match(wanted: set[str], record: Record, names: Sequence[str], df: Mapping[str, int], docs: int) -> tuple[int, int]:
+    """(palavras da fala achadas no registro, quantas delas são raras)."""
+    bar = max(RARE_DF_FLOOR, math.floor(RARE_DF_SHARE * docs))
     have = content_words(record.text, names)
-    return sum(any(_close(word, other) for other in have) for word in wanted)
+    shared = rare = 0
+    for word in wanted:
+        hits = [other for other in have if _close(word, other)]
+        if hits:
+            shared += 1
+            rare += any(df.get(other, 0) <= bar for other in hits)
+    return shared, rare
 
 
-def _best(scored: list[tuple[int, Record]]) -> Record | None:
-    if not scored:
-        return None
-    return max(scored, key=lambda item: (item[0], -SOURCE_RANK.index(item[1].kind), item[1].started_at))[1]
+def _ranked(scored: list[tuple[int, Record]]) -> list[Record]:
+    """Nota, depois SOURCE_RANK, depois a mais nova; até CHECK_TOP, no máximo CHECK_SAME_MAX da mesma conversa."""
+    order = sorted(scored, key=lambda item: (item[0], -SOURCE_RANK.index(item[1].kind), item[1].started_at),
+                   reverse=True)
+    out: list[Record] = []
+    for _score, record in order:
+        if record in out or sum(r.session_id == record.session_id for r in out) >= CHECK_SAME_MAX:
+            continue
+        out.append(record)
+        if len(out) == CHECK_TOP:
+            break
+    return out
 
 
-def recall_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) -> Record | None:
+def _score(shared: int, rare: int, record: Record) -> int:
+    return 2 * rare + (shared - rare) + record.proximity + record.feedback
+
+
+def recall_for(
+    text: str, records: Sequence[Record], names: Sequence[str] = (), *, df: Mapping[str, int] | None = None,
+    docs: int = 0,
+) -> list[Record]:
+    """S2, estágios 1 e 2: os registros candidatos, do melhor para o pior (vazio: sem busca ou nada casa)."""
     wanted = content_words(text, names)
     if len(wanted) < RECALL_MIN_SPECIFIC:
-        return None
+        return []
     scored = []
     for record in records:
         if _asks(record.text) or (record.kind == "segment" and ("?" in record.text
                                                                 or _word_count(record.text) < SEGMENT_MIN_WORDS)):
             continue  # pergunta antiga (ata ou fala; na fala, "?" em qualquer lugar) ou fala curta não é resposta
-        shared = _shared(wanted, record, names)
-        if shared >= RECALL_MIN_SHARED and shared >= RECALL_MIN_RATIO * len(wanted):
-            scored.append((shared, record))
-    return _best(scored)
+        shared, rare = _match(wanted, record, names, df or {}, docs)
+        if record.kind != "segment" and record.proximity >= 1:
+            ok = shared >= RECALL_MIN_SHARED and shared >= RECALL_MIN_RATIO * len(wanted) and rare >= 1
+        else:
+            ok = shared >= RECALL_FAR_MIN_SHARED and rare >= RECALL_FAR_MIN_RARE
+        if ok:
+            scored.append((_score(shared, rare, record), record))
+    return _ranked(scored)
 
 
-def fact_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) -> Record | None:
-    """Registro escrito (ata ou tarefa) do mesmo assunto com números e nenhum número em comum com a fala."""
+def fact_for(
+    text: str, records: Sequence[Record], names: Sequence[str] = (), *, df: Mapping[str, int] | None = None,
+    docs: int = 0,
+) -> list[Record]:
+    """Registros escritos (ata ou tarefa) do mesmo assunto com números e nenhum número em comum com a fala."""
     wanted, said = content_words(text, names), numbers(text)
     scored = []
     for record in records:
@@ -333,10 +390,10 @@ def fact_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) ->
         written = numbers(record.text)
         if not written or written & said:
             continue
-        shared = _shared(wanted, record, names)
-        if shared >= FACT_MIN_SHARED:
-            scored.append((shared, record))
-    return _best(scored)
+        shared, rare = _match(wanted, record, names, df or {}, docs)
+        if shared >= FACT_MIN_SHARED and rare >= 1:
+            scored.append((_score(shared, rare, record), record))
+    return _ranked(scored)
 
 
 def _is_question(text: str) -> bool:
@@ -358,8 +415,10 @@ def lookup_wanted(segment: TranscriptSegment, kinds, session_lang: str | None) -
     return ("recall" in kinds and _is_question(segment.text)) or ("fact" in kinds and is_statement(segment.text))
 
 
-def _from_record(kind: str, key: str, segment: TranscriptSegment, record: Record) -> Candidate:
-    return Candidate(kind, key, {"quote": _one_line(record.text)}, segment.start_ms, record.raw, record)
+def _from_record(kind: str, key: str, segment: TranscriptSegment, found: list[Record]) -> Candidate:
+    record = found[0]
+    return Candidate(kind, key, {"quote": _one_line(record.text)}, segment.start_ms, record.raw, record,
+                     options=tuple(found))
 
 
 def _recall(inp: RuleInput) -> Candidate | None:
@@ -371,9 +430,9 @@ def _recall(inp: RuleInput) -> Candidate | None:
             continue
         if record_lang(q.language, inp.lang) is None:
             continue
-        record = recall_for(q.text, inp.records.get(q.id, ()), inp.names)
-        if record is not None:
-            return _from_record("recall", f"recall:{q.id}", q, record)
+        found = recall_for(q.text, inp.records.get(q.id, ()), inp.names, df=inp.df, docs=inp.docs)
+        if found:
+            return _from_record("recall", f"recall:{q.id}", q, found)
     return None
 
 
@@ -386,9 +445,9 @@ def _fact(inp: RuleInput) -> Candidate | None:
             continue
         if record_lang(s.language, inp.lang) is None:
             continue
-        record = fact_for(s.text, inp.records.get(s.id, ()), inp.names)
-        if record is not None:
-            return _from_record("fact", f"fact:{s.id}", s, record)
+        found = fact_for(s.text, inp.records.get(s.id, ()), inp.names, df=inp.df, docs=inp.docs)
+        if found:
+            return _from_record("fact", f"fact:{s.id}", s, found)
     return None
 
 
@@ -635,6 +694,11 @@ def _cites(comment: AdvisorComment, key: tuple[str, str]) -> bool:
 _PAIR = {"question": ("outside", "recall"), "outside": ("question",)}
 
 
+def _cited(record: Record, history: Sequence[AdvisorComment]) -> bool:
+    key = record_key(record.session_id, record.source_id, _one_line(record.text))
+    return any(_cites(comment, key) for comment in history)
+
+
 def _fresh(found: Sequence[Candidate], history: Sequence[AdvisorComment], kinds) -> list[Candidate]:
     """Fora: espécie desligada, chave usada, o par pergunta/resposta de fora da mesma fala e registro já citado."""
     used = {comment.dedupe_key for comment in history}
@@ -645,9 +709,14 @@ def _fresh(found: Sequence[Candidate], history: Sequence[AdvisorComment], kinds)
         if any(f"{other}:{c.key.split(':', 1)[1]}" in used for other in _PAIR.get(c.kind, ())):
             continue
         if c.record is not None:
-            key = record_key(c.record.session_id, c.record.source_id, str(c.params.get("quote", "")))
-            if any(_cites(comment, key) for comment in history):
+            left = [r for r in (c.options or (c.record,)) if not _cited(r, history)]
+            if not left:
                 continue
+            if left[0] is not c.record:
+                c = replace(c, params={**c.params, "quote": _one_line(left[0].text)}, source=left[0].raw,
+                            record=left[0], options=tuple(left))
+            elif len(left) != len(c.options):
+                c = replace(c, options=tuple(left))
         out.append(c)
     return out
 
