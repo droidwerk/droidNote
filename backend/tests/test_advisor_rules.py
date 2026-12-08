@@ -250,3 +250,23 @@ def test_s5_outside_rule() -> None:
     assert _kinds(candidates(_outside_inp(named, names=["Marina Prado"]))) == ["question"]
     answered = other + [_seg(2, "Permite sim, até dois gigas", 12_000, 15_000, cluster="v2")]
     assert candidates(_outside_inp(answered)) == []
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1, S1 (A-1)
+
+
+@pytest.mark.parametrize(
+    ("provider", "has_key", "accepted", "code"),
+    [
+        ("neste_pc", True, True, "needs_openai"),
+        ("neste_pc", False, False, "needs_openai"),
+        ("ollama", True, True, "needs_openai"),
+        ("", True, True, "needs_openai"),
+        ("openai", False, True, "needs_key"),
+        ("openai", False, False, "needs_key"),
+        ("openai", True, False, "needs_notice"),
+        ("openai", True, True, "ok"),
+    ],
+)
+def test_a1_availability(provider, has_key, accepted, code) -> None:
+    assert rules.availability(provider=provider, has_key=has_key, accepted=accepted) == code

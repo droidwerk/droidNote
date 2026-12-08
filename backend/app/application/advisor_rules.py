@@ -426,6 +426,15 @@ def _lang(code: str | None) -> str:
     return (code or "").split("-")[0].lower()
 
 
+def availability(*, provider: str, has_key: bool, accepted: bool) -> str:
+    """Advisor 2.6.1 S1 (CEO D4): o Conselheiro só roda com OpenAI, chave e aviso aceito. Um só lugar decide."""
+    if provider != "openai":
+        return "needs_openai"
+    if not has_key:
+        return "needs_key"
+    return "ok" if accepted else "needs_notice"
+
+
 def outside_path(
     *, provider: str, cloud_ok: bool, web_on: bool, heavy: bool, ui_lang: str
 ) -> Literal["web", "cloud", "local"] | None:
