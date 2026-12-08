@@ -1,5 +1,6 @@
 // Rodar: cd desktop && node --test src/features/advisor/advisorRules.test.mjs
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
@@ -258,4 +259,210 @@ test("polish 2: apagar a última linha devolve null (foco no pai), senão a vizi
   assert.equal(focusAfterDelete(["a", "b", "c"], "b"), "c");
   assert.equal(focusAfterDelete(["a", "b", "c"], "c"), "b");
   assert.equal(focusAfterDelete(["a", "b"], "x"), null);
+});
+
+// 2.6.1, catálogos (frontend.md F8, F9; legal L-1 a L-10, Rodada 2).
+const LANGS = ["pt", "en", "es", "de", "fr", "it", "ru"];
+const CATALOGS = Object.fromEntries(
+  await Promise.all(LANGS.map(async (l) => [l, (await import(`../../shared/i18n/catalogs/${l}.ts`))[l]])),
+);
+const at = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+const flat = (obj, prefix = "") =>
+  Object.entries(obj ?? {}).flatMap(([k, v]) => (typeof v === "string" ? [[prefix + k, v]] : flat(v, `${prefix}${k}.`)));
+
+// Fonte do texto pt: frontend.md F6, F8, F9 (caractere por caractere).
+const PT = {
+  "advisor.kind_suggestion": "Sugestão para esta conversa",
+  "advisor.barSummary": "Comentários: {count}. Mais recente: {kind}, {time}.",
+  "advisor.barNone": "Nenhum comentário ainda.",
+  "advisor.seeAll": "Ver todos",
+  "advisor.collapse": "Recolher",
+  "advisor.goToAt": "Ir para o trecho, {time}",
+  "advisor.fromMeeting": "Da reunião {title}",
+  "advisor.fromRecord": "Registro usado: {title}",
+  "advisor.timelineAria": "Comentários por horário",
+  "advisor.readerTextAria": "Texto do comentário",
+  "advisor.position": "{index} de {count}",
+  "advisor.more": "Mais",
+  "advisor.deleted": "Comentário apagado.",
+  "advisor.relevantAsk": "Comentário relevante?",
+  "advisor.relevantYes": "Sim",
+  "advisor.relevantNo": "Não",
+  "advisor.relevantUndo": "Desfazer",
+  "advisor.relevantNoLine": "Marcado como não relevante. O Conselheiro vai evitar comentários parecidos.",
+  "advisor.markYes": "Relevante",
+  "advisor.markNo": "Não relevante",
+  "advisor.relevantFail": "Não foi possível salvar a resposta. Tente de novo.",
+  "advisor.need_openai": "O Conselheiro funciona com o motor OpenAI. Troque o motor em Preferências, Transcrição.",
+  "advisor.need_key": "Falta a chave da OpenAI. Informe a chave em Preferências, Transcrição.",
+  "advisor.need_notice": "Falta aceitar o aviso da OpenAI em Preferências, Transcrição.",
+  "advisor.openEngine": "Abrir Preferências",
+  "advisor.why.busy": "O Conselheiro estava ocupado. Ele tenta de novo.",
+  "advisor.why.lang": "Não comentou: ainda não funciona neste idioma.",
+  "advisor.why.capMeeting": "Limite de consultas desta reunião atingido.",
+  "advisor.why.capDay": "Limite de consultas de hoje atingido.",
+  "advisor.why.capWebMeeting": "Limite de pesquisas desta reunião atingido.",
+  "advisor.why.capWebDay": "Limite de pesquisas de hoje atingido.",
+  "advisor.why.fails": "Depois de falhas seguidas, o Conselheiro parou de consultar a OpenAI nesta reunião.",
+  "advisor.why.gateSize": "Pergunta não enviada: curta ou longa demais.",
+  "advisor.why.gateName": "Pergunta não enviada: cita uma pessoa do seu cadastro.",
+  "advisor.why.gateInside": "Pergunta não enviada: fala de quem está na reunião.",
+  "advisor.why.gateData": "Pergunta não enviada: tem link, número longo ou valor em dinheiro.",
+  "advisor.why.timeout": "A OpenAI demorou para responder.",
+  "advisor.why.error": "A consulta à OpenAI falhou.",
+  "advisor.why.noSource": "A pesquisa não trouxe fonte confiável.",
+  "advisor.why.refused": "A resposta não passou na conferência e não foi mostrada.",
+  "advisor.why.stale": "A conversa já tinha seguido adiante. Nada foi mostrado.",
+  "advisor.why.otherSubject": "Havia registros de outras reuniões, mas não eram do mesmo assunto.",
+  "advisor.why.person": "Não comentou: a fala ou o registro tinha assunto pessoal ou sensível.",
+  "advisor.why.noSuggestion": "Leu a conversa e não viu nada que valesse uma sugestão.",
+  "advisor.why.repeat": "A sugestão seria repetida. Nada foi mostrado.",
+  "advisor.why.webOff": "Pesquisa na internet desligada.",
+  "advisor.forget": "Esquecer o que o Conselheiro aprendeu",
+  "advisor.forgetHint": "Apaga as respostas Sim e Não deste computador. Os comentários continuam nas reuniões.",
+  "advisor.forgetTitle": "Esquecer o que o Conselheiro aprendeu?",
+  "advisor.forgetBody":
+    "As respostas Sim e Não de todos os comentários são apagadas deste computador. Os comentários continuam nas reuniões. Não dá para desfazer.",
+  "advisor.forgetConfirm": "Esquecer",
+  "advisor.forgetDone": "Pronto. As respostas Sim e Não foram apagadas deste computador.",
+  "advisor.modeHint_auto":
+    "Mostra o comentário novo na barra do Conselheiro, embaixo da tela da gravação, e na bolha. Se o DroidNote estiver atrás de outra janela, minimize para ver na bolha. Se você estiver compartilhando a tela, os outros podem ver o comentário. Sugestões para esta conversa aparecem só na janela principal.",
+  "advisor.balloonLabel": "Tempo do comentário novo na tela",
+  "advisor.outsideCloud":
+    "A resposta vem do modelo da OpenAI, sem pesquisa na internet. Suas instruções do Conselheiro vão junto com a pergunta.",
+  "consent.advisorCloud":
+    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, trechos do texto desta conversa e de reuniões anteriores são enviados à OpenAI, fora do Brasil, durante a reunião.",
+  "consent.advisorCloudWeb":
+    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, trechos do texto desta conversa e de reuniões anteriores são enviados à OpenAI, fora do Brasil, durante a reunião. Perguntas feitas na conversa podem ser pesquisadas na internet.",
+  "advisor.lead":
+    "Comentários curtos sobre a conversa, durante a gravação. Ele lembra o que já foi tratado em outras reuniões, quando o assunto é o mesmo, mostra de onde veio e sugere o que fazer a partir da conversa. Funciona com o motor OpenAI: durante a reunião, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa e algumas linhas de reuniões anteriores, também das gravadas com modelos locais. Nomes do seu cadastro de pessoas são trocados por [nome]; um nome que não está no cadastro pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
+  "about.controlHint":
+    "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, o áudio da transcrição, trechos da transcrição usados nas notas, na conferência de tarefas e no Chat (incluindo os nomes de quem fala) e o texto das tarefas abertas de conversas anteriores, com o nome do responsável, vão para a OpenAI, fora do Brasil, mesmo sem salvar o WAV. Com o Conselheiro ligado, também vão para a OpenAI, durante a reunião, os últimos minutos do texto da conversa, algumas linhas de reuniões anteriores (inclusive das gravadas com modelos locais) e as perguntas que ele responde ou pesquisa.",
+  "privacy.openaiBody":
+    "Se você ligar a API OpenAI, o áudio da transcrição, trechos da transcrição usados nas notas, na conferência de tarefas e no Chat (incluindo os nomes de quem fala) e o texto das tarefas abertas de conversas anteriores, com o nome do responsável, saem deste computador e vão para a OpenAI, fora do Brasil. Com o Conselheiro ligado, também vão para a OpenAI, durante a reunião, os últimos minutos do texto da conversa, algumas linhas de reuniões anteriores (inclusive das gravadas com modelos locais) e as perguntas que ele responde ou pesquisa. O DroidNote não é o provedor do modelo. Vale a política de privacidade e os termos da OpenAI.",
+  "privacy.localBody":
+    "Áudio, transcrição e notas permanecem neste computador. O arquivo WAV é opcional e pode ser desligado em Preferências. Se depois você ligar a API OpenAI e o Conselheiro, linhas dessas reuniões podem ser enviadas à OpenAI.",
+  "advisor.webHint":
+    "Quando uma dúvida fica sem resposta, o Conselheiro pesquisa na internet pela OpenAI e mostra a fonte. Para a pesquisa, só a pergunta é enviada. Nomes cadastrados são barrados; um nome que não está no seu cadastro de pessoas pode ir junto. A pergunta vai inteira, como foi dita: o DroidNote não sabe se o assunto é interno, e nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Custa cerca de US$ 0,02 por pesquisa na sua conta da OpenAI, já contando o texto das páginas lidas, até {session} pesquisas por reunião e {max} por dia.",
+  "whatsNew.items.today":
+    "Nova tela inicial, Hoje: suas próximas reuniões, as tarefas abertas, as últimas conversas e um botão Gravar agora.",
+  "whatsNew.items.tasksAuto":
+    "Tarefas que se marcam sozinhas: quando alguém diz na reunião que uma tarefa antiga já foi feita, o DroidNote marca como concluída e mostra a frase que foi dita. Dá para desfazer.",
+  "whatsNew.items.previousMeeting":
+    "Reunião anterior: a aba Memória mostra o resumo e as decisões da última conversa parecida.",
+  "whatsNew.items.advisor":
+    "Conselheiro: comentários curtos durante a gravação, como uma pergunta que ficou sem resposta ou um assunto já tratado em outra reunião. Vem desligado. Ligue em Preferências, Conselheiro. Funciona com o motor OpenAI.",
+  "whatsNew.items.advisorBar":
+    "O Conselheiro agora fica numa barra embaixo da tela da gravação, sem cobrir nada, e mostra o texto inteiro de cada comentário. Depois da reunião, a aba Conselheiro traz uma linha do tempo e um comentário por vez.",
+  "whatsNew.items.advisorRelevant":
+    "\"Comentário relevante?\" Depois da reunião, responda Sim ou Não em cada comentário. Com um Não, o Conselheiro evita comentários parecidos nas próximas reuniões.",
+  "whatsNew.items.advisorSuggest":
+    "O Conselheiro só lembra de outra reunião quando o assunto é o mesmo, e agora também sugere o que fazer a partir da conversa em andamento. Para isso, com ele ligado, os últimos minutos do texto da conversa e algumas linhas de reuniões anteriores vão para a OpenAI, fora do Brasil, durante a reunião. Para desligar: Preferências, Conselheiro.",
+};
+const NEW_KEYS = Object.keys(PT).filter(
+  (k) => !["advisor.modeHint_auto", "advisor.balloonLabel", "advisor.outsideCloud", "advisor.webHint", "advisor.lead"].includes(k) && !/^(consent|about|privacy)\./.test(k),
+);
+const REMOVED = ["limitsLabel", "maxLabel", "heavy", "webLocal", "outsideLocal", "outsideWeak", "outsideNoKey", "openSourceNamed"];
+
+test("F-45 / F-43 chaves novas nos 7 catálogos (21 why, 7 novidades, kind_suggestion)", () => {
+  assert.equal(NEW_KEYS.filter((k) => k.startsWith("advisor.why.")).length, 21);
+  assert.equal(NEW_KEYS.filter((k) => k.startsWith("whatsNew.items.")).length, 7);
+  for (const lang of LANGS) {
+    for (const key of NEW_KEYS) assert.equal(typeof at(CATALOGS[lang], key), "string", `${lang} ${key}`);
+    assert.ok(at(CATALOGS[lang], "advisor.kind_suggestion").length > 0, lang);
+  }
+});
+
+// As 8 chaves saem com o último uso (AdvisorSettings, advisorRules, AdvisorList): fatias FE-3a, FE-4, FE-7.
+test("F-45 chaves removidas fora dos 7 catálogos", { todo: "sai quando FE-7 remove o último uso" }, () => {
+  for (const lang of LANGS) for (const key of REMOVED) assert.equal(CATALOGS[lang].advisor[key], undefined, `${lang} ${key}`);
+});
+
+test("F-46 textos pt iguais às tabelas da spec", () => {
+  for (const [key, text] of Object.entries(PT)) assert.equal(at(CATALOGS.pt, key), text, key);
+});
+
+test("F-47 C11: nenhum nome de recurso de concorrente", () => {
+  const C11 = /\b(live assist|facilitador|coach|feed|hub|coming up|briefs|scratchpad)\b/i;
+  for (const lang of LANGS) {
+    const c = CATALOGS[lang];
+    const blocks = [["advisor", c.advisor], ["consent", c.consent], ["tour.ch.preferencias", c.tour.ch.preferencias], ["help.faq.advisor", c.help.faq.advisor]];
+    for (const [name, block] of blocks) {
+      for (const [key, text] of typeof block === "string" ? [["", block]] : flat(block)) assert.doesNotMatch(text, C11, `${lang} ${name}.${key}`);
+    }
+  }
+});
+
+// sha256 (12 hex) do texto 2.6.0 de cada catálogo: consent.advisorCloud, consent.advisorCloudWeb, advisor.lead,
+// advisor.webHint, about.controlHint, privacy.openaiBody, privacy.localBody.
+const OLD_HASH = {
+  pt: ["7186a10bf999", "98c7cd09714b", "60cffe5daa2b", "69e4256dcbf5", "b1e8c3f2043d", "e44075cd6721", "6c77be425294"],
+  en: ["b6e0479366cf", "7cbae7ffcae8", "7dde5e3d2eb4", "6189add787a9", "ffce39d7d05a", "692a6a669757", "4fdf6ae9f301"],
+  es: ["5442962e0280", "70c976523b8e", "096344acab06", "4399e3daa566", "66c2af824452", "2a9f0af6b22e", "505d0d96eb18"],
+  de: ["12fb3082c431", "bd4a623dd9d0", "c7fc1c761d84", "c472e41cd9fd", "eb782176c8cf", "f0b594268ac5", "e30aa9e17d85"],
+  fr: ["c193232a14b7", "ff825b35d879", "47aa3a7ed42f", "45affdba4607", "14a13469f1b8", "9e28322ae9ba", "26643c92a04d"],
+  it: ["5ecf68fb496b", "e336c3c2eb56", "d462f86c9dc3", "bf02187862eb", "4028c92071ce", "fe9681cb7efd", "a46f48ece52f"],
+  ru: ["d4918dbe68f6", "18aa7d2542d9", "19eb40397b93", "c8033ab0f28c", "e3d05faa44d9", "12d9fe0819c6", "bb083e57fadd"],
+};
+const LEGAL = ["consent.advisorCloud", "consent.advisorCloudWeb", "advisor.lead", "advisor.webHint", "about.controlHint", "privacy.openaiBody", "privacy.localBody"];
+const sha = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+
+test("F-59 textos legais mudaram desde a 2.6.0 e citam a OpenAI, nos 7 catálogos", () => {
+  for (const lang of LANGS) {
+    LEGAL.forEach((key, i) => {
+      const text = at(CATALOGS[lang], key);
+      assert.notEqual(sha(text), OLD_HASH[lang][i], `${lang} ${key} ainda é o texto 2.6.0`);
+      assert.match(text, /OpenAI/, `${lang} ${key}`);
+    });
+    assert.match(at(CATALOGS[lang], "whatsNew.items.advisorSuggest"), /OpenAI/, lang);
+  }
+  const pt = CATALOGS.pt;
+  assert.ok(pt.advisor.webHint.includes("pode ir junto. A pergunta vai inteira, como foi dita"));
+  assert.ok(pt.advisor.webHint.includes("Para a pesquisa, só a pergunta é enviada"));
+  for (const key of ["advisor.lead", "about.controlHint", "privacy.openaiBody"]) assert.ok(at(pt, key).includes("gravadas com modelos locais"), key);
+});
+
+// Uma lista só: A-63 + F-60 + B-42 (build-order, decisão 6).
+const FORBIDDEN = [
+  "anônim", "anonim", "não treina", "nao treina", "retenção", "30 dias", "conformidade",
+  "anonym", "not train", "retention", "30 days", "complian",
+  "anónim", "no entrena", "retención", "30 días", "conformidad", "cumplimiento",
+];
+function forbiddenHits(catalog) {
+  const hits = [];
+  for (const block of ["advisor", "consent"]) {
+    for (const [key, text] of flat(catalog[block], `${block}.`)) {
+      const low = text.toLowerCase();
+      for (const word of FORBIDDEN) if (low.includes(word)) hits.push(`${key}: ${word}`);
+    }
+  }
+  for (const [key, text] of flat(catalog.whatsNew.items, "whatsNew.items.")) {
+    const low = text.toLowerCase();
+    for (const word of FORBIDDEN) if (low.includes(word)) hits.push(`${key}: ${word}`);
+  }
+  return hits;
+}
+
+test("F-60 / A-63 nenhuma palavra proibida nos 7 catálogos; a busca acha uma palavra plantada", () => {
+  for (const lang of LANGS) assert.deepEqual(forbiddenHits(CATALOGS[lang]), [], lang);
+  const planted = structuredClone(CATALOGS.pt);
+  planted.advisor.lead += " Dados anonimizados.";
+  assert.equal(forbiddenHits(planted).length, 1);
+  const plantedEs = structuredClone(CATALOGS.es);
+  plantedEs.whatsNew.items.advisor += " Sin retención.";
+  assert.equal(forbiddenHits(plantedEs).length, 1);
+});
+
+test("F-61 pt: frase sobre pessoas e textos curtos de Esquecer", () => {
+  const a = CATALOGS.pt.advisor;
+  assert.ok(a.lead.includes("foi feito para não escrever sobre pessoas"));
+  assert.ok(!a.lead.includes("Ele não escreve sobre pessoas"));
+  for (const [key, text] of Object.entries(a).filter(([k]) => k.startsWith("forget"))) {
+    assert.doesNotMatch(text, /OpenAI|esqueceu/, key);
+  }
+});
+
+test("F-63 advisorSuggest: pt exato com OpenAI, fora do Brasil e onde desligar", () => {
+  const text = CATALOGS.pt.whatsNew.items.advisorSuggest;
+  for (const part of ["OpenAI", "fora do Brasil", "Preferências, Conselheiro"]) assert.ok(text.includes(part), part);
 });
