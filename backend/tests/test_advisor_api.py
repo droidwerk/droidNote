@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -14,8 +15,10 @@ from app.application.advisor import AdvisorService
 from app.domain.models import AdvisorComment, Session, TaskItem, TranscriptSegment
 from app.infrastructure.persistence.sqlite import new_id
 from tests.conftest import auth
+from tests.test_advisor_outside import FakeLlm
 
 TASK_TEXT = "Enviar o contrato assinado ao jurídico"
+DEFAULT_KINDS = ["task", "time", "question", "recall", "fact", "outside", "suggestion"]  # talk_time off
 
 
 class FakeBrief:
@@ -51,8 +54,11 @@ async def live(app):
         id=new_id(), session_id=session.id, start_ms=0, end_ms=60_000, text="Bom dia, vamos começar a reunião",
         speaker_cluster="v1", source="loopback"))
     task = await container.store.save_task(TaskItem(id=new_id(), text=TASK_TEXT, created_at=datetime.now(tz=UTC)))
+    # 2.6.1 (backend.md B6, K4): o portão do V1 pede OpenAI, chave e aviso aceito; nenhum motor real.
+    await container.store.set_setting("asr_api_key", "sk-test-invented")
+    await container.store.set_setting("openai_disclaimer_accepted", "1")
     container.advisor = AdvisorService(container.store, container.bus, container.capture, FakeBrief([task]),
-                                       ui_language=lambda: "pt")
+                                       ui_language=lambda: "pt", llm=FakeLlm(provider="openai"))
     state = container.capture.state
     state.recording, state.session_id = True, session.id
     queue = await container.bus.subscribe()
@@ -113,31 +119,32 @@ async def test_c25_check_error_is_fixed_text(client: AsyncClient, live, caplog, 
 
 async def test_c28_settings_round_trip_and_defaults(client: AsyncClient) -> None:
     out = (await client.get("/setup/settings", headers=auth())).json()
-    assert out["advisor_kinds"] == ["task", "time", "question", "recall", "fact", "outside"]  # S5: talk_time off
-    assert out["advisor_max"] == 3 and out["advisor_balloon_s"] == 15
+    assert out["advisor_kinds"] == DEFAULT_KINDS  # B-23
+    assert out["advisor_balloon_s"] == 15
 
-    body = {"advisor_kinds": ["question", "talk_time"], "advisor_max": 10, "advisor_balloon_s": 0}
+    body = {"advisor_kinds": ["question", "talk_time"], "advisor_balloon_s": 0}
     assert (await client.put("/setup/settings", headers=auth(), json=body)).status_code == 200
     out = (await client.get("/setup/settings", headers=auth())).json()
     assert out["advisor_kinds"] == ["question", "talk_time"]
-    assert out["advisor_max"] == 10 and out["advisor_balloon_s"] == 0
+    assert out["advisor_balloon_s"] == 0
 
-    for bad in ({"advisor_max": 7}, {"advisor_balloon_s": 5}, {"advisor_kinds": ["mood"]},
-                {"advisor_kinds": ["task"] * 8}):
+    for bad in ({"advisor_balloon_s": 5}, {"advisor_kinds": ["mood"]}, {"advisor_kinds": ["task"] * 9}):
         assert (await client.put("/setup/settings", headers=auth(), json=bad)).status_code == 422
 
 
 async def test_c28_stored_off_list_and_bad_values(client: AsyncClient, app) -> None:
     store = app.state.container.store
     await store.set_setting("advisor_kinds_off", '["talk_time", "task"]')
-    await store.set_setting("advisor_max", "7")
+    await store.set_setting("advisor_max", "7")  # B-20: guardado à mão, nunca lido
     await store.set_setting("advisor_balloon_s", "x")
-    out = (await client.get("/setup/settings", headers=auth())).json()
-    assert out["advisor_kinds"] == ["time", "question", "recall", "fact", "outside"]  # C73: espécie nova chega ligada
-    assert out["advisor_max"] == 3 and out["advisor_balloon_s"] == 15
+    response = await client.get("/setup/settings", headers=auth())
+    assert response.status_code == 200
+    out = response.json()
+    # C73: espécie nova chega ligada
+    assert out["advisor_kinds"] == ["time", "question", "recall", "fact", "outside", "suggestion"]
+    assert "advisor_max" not in out and out["advisor_balloon_s"] == 15
     await store.set_setting("advisor_kinds_off", "{")
-    assert (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"] == [
-        "task", "time", "question", "recall", "fact", "outside"]
+    assert (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"] == DEFAULT_KINDS
 
 
 # ------------------------------------------------------------ C68 (ajustes da S5)
@@ -276,3 +283,108 @@ async def test_c57_check_returns_recall_with_source(client: AsyncClient, app) ->
     assert comment["kind"] == "recall" and comment["origin"] == "asked"
     assert comment["source"]["session_id"] == a.id and comment["source"]["title"] == "Kickoff do projeto"
     assert comment["source"]["kind"] == "minutes" and "quote" not in comment
+
+
+# ============================================================ advisor 2.6.1 B3 (backend.md B-19 a B-25, B-37)
+
+
+def _app_sources() -> dict[str, str]:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "app"
+    return {str(path.relative_to(root)): path.read_text(encoding="utf-8") for path in root.rglob("*.py")}
+
+
+async def test_b3_advisor_max_ignored(client: AsyncClient, app) -> None:
+    """B-19: o campo saiu da leitura; quem ainda manda recebe 200 e nada é gravado."""
+    store = app.state.container.store
+    assert "advisor_max" not in (await client.get("/setup/settings", headers=auth())).json()
+    for value in (10, 7):
+        assert (await client.put("/setup/settings", headers=auth(), json={"advisor_max": value})).status_code == 200
+    assert await store.get_setting("advisor_max") is None
+    assert "advisor_max" not in (await client.get("/setup/settings", headers=auth())).json()
+
+
+async def test_b3_available_codes(client: AsyncClient, app) -> None:
+    """B-21: um caso por código, pela rota."""
+    store = app.state.container.store
+    await store.set_setting("asr_api_key", "sk-test-invented")
+    await store.set_setting("openai_disclaimer_accepted", "1")
+    assert (await _put(client, {"provider": "neste_pc"}))["advisor_available"] == "needs_openai"
+    assert (await _put(client, {"provider": "openai"}))["advisor_available"] == "ok"
+    await store.set_setting("openai_disclaimer_accepted", "0")
+    assert (await client.get("/setup/settings", headers=auth())).json()["advisor_available"] == "needs_notice"
+    await store.set_setting("asr_api_key", "")
+    assert (await client.get("/setup/settings", headers=auth())).json()["advisor_available"] == "needs_key"
+
+
+async def test_b3_mode_kept_on_engine_change(client: AsyncClient, app, monkeypatch) -> None:
+    """B-22: trocar o motor não reescreve advisor_mode."""
+    store = app.state.container.store
+    await store.set_setting("advisor_mode", "auto")
+    await store.set_setting("asr_api_key", "sk-test-invented")
+    await store.set_setting("openai_disclaimer_accepted", "1")
+    await _put(client, {"provider": "openai"})
+    writes: list[str] = []
+    real = store.set_setting
+
+    async def spy(key: str, value: str) -> None:
+        writes.append(key)
+        await real(key, value)
+
+    monkeypatch.setattr(store, "set_setting", spy)
+    out = await _put(client, {"provider": "neste_pc"})
+    assert (out["advisor_mode"], out["advisor_available"]) == ("auto", "needs_openai")
+    out = await _put(client, {"provider": "openai"})
+    assert (out["advisor_mode"], out["advisor_available"]) == ("auto", "ok")
+    assert writes and "advisor_mode" not in writes
+
+
+async def test_b3_kinds_eight(client: AsyncClient) -> None:
+    """B-23: as oito espécies entram; nove ou uma desconhecida dão 422."""
+    eight = ["task", "time", "question", "talk_time", "recall", "fact", "outside", "suggestion"]
+    assert (await _put(client, {"advisor_kinds": eight}))["advisor_kinds"] == eight
+    for bad in ({"advisor_kinds": eight + ["task"]}, {"advisor_kinds": ["mood"]}):
+        assert (await client.put("/setup/settings", headers=auth(), json=bad)).status_code == 422
+
+
+def test_b3_no_advisor_max_in_code() -> None:
+    """B-24 e B-25 (A-5): grep no código do app."""
+    sources = _app_sources()
+    assert [name for name, text in sources.items() if re.search(r"advisor_max|ADVISOR_MAX_VALUES|max_total", text)] == []
+    hits = [(name, line.strip()) for name, text in sources.items()
+            for line in text.splitlines() if re.search(r"\bavailability\(", line)]
+    assert len(hits) == 2, hits
+    assert sum(line.startswith("def availability(") for _, line in hits) == 1
+
+
+async def test_b3_upgrade_of_advisor_user(client: AsyncClient, app) -> None:
+    """B-37 (CEO D8; legal L-9): quem usava o Conselheiro no 2.6.0 recebe `suggestion` ligada, sem confirmação."""
+    import sqlite3
+
+    from tests.test_advisor_store import SCHEMA_260
+
+    store = app.state.container.store
+    await _put(client, {"provider": "openai"})
+    for key, value in (("advisor_mode", "auto"), ("asr_api_key", "sk-test-invented"),
+                       ("openai_disclaimer_accepted", "1"), ("advisor_kinds_off", '["talk_time"]')):
+        await store.set_setting(key, value)
+
+    def settings_rows() -> list[tuple]:
+        with sqlite3.connect(store._path) as db:
+            return sorted(db.execute("SELECT * FROM settings").fetchall())
+
+    with sqlite3.connect(store._path) as db:
+        db.executescript("DROP TABLE advisor_comments;" + SCHEMA_260)
+    before = settings_rows()
+    await store.initialize()
+    out = (await client.get("/setup/settings", headers=auth())).json()
+    assert (out["advisor_mode"], out["advisor_available"]) == ("auto", "ok")
+    assert "suggestion" in out["advisor_kinds"]
+    assert settings_rows() == before
+
+    kinds = [kind for kind in out["advisor_kinds"] if kind != "suggestion"]
+    assert "suggestion" not in (await _put(client, {"advisor_kinds": kinds}))["advisor_kinds"]
+    await store.initialize()
+    assert "suggestion" not in (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"]
+    assert not [name for name, text in _app_sources().items() if re.search(r"advisor_confirm|advisor_accept", text)]

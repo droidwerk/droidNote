@@ -703,9 +703,10 @@ class SettingsOut(BaseModel):
     advisor_mode: Literal["off", "ask", "auto", "quiet"] = "off"
     advisor_heavy: bool = False
     advisor_kinds: list[str] = Field(
-        default_factory=lambda: ["task", "time", "question", "recall", "fact", "outside"]
+        default_factory=lambda: ["task", "time", "question", "recall", "fact", "outside", "suggestion"]
     )
-    advisor_max: int = 3
+    # 2.6.1 (CEO D4): só roda com OpenAI, chave e aviso. Ausente ou desconhecido = indisponível.
+    advisor_available: Literal["ok", "needs_openai", "needs_key", "needs_notice"] = "needs_openai"
     advisor_balloon_s: int = 15
     # S5: "Pesquisar na internet" (só com o motor OpenAI) e os tetos que a dica mostra (só leitura).
     advisor_web: bool = False
@@ -744,9 +745,10 @@ class SettingsIn(BaseModel):
     calendar_auto_record: bool | None = None
     calendar_record_busy: bool | None = None
     advisor_mode: Literal["off", "ask", "auto", "quiet"] | None = None
-    # Ids das fatias seguintes (recall, fact, outside) são aceitos e não fazem nada antes delas.
-    advisor_kinds: list[Literal["task", "time", "question", "talk_time", "recall", "fact", "outside"]] | None = Field(default=None, max_length=7)
-    advisor_max: Literal[3, 6, 10] | None = None
+    advisor_kinds: list[
+        Literal["task", "time", "question", "talk_time", "recall", "fact", "outside", "suggestion"]
+    ] | None = Field(default=None, max_length=8)
+    # O teto de comentários saiu no 2.6.1: janela antiga que ainda manda o campo recebe 200 (sem extra=forbid).
     advisor_balloon_s: Literal[0, 10, 15, 30] | None = None
     # Com o motor que não é OpenAI fica guardado desligado, mesmo vindo true.
     advisor_web: bool | None = None

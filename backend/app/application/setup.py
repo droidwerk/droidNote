@@ -31,6 +31,7 @@ from app.core.hardware import (
     vram_gb,
 )
 from app.core.user_errors import explain
+from app.application import advisor_rules as rules
 from app.application.advisor_web import WEB_DAY_MAX, WEB_SESSION_MAX
 from app.domain.models import ADVISOR_KINDS, SetupComponentStatus, SetupStatus
 from app.domain.ports import AsrPort, AudioCapturePort, SessionRepository
@@ -53,8 +54,15 @@ async def advisor_mode(store: SessionRepository) -> str:
     return mode if mode in ADVISOR_MODES else "off"
 
 
+async def advisor_available(store: SessionRepository, provider: str) -> str:
+    """Advisor 2.6.1 (CEO D4): "ok" | "needs_openai" | "needs_key" | "needs_notice". Único chamador de
+    rules.availability; o modo gravado não muda quando o motor muda."""
+    key = (await store.get_setting("asr_api_key") or "").strip()
+    accepted = await store.get_setting("openai_disclaimer_accepted") == "1"
+    return rules.availability(provider=provider, has_key=bool(key), accepted=accepted)
+
+
 ADVISOR_KINDS_OFF_DEFAULT = ("talk_time",)
-ADVISOR_MAX_VALUES = (3, 6, 10)
 ADVISOR_BALLOON_VALUES = (0, 10, 15, 30)
 
 
@@ -72,10 +80,6 @@ async def advisor_kinds(store: SessionRepository) -> list[str]:
 async def _advisor_int(store: SessionRepository, key: str, allowed: tuple[int, ...], default: int) -> int:
     raw = await store.get_setting(key)
     return int(raw) if raw in {str(value) for value in allowed} else default
-
-
-async def advisor_max(store: SessionRepository) -> int:
-    return await _advisor_int(store, "advisor_max", ADVISOR_MAX_VALUES, 3)
 
 
 async def advisor_balloon_s(store: SessionRepository) -> int:
@@ -678,8 +682,6 @@ class SetupService:
             # O store guarda as desligadas: uma espécie nova chega no padrão dela.
             off = [kind for kind in ADVISOR_KINDS if kind not in payload.advisor_kinds]
             await self._store.set_setting("advisor_kinds_off", json.dumps(off))
-        if payload.advisor_max is not None:
-            await self._store.set_setting("advisor_max", str(payload.advisor_max))
         if payload.advisor_balloon_s is not None:
             await self._store.set_setting("advisor_balloon_s", str(payload.advisor_balloon_s))
         if self._settings.provider != "openai":
@@ -746,7 +748,7 @@ class SetupService:
             advisor_mode=await advisor_mode(self._store),
             advisor_heavy=self._advisor_heavy(),
             advisor_kinds=await advisor_kinds(self._store),
-            advisor_max=await advisor_max(self._store),
+            advisor_available=await advisor_available(self._store, self._llm.provider),
             advisor_balloon_s=await advisor_balloon_s(self._store),
             advisor_web=(await self._store.get_setting("advisor_web")) == "1",
             advisor_web_day_max=WEB_DAY_MAX,
