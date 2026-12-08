@@ -17,9 +17,6 @@ test("a versão do app tem a sua própria chave em WHATS_NEW", () => {
 });
 
 test("teria parado a 2.5.0 e a 2.6.0; a 2.6.1 mostra as 7 novidades com o aviso de envio primeiro", () => {
-  const shipped260 = { "2.3": ["x"], "2.3.1": ["x"], "2.4": ["x"] };
-  assert.equal(Object.hasOwn(shipped260, "2.5.0"), false);
-  assert.equal(Object.hasOwn(shipped260, "2.6.0"), false);
   const seven = ["advisorSuggest", "today", "tasksAuto", "previousMeeting", "advisor", "advisorBar", "advisorRelevant"];
   assert.deepEqual(newsBetween("2.6.0", "2.6.1"), seven);
   assert.deepEqual(newsBetween("2.5.0", "2.6.1"), seven);

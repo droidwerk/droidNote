@@ -1193,11 +1193,7 @@ export function App() {
               advisorComments={advisorLive.comments}
               advisorBalloon={advisorLive.balloon}
               onAdvisorDismiss={advisorLive.dismiss}
-              onAdvisorDelete={async (id) => {
-                if (!captureId) return;
-                await api.deleteAdvisorComment(captureId, id);
-                advisorLive.remove(id);
-              }}
+              advisorStatus={advisorLive.status}
               engineProvider={asrProvider}
               onCaptureModeChange={changeCaptureMode}
               onCaptureLanguageChange={(id) => {

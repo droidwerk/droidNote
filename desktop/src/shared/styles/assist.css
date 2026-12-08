@@ -519,22 +519,85 @@
 /* ------------------------------------------------------------ Conselheiro */
 /* Espaços só dos tokens --s-1 a --s-6 (mais 0, auto, 2px do ícone e 18px do .panel-head): teste F-22. */
 
-/* Faixa no fim do painel lateral da gravação (sai com a barra nova, FE-5a). */
-.advisor-strip {
-  flex: none;
-  display: grid;
+/* Barra da gravação (F2): terceiro filho de .workspace, no fluxo; nada posicionado, nada por cima.
+   Os blocos começam no mesmo x do .panel-head (18px). A altura de cada estado: focus.css. */
+.advisor-bar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 48px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.advisor-bar-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  min-height: 46px;
+  margin: 0;
+  padding: var(--s-1) var(--s-2) var(--s-1) 18px;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.advisor-bar-name {
+  display: inline-flex;
+  align-items: center;
   gap: var(--s-2);
-  padding: var(--s-2) var(--s-3);
-  border-top: 1px solid var(--line);
+  color: var(--text);
+  font-weight: 600;
 }
 
-.workspace.is-ai-first > .side-panel > .advisor-strip {
-  padding-inline: var(--s-5);
+.advisor-bar-sum {
+  flex: 1;
+  min-width: 12ch;
 }
 
-/* Resposta longa rola dentro da faixa e não empurra o painel. */
-.advisor-strip .mini-answer {
-  max-height: 40vh;
+.advisor-bar-open {
+  display: none;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-height: 0;
+  padding: 0 18px var(--s-3);
+}
+
+.advisor-bar[data-state="open"] .advisor-bar-open {
+  display: flex;
+}
+
+.advisor-bar-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-4);
+}
+
+.advisor-why {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+/* A lista é o que rola; a pergunta fica embaixo, sempre à vista. */
+.advisor-bar-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Atalhos só com o foco (ou o ponteiro) na caixa de pergunta; tiram altura da lista, não movem o campo. */
+.advisor-bar .mini-ask:not(:focus-within):not(:hover) .mini-quick {
+  display: none;
+}
+
+.advisor-bar .mini-answer,
+.advisor-bar .mini-ask > .advisor-list {
+  max-height: 30vh;
   overflow-y: auto;
 }
 
@@ -793,8 +856,7 @@ span.advisor-time {
   font-size: 12px;
 }
 
-/* Na faixa da gravação e na bolha a lista rola por dentro. */
-.advisor-scroll,
+/* Na bolha a lista rola por dentro. */
 .mini-pane .advisor-list {
   max-height: 30vh;
   overflow-y: auto;
