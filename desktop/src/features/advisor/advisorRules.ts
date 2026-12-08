@@ -259,7 +259,6 @@ export function sourceLink(source: AdvisorSource | null | undefined): { href: st
   return { href: `https://${host}${quote(url.pathname)}${query ? `?${quote(query)}` : ""}`, host };
 }
 
-/** Linha da fonte: o título sozinho quando ele já traz a data. */
 /** Reunião de origem como texto, "título · data" (sem data, só o título); null sem reunião de origem.
  *  `day` formata a data: este arquivo só importa tipos (`node --test`). */
 export function sourceTitle(source: AdvisorSource | null | undefined, day: (iso: string) => string): string | null {
