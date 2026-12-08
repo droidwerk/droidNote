@@ -117,10 +117,14 @@ async def test_dollar_cap_stops_before_passing_it() -> None:
     assert not ok and "stopped: cap=usd" in text and "FAIL run complete" in text
 
 
-async def test_unknown_price_stops_at_69() -> None:
-    fakes = Fakes(tokens_in=200_000)
-    text, _ok, meter = await _run(fakes, model="gpt-9-unknown")
-    assert meter.calls == 69 and "price unknown" in text and "usd_estimated" not in text
+@pytest.mark.parametrize("model", ["gpt-6-sol", "gpt-6.1-terra", "gpt-9-unknown"])
+def test_unknown_price_is_refused(monkeypatch, capsys, model) -> None:
+    """No price, no dollar cap: the run never starts (CP3)."""
+    monkeypatch.setattr(live, "read_settings", lambda _: (KEY, model))
+    monkeypatch.setattr(live, "run", lambda *a: pytest.fail("a request was made"))
+    assert live.main(["--paid-run-approved", "--data-dir", "x"]) == 2
+    err = capsys.readouterr().err
+    assert err.strip() == "refused: price_unknown" and KEY not in err
 
 
 async def test_errors_keep_only_the_code() -> None:

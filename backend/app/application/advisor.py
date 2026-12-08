@@ -159,7 +159,7 @@ class AdvisorService:
         self._suggest_calls = 0  # 2
         self._web_calls = 0  # counts.web_session
         self._checked: set[str] = set()  # 3. falas já mandadas à checagem
-        self._refused: set[str] = set()  # 4. registros que a checagem recusou
+        self._refused: set[tuple[str, str]] = set()  # 4. registros que a checagem recusou
         self._per_source: dict[str, int] = {}  # 5. comentários por conversa citada
         self._suggest_tried_ms: int | None = None  # 6. relógio da sugestão
         self._suggest_tried_words = 0
@@ -190,9 +190,12 @@ class AdvisorService:
         self._looked, self._records = set(), {}
 
     def _note(self, kind: str, code: str, at_ms: int) -> None:
-        """Último resultado da gravação no status: só espécie, código e tempo."""
-        self._last = {"kind": kind, "code": code, "at_ms": at_ms}
+        """Último resultado da gravação no status: só espécie, código e tempo. O mesmo resultado de novo (um código
+        que dura, a cada tique) não muda o status: o motivo vai à tela uma vez (V6b)."""
         self._aside.update(ASIDE.get(code, ()))
+        if self._last is not None and self._last["kind"] == kind and self._last["code"] == code:
+            return
+        self._last = {"kind": kind, "code": code, "at_ms": at_ms}
 
     async def status(self) -> dict[str, Any]:
         """Objeto de status (backend.md B2.4): códigos e números, nunca texto, endereço, título ou pessoa."""
@@ -731,12 +734,13 @@ class AdvisorService:
         """A pergunta sem resposta que o portão de saída segurou: só o código vai para o status (nada sai)."""
         if not inp.can_tell_user:
             return
-        for q in rules._unanswered(inp, mine_too=True, wait_ms=rules.OUTSIDE_WAIT_MS,
-                                   answer_ms=rules.OUTSIDE_ANSWER_WINDOW_MS):
-            _ask, code = rules.outbound_question_why(q.text, lang=q.language or inp.lang, names=inp.names)
-            if code:
-                self._note("outside", code, inp.now_ms)
+        q = next(iter(rules._unanswered(inp, mine_too=True, wait_ms=rules.OUTSIDE_WAIT_MS,
+                                        answer_ms=rules.OUTSIDE_ANSWER_WINDOW_MS)), None)
+        if q is None:
             return
+        _ask, code = rules.outbound_question_why(q.text, lang=q.language or inp.lang, names=inp.names)
+        if code:
+            self._note("outside", code, inp.now_ms)
 
     async def _call(
         self, session_id: str, ask: str, path: str, names, *, key: str

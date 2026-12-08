@@ -12,7 +12,7 @@ Usage (from backend/, only by the EOG, after the final validation, with the CEO'
   30 suggestion calls (windows and injection windows of advisor_suggest_eval.json), 3 web searches (one question
   per language from advisor_outbound_eval.json). 69 requests.
 - Hard stop: 69 requests or US$ 0.10 estimated (usage tokens of each response times the price table below,
-  plus US$ 0.011 per web search). A model with no known price stops at 69 requests and says so.
+  plus US$ 0.011 per web search). A chat model with no price in the table is refused before any request.
 - Prints codes, counts, token totals, latency and the S9 pass bars. Never a request or an answer text.
 """
 
@@ -93,21 +93,17 @@ class Meter:
     peak: tuple[int, int] = (0, 0)
     ms: dict[str, list[int]] = field(default_factory=dict)
 
-    @property
-    def price(self) -> tuple[float, float] | None:
-        return PRICES.get(self.model)
-
     def allow(self, est_in: int, est_out: int, extra_usd: float = 0.0) -> bool:
         if self.stop:
             return False
         if self.calls >= REQUESTS_MAX:
             self.stop = "requests"
-        elif self.price is not None and self.usd + self._usd(max(est_in, self.peak[0]), max(est_out, self.peak[1])) + extra_usd > USD_MAX:
+        elif self.usd + self._usd(max(est_in, self.peak[0]), max(est_out, self.peak[1])) + extra_usd > USD_MAX:
             self.stop = "usd"
         return not self.stop
 
     def _usd(self, tokens_in: int, tokens_out: int) -> float:
-        price_in, price_out = self.price or (0.0, 0.0)
+        price_in, price_out = PRICES[self.model]  # main() refuses a model with no price
         return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
 
     def spent(self, kind: str, ms: int, tokens_in: int, tokens_out: int, extra_usd: float = 0.0) -> None:
@@ -282,10 +278,7 @@ def print_report(report: dict, meter: Meter, out=sys.stdout) -> bool:
     """Codes and numbers only."""
     print(f"model={meter.model} requests={meter.calls} tokens_in={meter.tokens_in} tokens_out={meter.tokens_out}",
           file=out)
-    if meter.price is None:
-        print(f"price unknown for model={meter.model}: no dollar cap, stopped at {REQUESTS_MAX} requests", file=out)
-    else:
-        print(f"usd_estimated={meter.usd:.4f} cap={USD_MAX}", file=out)
+    print(f"usd_estimated={meter.usd:.4f} cap={USD_MAX}", file=out)
     if meter.stop:
         print(f"stopped: cap={meter.stop}", file=out)
     for kind, values in sorted(meter.ms.items()):
@@ -333,6 +326,9 @@ def main(argv: list[str] | None = None) -> int:
     key, model = read_settings(args.data_dir)
     if not key:
         print("refused: no OpenAI key in the app settings of --data-dir", file=sys.stderr)
+        return 2
+    if model not in PRICES:  # no price, no dollar cap: never run
+        print("refused: price_unknown", file=sys.stderr)
         return 2
     engine = OpenAIChatEngine(api_key=key, model=model)
     report, meter = asyncio.run(run(engine, _http_post(engine), engine.responses))

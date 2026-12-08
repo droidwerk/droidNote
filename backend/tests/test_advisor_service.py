@@ -690,3 +690,41 @@ async def test_a40_status_after_each_outcome(tmp_path, monkeypatch, case) -> Non
     assert status["counts"]["outside"] == len(env.llm.calls) + len(env.web.calls)
     assert status["counts"]["web_session"] == len(env.web.calls)
     assert status["counts"]["day"] == len(env.llm.calls) + len(env.web.calls)
+
+
+# ------------------------------------------- CP3: um código que dura vai ao status uma vez, não a cada tique
+
+
+async def test_cp3_lasting_suggest_code_one_status_event(tmp_path) -> None:
+    words = " ".join(f"palavra{i}" for i in range(130))
+    env = await _setup(tmp_path, lines=((words, 200_000, 250_000),))
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside", "task", "time"]')
+    env.service._ui_language = lambda: "de"  # língua fora do modelo: skipped:lang em todo tique
+    assert (await env.service.status())["last"] is None  # o hello: a base do primeiro evento (B-17)
+    for _ in range(6):
+        await env.service.tick()
+        env.clock.t += 10
+    codes = [e["status"]["last"]["code"] for e in _events(env.queue, status=True) if e["status"]["last"]]
+    assert codes == ["skipped:lang"]
+    assert env.llm.calls == []
+
+    env.service._ui_language = lambda: "pt"  # o código muda: o status muda de novo
+    env.service._lang = "pt"
+    await env.service.tick()
+    later = [e["status"]["last"]["code"] for e in _events(env.queue, status=True)]
+    assert later and later[-1] != "skipped:lang"
+
+
+async def test_cp3_held_question_one_status_event(tmp_path) -> None:
+    from tests import test_advisor_outside as out
+
+    env = await out._setup(tmp_path, lines=(("A Marina Prado aprovou o limite do plano novo?", 5000, 10000,
+                                             "loopback"),))
+    await env.store.create_person("Marina Prado")
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "suggestion"]')
+    assert (await env.service.status())["last"] is None  # o hello
+    for _ in range(6):
+        await env.service.tick()
+        env.clock.t += 10
+    codes = [e["status"]["last"]["code"] for e in _events(env.queue, status=True) if e["status"]["last"]]
+    assert codes == ["gate:name"] and env.llm.calls == [] and env.web.calls == []
