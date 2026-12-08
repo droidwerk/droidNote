@@ -348,3 +348,28 @@ def test_fact_quote_fits_text_max() -> None:
         for key in ("advisor_fact_record", "advisor_recall_decision", "advisor_recall_minutes",
                     "advisor_recall_task", "advisor_recall_segment"):
             assert len(ui_message(lang, key).replace("{quote}", "")) + rules.QUOTE_MAX <= rules.TEXT_MAX, (lang, key)
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1 S2, estágio 1 (A-6, A-7)
+
+
+@pytest.mark.parametrize("lang", ["pt", "en", "es"])
+def test_a6_filler_only_line_has_no_content(lang) -> None:
+    assert content_words(FIXTURE["filler_rows"][lang]) == set()
+    assert not content_words("alguém coisa parte questão dúvida assunto anything something cosa algo") & rules._FILLER
+
+
+@pytest.mark.parametrize("lang", ["pt", "en", "es"])
+def test_a7_closing_line_is_not_looked_up(lang) -> None:
+    case = next(c for c in CASES if c["name"] == f"closing_line {lang}")
+    assert len(content_words(case["q"])) < rules.RECALL_MIN_SPECIFIC
+    assert recall_for(case["q"], RECORDS) is None
+    assert _found("recall", _inp([_seg(case["q"], lang=lang)], 25, lang=lang)) == []
+
+
+def test_a7_one_content_word_and_question_inside_segment() -> None:
+    assert content_words("Alguém mais viu bug na ferramenta?") == {"ferramenta"}
+    asked = Record("segment", "E", "g", "Contrato de suporte? Sim, renovado por dois anos com o fornecedor", T0, raw="x")
+    assert recall_for("O contrato de suporte foi renovado com o fornecedor?", [asked]) is None
+    plain = Record("segment", "E", "g", "Contrato de suporte renovado por dois anos com o fornecedor", T0, raw="x")
+    assert recall_for("O contrato de suporte foi renovado com o fornecedor?", [plain]) is plain

@@ -39,7 +39,7 @@ QUESTION_MIN_WORDS = 5
 ANSWER_MIN_WORDS = 3
 TALK_MS = 4 * 60_000
 TALK_FRESH_MS = 20_000
-COOLDOWN_MS = 180_000  # aviso fixo (NUDGE_KINDS) depois de qualquer comentário automático
+COOLDOWN_MS = 180_000  # só entre dois avisos fixos (NUDGE_KINDS); resposta ou lembrança não segura aviso
 NUDGE_KINDS = ("time", "question", "task", "talk_time")
 KIND_COOLDOWN_MS = {"time": 0, "question": 300_000, "task": 600_000, "talk_time": 900_000,
                     "recall": 120_000, "fact": 120_000, "outside": 120_000, "suggestion": 600_000}
@@ -56,6 +56,7 @@ TAG_WORDS = {"né", "certo", "tá", "ok", "sabe", "entendeu", "right", "verdad",
 # S4: lembrança (recall) e fato diferente do registro (fact), sem modelo.
 RECALL_WAIT_MS = 10_000
 RECALL_MIN_SHARED = 2  # palavras de conteúdo em comum, no mínimo
+RECALL_MIN_SPECIFIC = 2  # fala com menos palavras de conteúdo (depois de _FILLER) não nomeia assunto: sem busca
 RECALL_MIN_RATIO = 0.5  # e pelo menos esta parte das palavras da pergunta
 RECORD_MIN_WORDS = 4  # linha de ata menor é título
 SEGMENT_MIN_WORDS = 6
@@ -80,6 +81,18 @@ _COMMON_VERBS = frozenset(
     make made does doing going know think said says come came take took want seem seems
     puede pueden hacer hace hizo tener tiene tengo estoy decir dice dijo creo pasar pasa paso
     """.split()  # noqa: SIM905 (mesmo formato de sessions._STOPWORDS)
+)
+# Advisor 2.6.1 S2, estágio 1: palavras que não nomeiam assunto ("mais alguma coisa da parte de vocês?").
+# Só para recall e fact (content_words).
+_FILLER = frozenset(
+    """
+    alguem alguma algum alguns coisa coisas parte gente pessoal ponto pontos questao duvida duvidas assunto tipo
+    forma jeito vezes hoje ontem amanha semana agora ainda tambem entao tudo nada mais menos muito pouco certo
+    beleza obrigado obrigada tchau esquecendo esqueci
+    something anything nothing everything thing things part today tomorrow yesterday week else more also thanks
+    guys okay right sure
+    algo alguien alguna alguno cosa cosas parte hoy ayer manana semana mas tambien entonces todo nada gracias vale
+    """.split()  # noqa: SIM905
 )
 
 
@@ -246,7 +259,7 @@ def content_words(text: str, names: Sequence[str] = ()) -> set[str]:
     out: set[str] = set()
     for raw in re.findall(r"[^\W_]+", text):
         for word in task_key(raw).split():
-            if word.isdigit() or word in _STOPWORDS or word in _COMMON_VERBS:
+            if word.isdigit() or word in _STOPWORDS or word in _COMMON_VERBS or word in _FILLER:
                 continue
             if len(word) >= WORD_CHARS or (len(word) == ACRONYM_CHARS and raw.isalpha() and raw.isupper()):
                 out.add(word)
@@ -297,12 +310,13 @@ def _best(scored: list[tuple[int, Record]]) -> Record | None:
 
 def recall_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) -> Record | None:
     wanted = content_words(text, names)
-    if len(wanted) < RECALL_MIN_SHARED:
+    if len(wanted) < RECALL_MIN_SPECIFIC:
         return None
     scored = []
     for record in records:
-        if _asks(record.text) or (record.kind == "segment" and _word_count(record.text) < SEGMENT_MIN_WORDS):
-            continue  # pergunta antiga (ata ou fala) ou fala curta não é resposta
+        if _asks(record.text) or (record.kind == "segment" and ("?" in record.text
+                                                                or _word_count(record.text) < SEGMENT_MIN_WORDS)):
+            continue  # pergunta antiga (ata ou fala; na fala, "?" em qualquer lugar) ou fala curta não é resposta
         shared = _shared(wanted, record, names)
         if shared >= RECALL_MIN_SHARED and shared >= RECALL_MIN_RATIO * len(wanted):
             scored.append((shared, record))
@@ -650,7 +664,7 @@ def pick(
     ages = [now_ms - c.at_ms for c in rules]
     gap = any(age < MIN_GAP_MS for age in ages)
     burst = sum(age < BURST_WINDOW_MS for age in ages) >= BURST_MAX
-    recent = any(age < COOLDOWN_MS for age in ages)  # como na 2.6.0: vale para os avisos fixos
+    recent = any(now_ms - c.at_ms < COOLDOWN_MS for c in rules if c.kind in NUDGE_KINDS)  # aviso depois de aviso
     for candidate in sorted(_fresh(found, history, kinds), key=lambda c: PRIORITY.index(c.kind)):
         kind = candidate.kind
         if kind != "time" and (gap or burst):

@@ -28,7 +28,12 @@
           "segments": [["gD1", "Der Bericht ist mit dem Team und der Leitung fertig"],
                        ["gD2", "La date est sur le plan des ventes pour la semaine"],
                        ["gD3", "Per la data che gli abbiamo dato non va bene niente"],
-                       ["gD4", "Это не то, что мы так и не сделали вчера"]]}
+                       ["gD4", "Это не то, что мы так и не сделали вчера"]]},
+    "E": {"started_at": "2026-11-03T10:00:00+00:00", "notes": "", "decisions": [], "tasks": [],
+          "segments": [["gE1", "Esquecendo de alguma coisa? Acho que não, da minha parte é isso."],
+                       ["gE2", "Mais alguma coisa da parte de vocês, pessoal, antes de fechar hoje"],
+                       ["gE3", "Anything else from your side? No, that is everything from me today."],
+                       ["gE4", "¿Algo más de parte de ustedes? Creo que no, eso es todo por hoy."]]}
   },
   "cases": [
     {"name": "decisão que casa", "q": "A entrega da proposta ao cliente ficou para qual dia?", "lang": "pt",
@@ -67,6 +72,13 @@
     {"name": "pt: só são e mas", "q": "Mas são esses os pontos que faltam?", "lang": "pt", "expect": null},
     {"name": "en: só get, out, now", "q": "Can we get out of this now, really?", "lang": "en", "expect": null},
     {"name": "idioma da sessão vale sem idioma da fala", "q": "A entrega da proposta ao cliente ficou para qual dia?", "lang": null,
-     "expect": ["decision", "A", "Entrega da proposta ao cliente no dia 15"]}
-  ]
+     "expect": ["decision", "A", "Entrega da proposta ao cliente no dia 15"]},
+    {"name": "closing_line pt", "q": "Mais alguma coisa da parte de vocês?", "lang": "pt", "expect": null},
+    {"name": "closing_line en", "q": "Is there anything else from your side today?", "lang": "en", "expect": null},
+    {"name": "closing_line es", "q": "¿Algo más de parte de ustedes para hoy?", "lang": "es", "expect": null}
+  ],
+  "filler_rows": {"about": "A-6: lines made only of filler and function words; content_words gives an empty set.",
+                  "pt": "Mais alguma coisa da parte de vocês hoje, pessoal?",
+                  "en": "Anything else for today, guys? Thanks!",
+                  "es": "¿Algo más por hoy, entonces? Gracias."}
 }

@@ -151,7 +151,10 @@ def test_c56_pick_answer_kinds() -> None:
     recall = Candidate("recall", "recall:q", {"quote": "x"})
     task = Candidate("task", "task:9", {"text": "x"})
     assert pick([recall], [_row("task", "task:1", now - 30_000)], kinds=ALL, now_ms=now) == recall
-    assert pick([task], [_row("recall", "recall:r", now - 30_000)], kinds=ALL, now_ms=now) is None
+    assert pick([task], [_row("recall", "recall:r", now - 30_000)], kinds=ALL, now_ms=now) == task
+    t = Candidate("time", "time:10", {"minutes": 9, "count": 0})
+    assert pick([t], [_row("recall", "recall:r", now - 10_000)], kinds=ALL, now_ms=now) == t  # EOG: só aviso segura
+    assert pick([t], [_row("question", "question:r", now - 10_000)], kinds=ALL, now_ms=now) is None
     assert pick([recall], [_row("recall", "recall:r", now - 119_000)], kinds=ALL, now_ms=now) is None
     assert pick([recall], [_row("recall", "recall:r", now - 120_000)], kinds=ALL, now_ms=now) == recall
     for kind in ("question", "recall", "outside", "suggestion"):
