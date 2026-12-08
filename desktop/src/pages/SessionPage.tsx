@@ -4,6 +4,7 @@ import { api } from "../shared/api/client";
 import type { Brief, ChatFocus, NoteTemplate, Person, SessionBulkAction, SessionDetail, Tag } from "../shared/api/types";
 import { UserNotes } from "../features/notes/UserNotes";
 import { AdvisorList } from "../features/advisor/AdvisorList";
+import { AdvisorReader } from "../features/advisor/AdvisorReader";
 import { BriefCard } from "../features/brief/BriefCard";
 import { MindMapPanel } from "../features/mindmap/MindMapPanel";
 import { MemoryPanel } from "../features/memory/MemoryPanel";
@@ -282,6 +283,8 @@ export function SessionPage({
   const onAsk = trashedAt ? undefined : onAskProp;
   // Comentários do Conselheiro: só leitura no "doc"; a aba própria existe só quando há algum.
   const advisorComments = detail.advisor_comments ?? [];
+  // Sob a ata ficam de fora os marcados "Não" (como nas exportações).
+  const minutesComments = advisorComments.filter((item) => item.relevant !== false);
   const side: SideTab =
     (trashedAt && sideTab === "memory") || (sideTab === "advisor" && !advisorComments.length) ? "doc" : sideTab;
   const deleteAdvisor = trashedAt
@@ -659,13 +662,7 @@ export function SessionPage({
             </div>
           ) : side === "advisor" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
-              <AdvisorList
-                comments={advisorComments}
-                onSeek={cite}
-                onDelete={deleteAdvisor}
-                onOpenSource={onOpenSession}
-                onEmpty={() => document.getElementById(tabId("side", "doc"))?.focus()}
-              />
+              <AdvisorReader comments={advisorComments} onSeek={cite} onOpenSession={onOpenSession} onDelete={deleteAdvisor} />
             </div>
           ) : side === "doc" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
@@ -694,10 +691,10 @@ export function SessionPage({
                   />
                 }
               />
-              {advisorComments.length ? (
+              {minutesComments.length ? (
                 <section className="advisor-minutes" aria-labelledby="advisor-minutes-title">
                   <h3 id="advisor-minutes-title">{t("advisor.minutesTitle")}</h3>
-                  <AdvisorList compact comments={advisorComments} onSeek={cite} onOpenSource={onOpenSession} />
+                  <AdvisorList compact comments={minutesComments} onSeek={cite} />
                 </section>
               ) : null}
             </div>

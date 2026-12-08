@@ -880,6 +880,202 @@ span.advisor-time {
   font-size: 14px;
 }
 
+/* Comentário novo na barra (estado new): texto inteiro; passa de 6 linhas, rola por dentro.
+   A barra inteira nunca passa de 40% da área; o texto encolhe antes do resto. */
+.advisor-bar[data-state="new"] {
+  max-height: calc(var(--work-h, 460px) * 0.4);
+  border-color: var(--accent-line);
+}
+
+.advisor-bar-new {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 18px var(--s-3);
+}
+
+.advisor-new {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-height: 0;
+}
+
+.advisor-new > * {
+  flex: none;
+}
+
+.advisor-new-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  margin: 0;
+}
+
+.advisor-new-head .advisor-time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.advisor-new > .advisor-new-text {
+  flex: 0 1 auto;
+  min-height: 1.55em;
+  max-width: 72ch;
+  max-height: 9.3em;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* Aba "Conselheiro" depois da reunião (F3): linha do tempo e leitor. Pela largura da aba, não da janela. */
+.advisor-reader-wrap {
+  display: grid;
+  gap: var(--s-3);
+  container-type: inline-size;
+}
+
+.advisor-split {
+  display: grid;
+  grid-template-columns: 288px minmax(0, 1fr);
+  gap: var(--s-6);
+  align-items: start;
+}
+
+.advisor-timeline ol {
+  display: grid;
+  gap: var(--s-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.advisor-tl-row {
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.advisor-tl-row:hover {
+  background: var(--surface-3);
+}
+
+.advisor-tl-row[aria-current="true"] {
+  background: var(--accent-soft);
+}
+
+.advisor-tl-row[aria-current="true"] .kind-name {
+  font-weight: 600;
+}
+
+/* Vizinhas da mesma reunião de origem: uma linha de 2px por dentro, sem recuo (as colunas não andam). */
+.advisor-tl-row.is-same {
+  box-shadow: inset 2px 0 0 var(--line-strong);
+}
+
+.advisor-tl-from,
+.advisor-tl-state {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.advisor-tl-state {
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
+.advisor-tl-row.is-no .kind-name {
+  color: var(--muted);
+}
+
+.advisor-reader {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.advisor-reader-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-3);
+  margin: 0;
+}
+
+.advisor-reader-head .advisor-time,
+.advisor-reader-pos {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.advisor-reader-pos {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Só o texto rola; o topo e a fileira de ações ficam à vista. */
+.advisor-reader-text {
+  display: grid;
+  gap: var(--s-3);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.advisor-reader-text > p:first-child {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.advisor-reader.is-no .advisor-reader-text > p:first-child {
+  color: var(--muted);
+}
+
+.advisor-reader-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.advisor-reader-acts:empty {
+  display: none;
+}
+
+@container (max-width: 719px) {
+  .advisor-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .advisor-reader {
+    position: static;
+    order: -1;
+  }
+}
+
 .advisor-kinds {
   display: grid;
   gap: var(--s-3);
