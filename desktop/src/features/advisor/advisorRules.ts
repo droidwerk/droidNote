@@ -306,6 +306,40 @@ export function mergeComments(list: AdvisorComment[], incoming: AdvisorComment[]
   return [...byId.values()].sort((a, b) => a.at_ms - b.at_ms);
 }
 
+/** O que um evento "advisor" do WS (não o hello) pede à tela ao vivo. */
+export interface AdvisorEventEffect {
+  /** Nada a fazer: outro tipo, ou feedback_reset (nenhuma tela ao vivo mostra Sim/Não, D11). */
+  ignore: boolean;
+  /** O evento traz status (V6: tick e check_now mandam evento só de status). */
+  status: AdvisorStatus | null;
+  /** O modo mudou: relê o tempo do comentário novo. */
+  mode: boolean;
+  sessionId: string | null;
+  /** Ids a tirar da lista. */
+  removed: string[] | null;
+  /** Comentário a juntar; com id conhecido, substitui a linha (mergeComments). */
+  comment: AdvisorComment | null;
+  /** Comentário que pode abrir como novo: evento silent (reescrita, resposta) só troca a linha. */
+  openNew: boolean;
+}
+
+export function advisorEventEffect(event: Record<string, unknown>): AdvisorEventEffect {
+  const none: AdvisorEventEffect = { ignore: true, status: null, mode: false, sessionId: null, removed: null, comment: null, openNew: false };
+  if (event.type !== "advisor" || event.feedback_reset) return none;
+  const sessionId = typeof event.session_id === "string" ? event.session_id : null;
+  const removed = sessionId && Array.isArray(event.removed) ? event.removed.filter((id): id is string => typeof id === "string") : null;
+  const comment = sessionId && !removed ? commentFrom(event.comment) : null;
+  return {
+    ignore: false,
+    status: "status" in event ? statusFrom(event.status) : null,
+    mode: "mode" in event,
+    sessionId,
+    removed,
+    comment,
+    openNew: comment !== null && !event.silent,
+  };
+}
+
 export function dropComments(list: AdvisorComment[], ids: readonly string[]): AdvisorComment[] {
   return ids.some((id) => list.some((item) => item.id === id)) ? list.filter((item) => !ids.includes(item.id)) : list;
 }

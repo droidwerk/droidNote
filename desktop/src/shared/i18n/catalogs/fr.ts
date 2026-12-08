@@ -1437,6 +1437,7 @@ export const fr: Messages = {
       advisorRelevant: "« Commentaire pertinent ? » Après la réunion, répondez Oui ou Non sur chaque commentaire. Avec un Non, le Conseiller évite les commentaires semblables dans les prochaines réunions.",
       advisorSuggest: "Le Conseiller ne rappelle une autre réunion que si le sujet est le même, et il suggère maintenant aussi quoi faire à partir de la conversation en cours. Pour cela, quand il est activé, les dernières minutes du texte de la conversation, le titre de la réunion et quelques lignes de réunions précédentes, y compris de celles enregistrées avec des modèles locaux, partent vers OpenAI, hors du Brésil, pendant la réunion. Pour le désactiver : Préférences, Conseiller.",
     },
+    listAria: "Liste des nouveautés",
   },
   tour: {
     progress: "Chapitre {chapter} sur {chapters} · étape {step} sur {steps}",

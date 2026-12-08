@@ -1437,6 +1437,7 @@ export const en: Messages = {
       advisorRelevant: "\"Relevant comment?\" After the meeting, answer Yes or No on each comment. With a No, the Advisor avoids similar comments in the next meetings.",
       advisorSuggest: "The Advisor recalls another meeting only when the subject is the same, and now it also suggests what to do based on the conversation in progress. For this, with it on, the last minutes of the conversation text, the meeting title and a few lines of earlier meetings, also of those recorded with local models, go to OpenAI, outside Brazil, during the meeting. To turn it off: Preferences, Advisor.",
     },
+    listAria: "List of what's new",
   },
   tour: {
     progress: "Chapter {chapter} of {chapters} · step {step} of {steps}",

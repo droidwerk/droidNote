@@ -1439,6 +1439,7 @@ export const pt = {
       advisorRelevant: "\"Comentário relevante?\" Depois da reunião, responda Sim ou Não em cada comentário. Com um Não, o Conselheiro evita comentários parecidos nas próximas reuniões.",
       advisorSuggest: "O Conselheiro só lembra de outra reunião quando o assunto é o mesmo, e agora também sugere o que fazer a partir da conversa em andamento. Para isso, com ele ligado, os últimos minutos do texto da conversa, o título da reunião e algumas linhas de reuniões anteriores, inclusive das gravadas com modelos locais, vão para a OpenAI, fora do Brasil, durante a reunião. Para desligar: Preferências, Conselheiro.",
     },
+    listAria: "Lista de novidades",
   },
   tour: {
     progress: "Capítulo {chapter} de {chapters} · passo {step} de {steps}",

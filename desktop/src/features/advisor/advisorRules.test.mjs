@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import {
   ADVISOR_KINDS,
+  advisorEventEffect,
   DEFAULT_KINDS,
   NEED_LINE,
   availableFrom,
@@ -607,4 +608,34 @@ test("F-61 pt: frase sobre pessoas e textos curtos de Esquecer", () => {
 test("F-63 advisorSuggest: pt exato com OpenAI, fora do Brasil e onde desligar", () => {
   const text = CATALOGS.pt.whatsNew.items.advisorSuggest;
   for (const part of ["OpenAI", "fora do Brasil", "Preferências, Conselheiro"]) assert.ok(text.includes(part), part);
+});
+
+test("F-66 evento do WS: o que cada um pede à tela ao vivo", () => {
+  const row = { id: "c1", session_id: "s1", at_ms: 1000, kind: "question", text: "Antes", origin: "rule", created_at: "2026-12-08T10:00:00Z" };
+  const held = [commentFrom(row)];
+  // (a) silent com id conhecido: troca a linha, não abre como novo
+  const silent = advisorEventEffect({ type: "advisor", session_id: "s1", silent: true, comment: { ...row, text: "Depois" } });
+  assert.equal(silent.ignore, false);
+  assert.equal(silent.openNew, false);
+  const merged = mergeComments(held, [silent.comment]);
+  assert.deepEqual(merged.map((c) => [c.id, c.text]), [["c1", "Depois"]]);
+  // (b) feedback_reset: nada
+  assert.equal(advisorEventEffect({ type: "advisor", session_id: "s1", feedback_reset: true, comment: row }).ignore, true);
+  // (c) comentário normal: abre como novo
+  const fresh = advisorEventEffect({ type: "advisor", session_id: "s1", comment: { ...row, id: "c2" } });
+  assert.equal(fresh.openNew, true);
+  assert.equal(fresh.comment?.id, "c2");
+  // (d) só status (V6, do tick): atualiza o status, não toca a lista
+  const status = advisorEventEffect({ type: "advisor", session_id: "s1", status: { available: "ok", web: "off", last: null, counts: {}, caps: {} } });
+  assert.equal(status.ignore, false);
+  assert.equal(status.status?.available, "ok");
+  assert.equal(status.comment, null);
+  assert.equal(status.removed, null);
+  assert.equal(status.openNew, false);
+  const statusNoSession = advisorEventEffect({ type: "advisor", session_id: null, status: {} });
+  assert.equal(statusNoSession.comment, null);
+  assert.notEqual(statusNoSession.status, null);
+  // removed tira; outro tipo é ignorado
+  assert.deepEqual(advisorEventEffect({ type: "advisor", session_id: "s1", removed: ["c1", 3] }).removed, ["c1"]);
+  assert.equal(advisorEventEffect({ type: "hello" }).ignore, true);
 });

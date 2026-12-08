@@ -1437,6 +1437,7 @@ export const es: Messages = {
       advisorRelevant: "\"¿Comentario relevante?\" Después de la reunión, responde Sí o No en cada comentario. Con un No, el Consejero evita comentarios parecidos en las próximas reuniones.",
       advisorSuggest: "El Consejero solo recuerda otra reunión cuando el tema es el mismo, y ahora también sugiere qué hacer a partir de la conversación en curso. Para eso, con él activado, los últimos minutos del texto de la conversación, el título de la reunión y algunas líneas de reuniones anteriores, también de las grabadas con modelos locales, van a OpenAI, fuera de Brasil, durante la reunión. Para desactivarlo: Preferencias, Consejero.",
     },
+    listAria: "Lista de novedades",
   },
   tour: {
     progress: "Capítulo {chapter} de {chapters} · paso {step} de {steps}",

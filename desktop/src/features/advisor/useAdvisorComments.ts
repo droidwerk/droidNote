@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api } from "../../shared/api/client";
 import type { AdvisorComment, AdvisorStatus } from "../../shared/api/types";
-import { balloonFor, commentFrom, dropComments, mergeComments, statusFrom, type AdvisorMode } from "./advisorRules";
+import { advisorEventEffect, balloonFor, commentFrom, dropComments, mergeComments, statusFrom, type AdvisorMode } from "./advisorRules";
 
 const BALLOON_DEFAULT_S = 15;
 
@@ -39,22 +39,19 @@ export function useAdvisorComments(mode: AdvisorMode, recordingId: string | null
         if (list.length) refreshBalloon();
         return;
       }
-      // feedback_reset: nenhuma tela ao vivo mostra resposta Sim/Não (D11), então nada a fazer.
-      if (event.type !== "advisor" || event.feedback_reset) return;
-      if ("status" in event) setStatus(statusFrom(event.status));
-      if ("mode" in event) refreshBalloon();
-      const sessionId = event.session_id;
-      if (typeof sessionId !== "string") return;
-      if (Array.isArray(event.removed)) {
-        const ids = event.removed.filter((id): id is string => typeof id === "string");
-        setHeld((current) => (current.sessionId === sessionId ? { ...current, list: dropComments(current.list, ids) } : current));
+      const effect = advisorEventEffect(event);
+      if (effect.ignore) return;
+      const { sessionId, removed, comment } = effect;
+      if (effect.status) setStatus(effect.status);
+      if (effect.mode) refreshBalloon();
+      if (sessionId && removed) {
+        setHeld((current) => (current.sessionId === sessionId ? { ...current, list: dropComments(current.list, removed) } : current));
         return;
       }
-      const comment = commentFrom(event.comment);
-      if (!comment) return;
+      if (!sessionId || !comment) return;
       setHeld((current) => ({ sessionId, list: mergeComments(current.sessionId === sessionId ? current.list : [], [comment]) }));
       setNow(Date.now());
-      if (!event.silent) refreshBalloon();
+      if (effect.openNew) refreshBalloon();
     },
     [refreshBalloon],
   );

@@ -1437,6 +1437,7 @@ export const de: Messages = {
       advisorRelevant: "\"Kommentar relevant?\" Beantworten Sie nach der Besprechung jeden Kommentar mit Ja oder Nein. Mit einem Nein vermeidet der Berater ähnliche Kommentare in den nächsten Besprechungen.",
       advisorSuggest: "Der Berater erinnert nur dann an eine andere Besprechung, wenn das Thema dasselbe ist, und schlägt jetzt auch vor, was aus dem laufenden Gespräch heraus zu tun ist. Dafür gehen, wenn er eingeschaltet ist, die letzten Minuten des Gesprächstexts, der Titel der Besprechung und einige Zeilen früherer Besprechungen, auch von mit lokalen Modellen aufgenommenen, während der Besprechung an OpenAI, außerhalb Brasiliens. Zum Ausschalten: Einstellungen, Berater.",
     },
+    listAria: "Liste der Neuerungen",
   },
   tour: {
     progress: "Kapitel {chapter} von {chapters} · Schritt {step} von {steps}",
