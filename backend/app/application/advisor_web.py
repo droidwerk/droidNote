@@ -11,7 +11,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 from app.application.advisor_rules import ANSWER_MAX, clean_plain, cut_sentence
 from app.application.prompts import ADVISOR_WEB_SYSTEM
@@ -82,40 +82,63 @@ def read_answer(payload: object, *, locale: str, names: Sequence[str]) -> WebAns
     return read_answer_why(payload, locale=locale, names=names)[0]
 
 
+def cite_key(url: str) -> tuple[str, str]:
+    """Advisor 2.6.1 S5.3: host sem "www." e caminho decodificado uma vez, sem "/" no fim, com maiúsculas.
+    Esquema, consulta e fragmento não contam. Os dois lados já passaram por safe_url."""
+    parts = urlsplit(url)
+    return (parts.hostname or "").removeprefix("www."), unquote(parts.path).rstrip("/")
+
+
 def read_answer_why(payload: object, *, locale: str, names: Sequence[str]) -> tuple[WebAnswer | None, str]:
     """Como read_answer, mais o código curto da recusa para o log (nunca o texto nem o endereço)."""
     if not isinstance(payload, dict) or not isinstance(payload.get("output"), list):
         return None, "no_source"
     items = [item for item in payload["output"] if isinstance(item, dict)]
-    sources = set()
+    sources: list[str] = []  # na ordem da ferramenta, sem repetir: a escolha é sempre a mesma
     for item in items:
         if item.get("type") != "web_search_call":
             continue
         action = item.get("action")
         for source in (action.get("sources") if isinstance(action, dict) else None) or []:
             url = safe_url(source.get("url")) if isinstance(source, dict) else None
-            if url:
-                sources.add(url)
+            if url and url not in sources:
+                sources.append(url)
     if not sources:
         return None, "no_source"
     messages = [item for item in items if item.get("type") == "message"]
     content = messages[-1].get("content") if messages else None
-    part = content[0] if isinstance(content, list) and content else None
-    if not isinstance(part, dict) or not isinstance(part.get("text"), str):
+    parts = [part for part in content if isinstance(part, dict)] if isinstance(content, list) else []
+    texts = [part["text"] for part in parts if isinstance(part.get("text"), str)]
+    if not texts:
         return None, "no_text"
-    annotations = part.get("annotations")
-    if not isinstance(annotations, list):
-        return None, "no_cite"
-    cited = (safe_url(a.get("url")) for a in annotations if isinstance(a, dict) and a.get("type") == "url_citation")
-    url = next((item for item in cited if item in sources), None)
+    raw = " ".join(texts)
+    annotations = [a for part in parts if isinstance(part.get("annotations"), list) for a in part["annotations"]]
+    url = _cited_source(annotations, sources)
     if url is None:
         return None, "no_cite"
     # Antes do clean_plain: ele troca "_" por espaço e o sentinela some.
-    if SENTINEL in part["text"]:
+    if SENTINEL in raw:
         return None, "sentinel"
-    text = clean_plain(_MD_LINK.sub(" ", part["text"]), locale=locale, names=names)
+    text = clean_plain(_MD_LINK.sub(" ", raw), locale=locale, names=names)
     text = cut_sentence(text, ANSWER_MAX) if text else None  # 2.6.1 S7: um limite para as duas respostas
     return (WebAnswer(text, url), "") if text else (None, "clean")
+
+
+def _cited_source(annotations: list, sources: list[str]) -> str | None:
+    """A fonte citada: igual ao endereço da citação, senão a primeira com o mesmo cite_key. Sempre o endereço da
+    ferramenta (já reconstruído), nunca o da citação."""
+    keys = [cite_key(source) for source in sources]
+    for annotation in annotations:
+        if not isinstance(annotation, dict) or annotation.get("type") != "url_citation":
+            continue
+        cited = safe_url(annotation.get("url"))
+        if cited is None:
+            continue
+        if cited in sources:
+            return cited
+        if cite_key(cited) in keys:
+            return sources[keys.index(cite_key(cited))]
+    return None
 
 
 _USAGE_INTS = ("day_n", "session_n", "fact_n")

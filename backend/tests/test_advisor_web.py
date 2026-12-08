@@ -147,6 +147,55 @@ def test_c65_long_text_cut_or_dropped() -> None:
     assert _read(_payload("palavra " * 50)) is None  # 400 caracteres sem fim de frase: recusa, não corta
 
 
+# ------------------------------------------------------------------------- advisor 2.6.1, S5.3 (A-37)
+
+CITES = ("cite_host_path", "cite_second_part", "cite_other_host", "cite_other_path", "cite_two_sources")
+
+
+def _fixture(name: str) -> dict:
+    return json.loads((FIXTURES / "advisor_web" / f"{name}.json").read_text("utf-8"))
+
+
+def _why(payload) -> tuple[web.WebAnswer | None, str]:
+    return web.read_answer_why(payload, locale="pt", names=NAMES)
+
+
+@pytest.mark.parametrize("name", CITES)
+def test_a37_citation_fixtures(name) -> None:
+    case = _fixture(name)
+    got, code = _why(case["payload"])
+    assert code == case["expect"]["code"]
+    assert (got.url if got else None) == case["expect"]["url"]
+    if "text" in case["expect"]:
+        assert got.text == case["expect"]["text"]
+
+
+def _cite(payload: dict, url: str) -> dict:
+    payload = copy.deepcopy(payload)
+    payload["output"][1]["content"][0]["annotations"] = [{"type": "url_citation", "url": url}]
+    return payload
+
+
+def test_a37_two_sources_tie_break_and_path_rules() -> None:
+    two = _fixture("cite_two_sources")["payload"]
+    for _ in range(20):
+        got, _code = _why(_cite(two, "https://learn.example.com/docs/limits?c=3"))
+        assert got.url == "https://learn.example.com/docs/limits?a=1"  # a primeira na ordem da ferramenta
+    one = _fixture("cite_host_path")["payload"]
+    assert _why(_cite(one, "https://learn.example.com/Docs/Limits")) == (None, "no_cite")  # caminho com maiúsculas
+    encoded = _payload(cite="https://learn.example.com/x%2561", sources=("https://learn.example.com/x%25%36%31",))
+    assert _read(encoded).url == "https://learn.example.com/x%25%36%31"  # os dois decodificam uma vez para x%61
+    assert _read(_payload(cite="https://learn.example.com/x%2561", sources=("https://learn.example.com/xa",))) is None
+    assert web.cite_key("https://www.Learn.example.com/a/b/?q=1#f") == ("learn.example.com", "/a/b")
+
+
+def test_a52_web_answer_whole() -> None:
+    words = ("A documentação informa que o limite permanece em cem requisições simultâneas por minuto por projeto, "
+             "ampliável mediante solicitação formal ao suporte especializado.")
+    assert len(words.split()) == 22 and len(words) > 140
+    assert _read(_payload(words)).text == words
+
+
 # ------------------------------------------------------------------------- C64 (corpo)
 
 
