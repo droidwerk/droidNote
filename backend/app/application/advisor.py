@@ -20,7 +20,7 @@ from app.application import advisor_rules as rules
 from app.application import advisor_web
 from app.application.advisor_recall import AdvisorRecall
 from app.application.prompts import ADVISOR_OUTSIDE_SYSTEM, advisor_outside_prompt, advisor_style
-from app.application.setup import advisor_kinds, advisor_max, advisor_mode
+from app.application.setup import advisor_kinds, advisor_mode
 from app.application.setup import advisor_style as stored_style
 from app.core.logging import get_logger
 from app.domain.models import AdvisorComment, TaskItem, TranscriptSegment
@@ -275,13 +275,12 @@ class AdvisorService:
             inp = await self._input(session_id, asked=False, outside_path=path)
             inp = await self._lookup(session_id, inp, kinds)
             history = await self._store.list_advisor_history(session_id)
-            max_total = await advisor_max(self._store)
             found = [c for c in rules.candidates(inp) if not (c.kind == "outside" and c.key in self._tried)]
-            chosen = rules.pick(found, history, kinds=kinds, max_total=max_total, now_ms=inp.now_ms)
+            chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms)
             if chosen is None:
                 return None
             if chosen.kind == "outside":
-                comment = await self._outside(session_id, chosen, inp, found, history, kinds, max_total)
+                comment = await self._outside(session_id, chosen, inp, found, history, kinds)
             else:
                 comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin="rule")
             if comment is not None:
@@ -329,7 +328,7 @@ class AdvisorService:
         )
 
     async def _outside(
-        self, session_id: str, chosen: rules.Candidate, inp: rules.RuleInput, found, history, kinds, max_total: int
+        self, session_id: str, chosen: rules.Candidate, inp: rules.RuleInput, found, history, kinds
     ) -> AdvisorComment | None:
         """Os seis passos da spec: portões, chamada, checagem de saída, a regra de novo, gravar ou o modelo fixo."""
         path = inp.outside_path or ""
@@ -351,7 +350,7 @@ class AdvisorService:
             return comment
         line = chosen.key.split(":", 1)[1]  # outside:<id> -> question:<id>, a mesma fala
         fallback = next((c for c in found if c.kind == "question" and c.key == f"question:{line}"), None)
-        if fallback and rules.pick([fallback], history, kinds=kinds, max_total=max_total, now_ms=inp.now_ms):
+        if fallback and rules.pick([fallback], history, kinds=kinds, now_ms=inp.now_ms):
             return await self._store_comment(session_id, fallback, at_ms=inp.now_ms, origin="rule")
         return None
 

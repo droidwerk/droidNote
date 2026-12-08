@@ -19,11 +19,17 @@ from app.application.task_autodone import _STOPWORDS, _same, _words
 from app.application.tasks import task_key
 from app.core.i18n import ui_message
 from app.core.textclean import clean_line
-from app.domain.models import ADVISOR_KINDS, ADVISOR_TEXT_MAX, AdvisorComment, TaskItem, TranscriptSegment
+from app.domain.models import (
+    ADVISOR_KINDS,
+    ADVISOR_TEXT_MAX,
+    AdvisorComment,
+    TaskItem,
+    TranscriptSegment,
+)
 
 KINDS = ADVISOR_KINDS
 ANSWER_KINDS = ("recall", "fact", "outside")
-PRIORITY = ("time", "fact", "recall", "outside", "question", "task", "talk_time")
+PRIORITY = ("time", "fact", "recall", "outside", "question", "suggestion", "task", "talk_time")
 
 TASK_AFTER_MS = 15 * 60_000
 TIME_LEFT_MIN = 10
@@ -33,10 +39,15 @@ QUESTION_MIN_WORDS = 5
 ANSWER_MIN_WORDS = 3
 TALK_MS = 4 * 60_000
 TALK_FRESH_MS = 20_000
-COOLDOWN_MS = 180_000
+COOLDOWN_MS = 180_000  # aviso fixo (NUDGE_KINDS) depois de qualquer comentário automático
+NUDGE_KINDS = ("time", "question", "task", "talk_time")
 KIND_COOLDOWN_MS = {"time": 0, "question": 300_000, "task": 600_000, "talk_time": 900_000,
-                    "recall": 60_000, "fact": 120_000, "outside": 120_000}
-KIND_MAX = {"time": 1, "task": 2, "talk_time": 2, "fact": 3}  # question, recall: só o teto total
+                    "recall": 120_000, "fact": 120_000, "outside": 120_000, "suggestion": 600_000}
+KIND_MAX = {"time": 1, "task": 2, "talk_time": 2, "fact": 3}  # sem conta para recall, question, suggestion
+# Advisor 2.6.1 S4: sem teto total. Espaço mínimo e rajada (não valem para `time`): no máximo 3 em 5 minutos.
+MIN_GAP_MS = 30_000
+BURST_MAX = 3
+BURST_WINDOW_MS = 300_000
 ASKED_MAX = 3
 TEXT_MAX = ADVISOR_TEXT_MAX  # 800: abertura do modelo (~58) + citação inteira (advisor 2.6.1 S7)
 QUOTE_MAX = 600  # uma linha de ata ou fala inteira; acima disso _one_line corta no fim de frase
@@ -626,21 +637,31 @@ def _fresh(found: Sequence[Candidate], history: Sequence[AdvisorComment], kinds)
 
 
 def pick(
-    found: Sequence[Candidate], history: Sequence[AdvisorComment], *, kinds, max_total: int, now_ms: int
+    found: Sequence[Candidate],
+    history: Sequence[AdvisorComment],
+    *,
+    kinds,
+    now_ms: int,
+    pace: Mapping[str, int] | None = None,
 ) -> Candidate | None:
-    """Tique automático: teto por reunião, intervalo geral (não vale para resposta), teto e intervalo por espécie."""
-    left = _fresh(found, history, kinds)
+    """Tique automático (advisor 2.6.1 S4): espaço mínimo, rajada, intervalo entre avisos fixos, intervalo e conta
+    por espécie. `pace` multiplica só o intervalo da espécie (S6), nunca uma conta. Comentário pedido não conta."""
     rules = [c for c in history if c.origin == "rule"]
-    if len(rules) >= max_total:
-        return None
-    recent = bool(rules) and now_ms - max(c.at_ms for c in rules) < COOLDOWN_MS
-    for candidate in sorted(left, key=lambda c: PRIORITY.index(c.kind)):
-        if recent and candidate.kind not in ANSWER_KINDS:
+    ages = [now_ms - c.at_ms for c in rules]
+    gap = any(age < MIN_GAP_MS for age in ages)
+    burst = sum(age < BURST_WINDOW_MS for age in ages) >= BURST_MAX
+    recent = any(age < COOLDOWN_MS for age in ages)  # como na 2.6.0: vale para os avisos fixos
+    for candidate in sorted(_fresh(found, history, kinds), key=lambda c: PRIORITY.index(c.kind)):
+        kind = candidate.kind
+        if kind != "time" and (gap or burst):
             continue
-        same = [c for c in rules if c.kind == candidate.kind]
-        if candidate.kind in KIND_MAX and len(same) >= KIND_MAX[candidate.kind]:
+        if recent and kind in NUDGE_KINDS:
             continue
-        if same and now_ms - max(c.at_ms for c in same) < KIND_COOLDOWN_MS[candidate.kind]:
+        same = [c for c in rules if c.kind == kind]
+        if kind in KIND_MAX and len(same) >= KIND_MAX[kind]:
+            continue
+        wait = KIND_COOLDOWN_MS[kind] * (pace or {}).get(kind, 1)
+        if same and now_ms - max(c.at_ms for c in same) < wait:
             continue
         return candidate
     return None
