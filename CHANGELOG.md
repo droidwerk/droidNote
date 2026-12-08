@@ -11,6 +11,8 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+## [2.6.1] — 2026-12-08
+
 ### Added
 - The Advisor now suggests what to do based on the conversation in progress. It reads the last minutes of the call and shows one suggestion or stays silent, at most about once every 5 minutes. Suggestions show only in the main window, never in the bubble over the call.
 - "Relevant comment?" After the meeting, the Advisor tab asks Yes or No on each comment. Your No answers make the Advisor show similar comments less often in the next meetings, and a record from another meeting marked No is not shown again. The answers stay only on this computer and never go into the exports, and a comment marked No is left out of the exports. "Forget what the Advisor learned", in Preferences, Advisor, deletes the answers; the comments stay in the meetings.
@@ -306,7 +308,8 @@ _No notes were written for this release._
 ### Added
 - First version of the DroidNote Windows app: capture, local transcription, minutes.
 
-[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.6.1...HEAD
+[2.6.1]: https://github.com/droidwerk/droidNote/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/droidwerk/droidNote/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/droidwerk/droidNote/compare/v2.4.2...v2.5.0
 [2.4.2]: https://github.com/droidwerk/droidNote/compare/v2.4.1...v2.4.2
