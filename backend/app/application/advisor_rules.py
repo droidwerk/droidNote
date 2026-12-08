@@ -11,7 +11,7 @@ import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
@@ -19,38 +19,58 @@ from app.application.task_autodone import _STOPWORDS, _same, _words
 from app.application.tasks import task_key
 from app.core.i18n import ui_message
 from app.core.textclean import clean_line
-from app.domain.models import ADVISOR_KINDS, AdvisorComment, TaskItem, TranscriptSegment
+from app.domain.models import (
+    ADVISOR_KINDS,
+    ADVISOR_TEXT_MAX,
+    AdvisorComment,
+    TaskItem,
+    TranscriptSegment,
+)
 
 KINDS = ADVISOR_KINDS
-ANSWER_KINDS = ("recall", "fact", "outside")
-PRIORITY = ("time", "fact", "recall", "outside", "question", "task", "talk_time")
+PRIORITY = ("time", "fact", "recall", "outside", "question", "suggestion", "task", "talk_time")
 
 TASK_AFTER_MS = 15 * 60_000
 TIME_LEFT_MIN = 10
 QUESTION_WAIT_MS = 40_000
+OUTSIDE_WAIT_MS = 15_000  # advisor 2.6.1 S5.5: a resposta de fora espera menos
+OUTSIDE_ANSWER_WINDOW_MS = 20_000  # e só uma fala logo depois, ligada à pergunta, conta como resposta
 QUESTION_LOOKBACK_MS = 180_000
 QUESTION_MIN_WORDS = 5
 ANSWER_MIN_WORDS = 3
 TALK_MS = 4 * 60_000
 TALK_FRESH_MS = 20_000
-COOLDOWN_MS = 180_000
+COOLDOWN_MS = 180_000  # só entre dois avisos fixos (NUDGE_KINDS); resposta ou lembrança não segura aviso
+NUDGE_KINDS = ("time", "question", "task", "talk_time")
 KIND_COOLDOWN_MS = {"time": 0, "question": 300_000, "task": 600_000, "talk_time": 900_000,
-                    "recall": 60_000, "fact": 120_000, "outside": 120_000}
-KIND_MAX = {"time": 1, "task": 2, "talk_time": 2, "fact": 3}  # question, recall: só o teto total
+                    "recall": 120_000, "fact": 120_000, "outside": 120_000, "suggestion": 600_000}
+KIND_MAX = {"time": 1, "task": 2, "talk_time": 2, "fact": 3}  # sem conta para recall, question, suggestion
+# Advisor 2.6.1 S4: sem teto total. Espaço mínimo e rajada (não valem para `time`): no máximo 3 em 5 minutos.
+MIN_GAP_MS = 30_000
+BURST_MAX = 3
+BURST_WINDOW_MS = 300_000
 ASKED_MAX = 3
-TEXT_MAX = 200
-QUOTE_MAX = 140
+TEXT_MAX = ADVISOR_TEXT_MAX  # 800: abertura do modelo (~58) + citação inteira (advisor 2.6.1 S7)
+QUOTE_MAX = 600  # uma linha de ata ou fala inteira; acima disso _one_line corta no fim de frase
 TAG_WORDS = {"né", "certo", "tá", "ok", "sabe", "entendeu", "right", "verdad", "vero", "oder", "non", "да"}
 
 # S4: lembrança (recall) e fato diferente do registro (fact), sem modelo.
 RECALL_WAIT_MS = 10_000
 RECALL_MIN_SHARED = 2  # palavras de conteúdo em comum, no mínimo
+RECALL_MIN_SPECIFIC = 2  # fala com menos palavras de conteúdo (depois de _FILLER) não nomeia assunto: sem busca
 RECALL_MIN_RATIO = 0.5  # e pelo menos esta parte das palavras da pergunta
 RECORD_MIN_WORDS = 4  # linha de ata menor é título
 SEGMENT_MIN_WORDS = 6
 FACT_WAIT_MS = 10_000
 FACT_MIN_WORDS = 6
 FACT_MIN_SHARED = 3
+# Advisor 2.6.1 S2, estágio 2: palavra rara (em poucas atas) conta mais que palavra comum.
+RARE_DF_FLOOR = 2
+RARE_DF_SHARE = 0.15
+RECALL_FAR_MIN_SHARED = 3  # fala de outra reunião, ou reunião sem proximidade: prova forte
+RECALL_FAR_MIN_RARE = 2
+CHECK_TOP = 3  # registros que vão para a checagem do modelo
+CHECK_SAME_MAX = 2  # no máximo 2 da mesma conversa
 SOURCE_RANK = ("decision", "task", "minutes", "segment")
 # ponytail: três listas de palavras comuns (sessions._STOPWORDS). Outra língua: as palavras de função dela num
 # conjunto local, as linhas dela no C49, e depois em RECORD_LANGS.
@@ -70,6 +90,18 @@ _COMMON_VERBS = frozenset(
     puede pueden hacer hace hizo tener tiene tengo estoy decir dice dijo creo pasar pasa paso
     """.split()  # noqa: SIM905 (mesmo formato de sessions._STOPWORDS)
 )
+# Advisor 2.6.1 S2, estágio 1: palavras que não nomeiam assunto ("mais alguma coisa da parte de vocês?").
+# Só para recall e fact (content_words).
+_FILLER = frozenset(
+    """
+    alguem alguma algum alguns coisa coisas parte gente pessoal ponto pontos questao duvida duvidas assunto tipo
+    forma jeito vezes hoje ontem amanha semana agora ainda tambem entao tudo nada mais menos muito pouco certo
+    beleza obrigado obrigada tchau esquecendo esqueci
+    something anything nothing everything thing things part today tomorrow yesterday week else more also thanks
+    guys okay right sure
+    algo alguien alguna alguno cosa cosas parte hoy ayer manana semana mas tambien entonces todo nada gracias vale
+    """.split()  # noqa: SIM905
+)
 
 
 @dataclass(frozen=True)
@@ -83,6 +115,8 @@ class Record:
     started_at: datetime
     ms: int | None = None
     raw: str = field(default="", repr=False)  # texto da fonte como lido; só para o insert guardado, nunca em log
+    proximity: int = 0  # 0 a 4: pasta, série e pessoas da conversa (advisor_recall.load); só o número
+    feedback: int = 0  # Sim e Não sobre comentários que citaram a conversa (S6)
 
 
 @dataclass(frozen=True)
@@ -98,6 +132,8 @@ class RuleInput:
     names: Sequence[str] = ()  # todos os nomes do cadastro de pessoas
     lang: str = ""  # idioma da sessão, quando a fala não tem
     outside_path: str | None = None  # S5: web | cloud | local; None, sem resposta de fora
+    df: Mapping[str, int] = field(default_factory=dict)  # S2: em quantas conversas a palavra está escrita
+    docs: int = 0  # conversas com registro escrito
 
 
 @dataclass(frozen=True)
@@ -109,6 +145,7 @@ class Candidate:
     source: str | None = field(default=None, compare=False)  # texto cru da fonte; só para o insert guardado
     record: Record | None = field(default=None, compare=False)  # S4: o registro citado
     ask: str | None = field(default=None, compare=False)  # S5: a pergunta que sai do PC; nunca gravada
+    options: tuple[Record, ...] = field(default=(), compare=False)  # S2: até CHECK_TOP registros, o primeiro é record
 
 
 def _one_line(text: str, limit: int = QUOTE_MAX) -> str:
@@ -145,8 +182,26 @@ def _unmentioned(pending: Sequence[TaskItem], segments: Sequence[TranscriptSegme
     return out
 
 
-def _unanswered(inp: RuleInput, *, mine_too: bool):
-    """Perguntas sem resposta há QUESTION_WAIT_MS, da mais nova para a mais velha."""
+def _answers(later: TranscriptSegment, q: TranscriptSegment, window_ms: int | None) -> bool:
+    """Outra pessoa respondeu. Com `window_ms` (resposta de fora, S5.5): começou até window_ms depois da pergunta e
+    divide uma palavra de conteúdo com ela ou tem um número."""
+    if speaker_key(later) == speaker_key(q) or _word_count(later.text) < ANSWER_MIN_WORDS:
+        return False
+    # Fala sem rótulo na mesma fonte não prova que outra pessoa respondeu.
+    if not (later.speaker_id or later.speaker_cluster or later.source != q.source):
+        return False
+    if window_ms is None:
+        return True
+    if later.start_ms - q.end_ms > window_ms:
+        return False
+    asked = content_words(q.text)
+    return any(ch.isdigit() for ch in later.text) or any(
+        _close(word, other) for word in content_words(later.text) for other in asked
+    )
+
+
+def _unanswered(inp: RuleInput, *, mine_too: bool, wait_ms: int = QUESTION_WAIT_MS, answer_ms: int | None = None):
+    """Perguntas sem resposta há `wait_ms`, da mais nova para a mais velha. `answer_ms`: ver _answers."""
     segments = list(inp.segments)
     for index in range(len(segments) - 1, -1, -1):
         q = segments[index]
@@ -156,16 +211,9 @@ def _unanswered(inp: RuleInput, *, mine_too: bool):
         if (inp.mine(q) and not mine_too) or not text.endswith("?") or _word_count(text) < QUESTION_MIN_WORDS:
             continue
         last = re.sub(r"[^\w]", "", text.split()[-1].casefold())
-        if last in TAG_WORDS or inp.now_ms - q.end_ms < QUESTION_WAIT_MS:
+        if last in TAG_WORDS or inp.now_ms - q.end_ms < wait_ms:
             continue
-        asker = speaker_key(q)
-        if any(
-            speaker_key(later) != asker
-            # Fala sem rótulo na mesma fonte não prova que outra pessoa respondeu.
-            and (later.speaker_id or later.speaker_cluster or later.source != q.source)
-            and _word_count(later.text) >= ANSWER_MIN_WORDS
-            for later in segments[index + 1 :]
-        ):
+        if any(_answers(later, q, answer_ms) for later in segments[index + 1 :]):
             continue
         yield q
 
@@ -180,10 +228,10 @@ def _outside(inp: RuleInput) -> Candidate | None:
     """S5: a pergunta sem resposta (a da própria pessoa também) que passa o portão de saída."""
     if inp.outside_path is None or not inp.can_tell_user:
         return None
-    for q in _unanswered(inp, mine_too=True):
+    for q in _unanswered(inp, mine_too=True, wait_ms=OUTSIDE_WAIT_MS, answer_ms=OUTSIDE_ANSWER_WINDOW_MS):
         ask = outbound_question(q.text, lang=q.language or inp.lang, names=inp.names)
         if ask is not None:
-            return Candidate("outside", f"question:{q.id}", {}, q.start_ms, ask=ask)
+            return Candidate("outside", f"outside:{q.id}", {}, q.start_ms, ask=ask)
     return None
 
 
@@ -235,7 +283,7 @@ def content_words(text: str, names: Sequence[str] = ()) -> set[str]:
     out: set[str] = set()
     for raw in re.findall(r"[^\W_]+", text):
         for word in task_key(raw).split():
-            if word.isdigit() or word in _STOPWORDS or word in _COMMON_VERBS:
+            if word.isdigit() or word in _STOPWORDS or word in _COMMON_VERBS or word in _FILLER:
                 continue
             if len(word) >= WORD_CHARS or (len(word) == ACRONYM_CHARS and raw.isalpha() and raw.isupper()):
                 out.add(word)
@@ -273,33 +321,80 @@ def _close(left: str, right: str) -> bool:
     return len(short) >= STEM_CHARS or len(long_) - len(short) <= SUFFIX_MAX
 
 
-def _shared(wanted: set[str], record: Record, names: Sequence[str]) -> int:
+def doc_freq(records: Sequence[Record]) -> tuple[dict[str, int], int]:
+    """S2: df[palavra] = conversas cujo registro escrito (ata, tarefa) tem a palavra; e quantas conversas têm um.
+    # ponytail: só registros escritos; palavra comum na fala e nunca escrita conta como rara. Upgrade: df de
+    segments_fts se o eval mostrar erro."""
+    seen: dict[str, set[str]] = {}
+    sessions: set[str] = set()
+    for record in records:
+        if record.kind == "segment":
+            continue
+        sessions.add(record.session_id)
+        for word in content_words(record.text):
+            seen.setdefault(word, set()).add(record.session_id)
+    return {word: len(ids) for word, ids in seen.items()}, len(sessions)
+
+
+def _match(wanted: set[str], record: Record, names: Sequence[str], df: Mapping[str, int], docs: int) -> tuple[int, int]:
+    """(palavras da fala achadas no registro, quantas delas são raras)."""
+    bar = max(RARE_DF_FLOOR, math.floor(RARE_DF_SHARE * docs))
     have = content_words(record.text, names)
-    return sum(any(_close(word, other) for other in have) for word in wanted)
+    shared = rare = 0
+    for word in wanted:
+        hits = [other for other in have if _close(word, other)]
+        if hits:
+            shared += 1
+            rare += any(df.get(other, 0) <= bar for other in hits)
+    return shared, rare
 
 
-def _best(scored: list[tuple[int, Record]]) -> Record | None:
-    if not scored:
-        return None
-    return max(scored, key=lambda item: (item[0], -SOURCE_RANK.index(item[1].kind), item[1].started_at))[1]
+def _ranked(scored: list[tuple[int, Record]]) -> list[Record]:
+    """Nota, depois SOURCE_RANK, depois a mais nova; até CHECK_TOP, no máximo CHECK_SAME_MAX da mesma conversa."""
+    order = sorted(scored, key=lambda item: (item[0], -SOURCE_RANK.index(item[1].kind), item[1].started_at),
+                   reverse=True)
+    out: list[Record] = []
+    for _score, record in order:
+        if record in out or sum(r.session_id == record.session_id for r in out) >= CHECK_SAME_MAX:
+            continue
+        out.append(record)
+        if len(out) == CHECK_TOP:
+            break
+    return out
 
 
-def recall_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) -> Record | None:
+def _score(shared: int, rare: int, record: Record) -> int:
+    return 2 * rare + (shared - rare) + record.proximity + record.feedback
+
+
+def recall_for(
+    text: str, records: Sequence[Record], names: Sequence[str] = (), *, df: Mapping[str, int] | None = None,
+    docs: int = 0,
+) -> list[Record]:
+    """S2, estágios 1 e 2: os registros candidatos, do melhor para o pior (vazio: sem busca ou nada casa)."""
     wanted = content_words(text, names)
-    if len(wanted) < RECALL_MIN_SHARED:
-        return None
+    if len(wanted) < RECALL_MIN_SPECIFIC:
+        return []
     scored = []
     for record in records:
-        if _asks(record.text) or (record.kind == "segment" and _word_count(record.text) < SEGMENT_MIN_WORDS):
-            continue  # pergunta antiga (ata ou fala) ou fala curta não é resposta
-        shared = _shared(wanted, record, names)
-        if shared >= RECALL_MIN_SHARED and shared >= RECALL_MIN_RATIO * len(wanted):
-            scored.append((shared, record))
-    return _best(scored)
+        if _asks(record.text) or (record.kind == "segment" and ("?" in record.text
+                                                                or _word_count(record.text) < SEGMENT_MIN_WORDS)):
+            continue  # pergunta antiga (ata ou fala; na fala, "?" em qualquer lugar) ou fala curta não é resposta
+        shared, rare = _match(wanted, record, names, df or {}, docs)
+        if record.kind != "segment" and record.proximity >= 1:
+            ok = shared >= RECALL_MIN_SHARED and shared >= RECALL_MIN_RATIO * len(wanted) and rare >= 1
+        else:
+            ok = shared >= RECALL_FAR_MIN_SHARED and rare >= RECALL_FAR_MIN_RARE
+        if ok:
+            scored.append((_score(shared, rare, record), record))
+    return _ranked(scored)
 
 
-def fact_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) -> Record | None:
-    """Registro escrito (ata ou tarefa) do mesmo assunto com números e nenhum número em comum com a fala."""
+def fact_for(
+    text: str, records: Sequence[Record], names: Sequence[str] = (), *, df: Mapping[str, int] | None = None,
+    docs: int = 0,
+) -> list[Record]:
+    """Registros escritos (ata ou tarefa) do mesmo assunto com números e nenhum número em comum com a fala."""
     wanted, said = content_words(text, names), numbers(text)
     scored = []
     for record in records:
@@ -308,10 +403,10 @@ def fact_for(text: str, records: Sequence[Record], names: Sequence[str] = ()) ->
         written = numbers(record.text)
         if not written or written & said:
             continue
-        shared = _shared(wanted, record, names)
-        if shared >= FACT_MIN_SHARED:
-            scored.append((shared, record))
-    return _best(scored)
+        shared, rare = _match(wanted, record, names, df or {}, docs)
+        if shared >= FACT_MIN_SHARED and rare >= 1:
+            scored.append((_score(shared, rare, record), record))
+    return _ranked(scored)
 
 
 def _is_question(text: str) -> bool:
@@ -333,8 +428,10 @@ def lookup_wanted(segment: TranscriptSegment, kinds, session_lang: str | None) -
     return ("recall" in kinds and _is_question(segment.text)) or ("fact" in kinds and is_statement(segment.text))
 
 
-def _from_record(kind: str, key: str, segment: TranscriptSegment, record: Record) -> Candidate:
-    return Candidate(kind, key, {"quote": _one_line(record.text)}, segment.start_ms, record.raw, record)
+def _from_record(kind: str, key: str, segment: TranscriptSegment, found: list[Record]) -> Candidate:
+    record = found[0]
+    return Candidate(kind, key, {"quote": _one_line(record.text)}, segment.start_ms, record.raw, record,
+                     options=tuple(found))
 
 
 def _recall(inp: RuleInput) -> Candidate | None:
@@ -346,9 +443,9 @@ def _recall(inp: RuleInput) -> Candidate | None:
             continue
         if record_lang(q.language, inp.lang) is None:
             continue
-        record = recall_for(q.text, inp.records.get(q.id, ()), inp.names)
-        if record is not None:
-            return _from_record("recall", f"question:{q.id}", q, record)
+        found = recall_for(q.text, inp.records.get(q.id, ()), inp.names, df=inp.df, docs=inp.docs)
+        if found:
+            return _from_record("recall", f"recall:{q.id}", q, found)
     return None
 
 
@@ -361,9 +458,9 @@ def _fact(inp: RuleInput) -> Candidate | None:
             continue
         if record_lang(s.language, inp.lang) is None:
             continue
-        record = fact_for(s.text, inp.records.get(s.id, ()), inp.names)
-        if record is not None:
-            return _from_record("fact", f"fact:{s.id}", s, record)
+        found = fact_for(s.text, inp.records.get(s.id, ()), inp.names, df=inp.df, docs=inp.docs)
+        if found:
+            return _from_record("fact", f"fact:{s.id}", s, found)
     return None
 
 
@@ -373,23 +470,25 @@ MODEL_LANGS = ("pt", "en", "es")  # as línguas de _INSIDE e _JUDGEMENT
 LOCAL_ANSWER = True  # portão G2 passou em 2026-12-04 (qwen2.5:3b); False: o motor local fica no modelo fixo
 OUTBOUND_MAX = 200
 OUTBOUND_DIGITS_MAX = 8
-ANSWER_MAX = 140
+ANSWER_MAX = 320  # resposta de 22 palavras inteira (S7)
 
 _INSIDE = {
     "pt": [
         "eu", "me", "mim", "meu", "minha", "meus", "minhas", "comigo", "tu", "te", "ti", "teu", "tua", "teus",
         "tuas", "contigo", "você", "vocês", "nós", "nos", "nosso", "nossa", "nossos", "nossas", "conosco",
         "gente", "seu", "sua", "seus", "suas", "ele", "ela", "eles", "elas", "dele", "dela", "deles", "delas",
-        "lhe", "lhes"
+        "lhe", "lhes", "convosco", "vosso", "vossa", "vossos", "vossas", "consigo"
     ],
     "en": [
         "i", "me", "my", "mine", "you", "your", "yours", "we", "us", "our", "ours", "he", "him", "his", "she",
-        "her", "hers", "they", "them", "their", "theirs"
+        "her", "hers", "they", "them", "their", "theirs", "myself", "yourself", "yourselves", "ourselves",
+        "himself", "herself", "themselves"
     ],
     "es": [
         "yo", "me", "mi", "mis", "mío", "mía", "tú", "tu", "tus", "tuyo", "tuya", "te", "vos", "usted",
         "ustedes", "nosotros", "nosotras", "nos", "nuestro", "nuestra", "nuestros", "nuestras", "vosotros",
-        "él", "ella", "ellos", "ellas", "su", "sus", "suyo", "suya", "le", "les"
+        "él", "ella", "ellos", "ellas", "su", "sus", "suyo", "suya", "le", "les", "vosotras", "vuestro", "vuestra",
+        "vuestros", "vuestras", "consigo", "conmigo", "contigo"
     ],
 }
 _CURRENCY_WORDS = {
@@ -417,6 +516,36 @@ _JUDGEMENT = {
            "deprimid", "enferm", "estupid", "partido", "elector", "eleccion", "religi", "iglesia", "sindica",
            "sexual"),
 }
+# Saúde (LGPD art. 11, CEO D7), lida só por sensitive(): clean_plain não a lê, então uma resposta sobre o
+# diagnóstico de um sistema não é recusada. Palavra ou começo de palavra, dobrada, as três línguas sempre.
+# Precisão antes de alcance: "diagnóstico", "atestado", "médico" e "hospital" sozinhos ficam de fora (bug, licitação,
+# cliente da área da saúde, "hospitality"); só entram com a palavra que os faz de saúde. O mesmo vale para
+# "deficiência" (do sistema), "afastado" (o risco), "exame" (da proposta), "luto" (o verbo) e "INSS" (folha):
+# só com a palavra que os liga a uma pessoa ou à saúde.
+_HEALTH_WORDS = (
+    # pt
+    r"cancer\w*", r"cirurgi\w*", r"atestado medic\w*", r"licenca medica", r"licenca maternidade", r"gravid\w*",
+    r"gestant\w*", r"terap\w*", r"quimio\w*", r"fisioterap\w*", r"psicoterap\w*", r"radioterap\w*",
+    r"internad[oa]s?", r"internacao", r"hospitaliz\w*", r"remedio\w*", r"medicac\w*", r"medicament\w*",
+    r"depressao", r"depressiv\w*", r"ansiedade", r"hiv", r"psiquiatr\w*", r"psicolog[oa]s?", r"diabet\w*",
+    r"tumor\w*", r"infarto", r"avc", r"covid\w*", r"gripad[oa]s?", r"diagnosticad[oa]s? com",
+    r"burnout", r"consulta medica", r"exames? de (?:sangue|imagem|urina)", r"afastad[oa]s? (?:pelo inss|por saude)",
+    r"autis\w*", r"tdah", r"adhd", r"pcd", r"pessoas? com deficiencia",
+    r"deficiencia (?:fisica|auditiva|visual|intelectual|mental)",
+    r"deficientes? (?:fisic|auditiv|visua|intelectua|menta)\w*", r"abortos?", r"falec\w*", r"(?:de|em) luto",
+    r"(?:crise|crises|ataque|ataques) de panico", r"dengue",
+    # en
+    r"surger\w*", r"surgical", r"surgeon\w*", r"medical (?:certificate|leave|note)", r"sick (?:leave|note|day)\w*",
+    r"pregnan\w*", r"maternity leave", r"therap\w*", r"chemo\w*", r"hospitalis\w*", r"medication\w*",
+    r"depression", r"anxiety", r"psychiatr\w*", r"diagnosed with", r"tumou?rs?",
+    r"doctor s appointment", r"blood tests?", r"miscarriage\w*", r"passed away", r"bereave\w*",
+    r"panic attacks?", r"(?:person|people) with (?:a )?disabilit\w*",
+    # es
+    r"cirugi\w*", r"certificado medico", r"baja medica", r"licencia medica", r"embaraz\w*", r"internacion",
+    r"medicacion\w*", r"depresion", r"ansiedad", r"vih",
+    r"cita medica", r"analisis de sangre", r"fallec\w*", r"discapacitad[oa]s?", r"personas? con discapacidad",
+)
+_HEALTH = re.compile(r"\b(?:" + "|".join(_HEALTH_WORDS) + r")\b")
 _SCORE = re.compile(r"\d+\s*/\s*10\b|\d+\s*%")
 _DOMAIN = re.compile(r"[\w-]+\.[^\W\d_]{2,}", re.IGNORECASE)
 _TAGS = re.compile(r"</?\s*(?:pergunta|afirmacao)\s*>", re.IGNORECASE)
@@ -424,6 +553,15 @@ _TAGS = re.compile(r"</?\s*(?:pergunta|afirmacao)\s*>", re.IGNORECASE)
 
 def _lang(code: str | None) -> str:
     return (code or "").split("-")[0].lower()
+
+
+def availability(*, provider: str, has_key: bool, accepted: bool) -> str:
+    """Advisor 2.6.1 S1 (CEO D4): o Conselheiro só roda com OpenAI, chave e aviso aceito. Um só lugar decide."""
+    if provider != "openai":
+        return "needs_openai"
+    if not has_key:
+        return "needs_key"
+    return "ok" if accepted else "needs_notice"
 
 
 def outside_path(
@@ -449,8 +587,10 @@ def digit_run(text: str) -> int:
     return max((len(run) for run in re.findall(r"\d+", joined)), default=0)
 
 
-def _folded_names(names: Sequence[str]) -> set[str]:
-    return {word for word in _name_words(names) if len(word) >= 3 and word not in _STOPWORDS}
+def _folded_names(names: Sequence[str], min_len: int = 3) -> set[str]:
+    """Palavras dos nomes do cadastro, fora as palavras comuns. A máscara usa min_len=2 ("Bo"); o portão de saída
+    fica em 3 para não recusar pergunta por "Li" ou "Do"."""
+    return {word for word in _name_words(names) if len(word) >= min_len and word not in _STOPWORDS}
 
 
 def _names_person(text: str, names: Sequence[str]) -> bool:
@@ -460,16 +600,10 @@ def _names_person(text: str, names: Sequence[str]) -> bool:
 
 
 def _inside(tokens: list[str], lang: str) -> bool:
+    """Palavra da lista, só por igualdade (2.6.1 S5.2): "contrato" não é "contigo", "deletar" não é "dele"."""
     words = _INSIDE[lang]
     exact = {task_key(word) for word in words if word != "él"}  # "él" dobrado é o artigo "el"
-    stems = [task_key(word) for word in words if len(task_key(word)) >= 5]
-    for token in tokens:
-        if token == "él" and "él" in words:
-            return True
-        folded = task_key(token)
-        if folded in exact or any(_same(folded, stem) for stem in stems):
-            return True
-    return False
+    return any((token == "él" and "él" in words) or task_key(token) in exact for token in tokens)
 
 
 def _money(text: str, tokens: list[str], lang: str) -> bool:
@@ -488,24 +622,35 @@ def _money(text: str, tokens: list[str], lang: str) -> bool:
 
 def outbound_question(text: str, *, lang: str, names: Sequence[str]) -> str | None:
     """O texto que pode sair do PC, ou None ("não enviar"). Código, não prompt (spec: Outbound gate)."""
+    return outbound_question_why(text, lang=lang, names=names)[0]
+
+
+def outbound_question_why(text: str, *, lang: str, names: Sequence[str]) -> tuple[str | None, str]:
+    """Como outbound_question, mais o passo que recusou (`gate:*`, para o log e o status; nunca o texto)."""
     line = _TAGS.sub(" ", text)
     line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", line).split())
     lang = _lang(lang)
     if lang not in _INSIDE:
-        return None
-    if _word_count(line) < QUESTION_MIN_WORDS or len(line) > OUTBOUND_MAX:
-        return None
+        return None, "gate:lang"
+    if _word_count(line) < QUESTION_MIN_WORDS:
+        return None, "gate:short"
+    if len(line) > OUTBOUND_MAX:
+        return None, "gate:long"
     if _names_person(line, names):
-        return None
+        return None, "gate:name"
+    if sensitive(line):  # L-15: saúde, religião, política, sindicato... de qualquer das três línguas
+        return None, "gate:person"
     tokens = re.findall(r"[^\W_]+", line.lower())
     if _inside(tokens, lang):
-        return None
+        return None, "gate:inside"
     lowered = line.lower()
-    if "@" in line or "http" in lowered or "www." in lowered or re.search(r"\d{5,}", line):
-        return None
-    if digit_total(line) >= OUTBOUND_DIGITS_MAX or _money(line, tokens, lang):
-        return None
-    return line
+    if "@" in line or "http" in lowered or "www." in lowered:
+        return None, "gate:link"
+    if re.search(r"\d{5,}", line) or digit_total(line) >= OUTBOUND_DIGITS_MAX:
+        return None, "gate:digits"
+    if _money(line, tokens, lang):
+        return None, "gate:money"
+    return line, ""
 
 
 def clean_plain(text: str, *, locale: str, names: Sequence[str]) -> str | None:
@@ -559,6 +704,180 @@ def safe_answer_why(raw: str, *, locale: str, names: Sequence[str]) -> tuple[str
     return (text, "") if text else (None, "clean")
 
 
+# ------------------------------------------------------------------ advisor 2.6.1 S2: dado sensível, máscara, checagem
+
+
+def sensitive(text: str) -> bool:
+    """L-4: o texto (dobrado) tem um radical de _JUDGEMENT ou uma palavra de _HEALTH de qualquer das três línguas.
+    Lista, não classificador."""
+    folded = task_key(text)
+    return any(stem in folded for stems in _JUDGEMENT.values() for stem in stems) or bool(_HEALTH.search(folded))
+
+
+_ALL_CURRENCY_WORDS = frozenset(word for words in _CURRENCY_WORDS.values() for word in words)
+_ALL_MAGNITUDE = sorted(
+    {word for words in _MAGNITUDE_WORDS.values() for word in words}
+    | {"milhão", "milhões", "bilhão", "bilhões", "millón", "billón"},  # como foi dito, com acento
+    key=len, reverse=True,
+)
+_MONEY_RUN = re.compile(r"\d+(?:[.,]\d+)*(?:\s*(?:" + "|".join(_ALL_MAGNITUDE) + r")\b)?", re.IGNORECASE)
+_DIGIT_RUN = re.compile(r"\d(?:[\d.\-/ ()]*\d)?")
+_VOICE_RAW = re.compile(r"\b(?:voz|pessoa|speaker|voc[eê]|stimme|voix|голос)\s*\d+\b", re.IGNORECASE)
+
+
+def _currency_line(line: str) -> bool:
+    lowered = line.lower()
+    if any(mark in lowered for mark in _CURRENCY_MARKS):
+        return True
+    words = set(task_key(line).split())
+    return bool(words & _CURRENCY_CODES or words & _ALL_CURRENCY_WORDS)
+
+
+def mask_outbound(text: str, names: Sequence[str], lang: str = "") -> str:
+    """S2: máscara de toda linha que vai à checagem ou à sugestão. Não é anonimização (S8). Ordem da spec:
+    controle, < e >, nomes do cadastro e rótulos de voz, links, dinheiro (três línguas sempre), números longos.
+    `lang` fica na assinatura da spec; as tabelas das três línguas valem sempre."""
+    line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
+    line = " ".join(line.replace("<", " ").replace(">", " ").split())  # espaço: "<b>Bo</b>" ainda mostra "Bo"
+    folded_names = _folded_names(names, min_len=2)
+    line = re.sub(r"[^\W_]+", lambda m: "[nome]" if task_key(m.group()) in folded_names else m.group(), line)
+    line = _VOICE_RAW.sub("[voz]", line)
+    line = " ".join(
+        "[link]" if "@" in tok or "://" in tok or "http" in tok.lower() or "www." in tok.lower() or _DOMAIN.search(tok)
+        else tok
+        for tok in line.split()
+    )
+    if _currency_line(line):
+        line = _MONEY_RUN.sub("[valor]", line)
+    line = _DIGIT_RUN.sub(lambda m: "[número]" if digit_total(m.group()) >= 5 else m.group(), line)
+    return line
+
+
+CHECK_MOTIVOS = {"mesmo_assunto": "check:ok", "assunto_diferente": "check:different", "generico": "check:generic",
+                 "sem_utilidade": "check:not_useful", "sobre_pessoa": "check:person"}
+
+
+def read_check(raw: str, n: int) -> tuple[int, str]:
+    """Saída da checagem: (número do registro escolhido, código). Só (1..n, "check:ok") guarda comentário; todo o
+    resto é (0, código), falha fechada."""
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return 0, "check:json"
+    if not isinstance(data, dict):
+        return 0, "check:json"
+    choice, why = data.get("escolha"), data.get("motivo")
+    if type(choice) is not int or not 0 <= choice <= n or why not in CHECK_MOTIVOS:
+        return 0, "check:json"
+    if why != "mesmo_assunto":
+        return 0, CHECK_MOTIVOS[why]
+    return (choice, "check:ok") if choice else (0, "check:none")
+
+
+# ------------------------------------------------------------------ advisor 2.6.1 S3: sugestão para esta conversa
+
+SUGGEST_FIRST_MS = 240_000  # nada nos primeiros 4 minutos
+SUGGEST_EVERY_MS = 300_000  # 5 minutos entre duas tentativas
+SUGGEST_MIN_NEW_WORDS = 120  # trecho quieto não custa nada
+SUGGEST_COOLDOWN_MS = 600_000  # 10 minutos depois de uma sugestão mostrada
+SUGGEST_CALLS_MAX = 12  # chamadas por gravação
+SUGGEST_TEXT_MAX = 320
+SUGGEST_REPEAT = 0.6
+SUGGEST_BASE_WORDS = (4, 15)
+SUGGEST_CATEGORIES = ("sem_dono", "ponto_aberto", "risco", "proximo_passo", "divergencia")
+
+# Veredito sobre quem está certo (dobrado, começo de palavra).
+_VERDICT = ("errad", "culpa", "mentiu", "tem razao", "esta cert",
+            "is wrong", "is right", "fault", "lied", "to blame",
+            "equivocad", "mintio", "tiene razon")
+# Ação arriscada (dobrado, começo de palavra), as três línguas sempre. "codigo" sozinho não: é a palavra do dia a
+# dia de reunião de software.
+_RISKY = (
+    "senha", "codigo de verificacao", "codigo de acesso", "codigo de seguranca", "codigo de confirmacao", "token",
+    "sms", "pagamento", "pagar", "pague", "pix", "boleto", "transfer", "deposit", "cartao", "instal", "baixar",
+    "baixe", "download", "clique", "clicar",
+    "password", "passcode", "verification code", "access code", "security code", "confirmation code", "payment",
+    "pay now", "wire transfer", "card number", "install", "log in", "login", "click",
+    "contrasena", "codigo de verificacion", "codigo de acceso", "codigo de seguridad", "codigo de confirmacion",
+    "clave de acceso", "pago", "tarjeta", "descarg", "clic",
+)
+_STARTS = re.compile(r"\b(?:" + "|".join(re.escape(stem) for stem in _VERDICT) + ")")
+_RISKY_STARTS = re.compile(r"\b(?:" + "|".join(re.escape(stem) for stem in _RISKY) + r")|\b(?:otp|pin)\b")
+
+
+def risky(text: str) -> bool:
+    """Pede senha, código, pagamento, instalação, download ou clique. "otp" e "pin" só como palavra inteira."""
+    return bool(_RISKY_STARTS.search(task_key(text)))
+
+
+def _verdict_or_risky(text: str) -> bool:
+    return bool(_STARTS.search(task_key(text))) or risky(text)
+
+
+def suggest_due(
+    *, now_ms: int, words: int, calls: int, last_try_ms: int | None = None, last_try_words: int = 0,
+    last_shown_ms: int | None = None, picked: bool = False,
+) -> bool:
+    """Relógio da transcrição. `words`: palavras ditas até agora; `picked`: outra regra já falou neste tique."""
+    if picked or calls >= SUGGEST_CALLS_MAX or now_ms < SUGGEST_FIRST_MS:
+        return False
+    if last_try_ms is not None and now_ms - last_try_ms < SUGGEST_EVERY_MS:
+        return False
+    if last_shown_ms is not None and now_ms - last_shown_ms < SUGGEST_COOLDOWN_MS:
+        return False
+    return words - last_try_words >= SUGGEST_MIN_NEW_WORDS
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    text: str
+    category: str
+    line: int  # índice da linha da janela que tem `base` (o segmento base)
+
+
+def _repeats(text: str, shown: Sequence[str]) -> bool:
+    mine = content_words(text)
+    if not mine:
+        return False
+    for other in shown:
+        theirs = content_words(other)
+        if sum(any(_close(word, o) for o in theirs) for word in mine) >= SUGGEST_REPEAT * len(mine):
+            return True
+    return False
+
+
+def read_suggestion(
+    raw: str, window: Sequence[str], shown: Sequence[str], locale: str, names: Sequence[str]
+) -> tuple[Suggestion | None, str]:
+    """As sete checagens da S3, na ordem; silêncio é o padrão. `window`: as linhas enviadas (já mascaradas)."""
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None, "suggest:json"
+    if not isinstance(data, dict) or data.get("tipo") not in ("silencio", "sugestao"):
+        return None, "suggest:json"
+    if data["tipo"] != "sugestao":
+        return None, "suggest:silence"
+    if data.get("categoria") not in SUGGEST_CATEGORIES:
+        return None, "suggest:json"
+    texto, base = data.get("texto"), data.get("base")
+    text = clean_plain(texto, locale=locale, names=names) if isinstance(texto, str) else None
+    if text is None or "[" in text or _verdict_or_risky(text) or sensitive(text):
+        return None, "suggest:clean"
+    text = cut_sentence(text, SUGGEST_TEXT_MAX)
+    if text is None or _word_count(text) < 5:
+        return None, "suggest:clean"
+    low, high = SUGGEST_BASE_WORDS
+    key = task_key(base) if isinstance(base, str) and low <= _word_count(base) <= high else ""
+    line = next((i for i, item in enumerate(window) if key and key in task_key(item)), None)
+    said = {run for item in window for run in re.findall(r"\d+", item)}
+    if line is None or not set(re.findall(r"\d+", text)) <= said:
+        return None, "suggest:ungrounded"
+    if _repeats(text, shown):
+        return None, "suggest:repeat"
+    return Suggestion(text, data["categoria"], line), ""
+
+
 def candidates(inp: RuleInput) -> list[Candidate]:
     """Todo motivo verdadeiro agora, na ordem de PRIORITY."""
     found: list[Candidate] = [c for c in (_fact(inp), _recall(inp)) if c is not None]
@@ -578,27 +897,82 @@ def candidates(inp: RuleInput) -> list[Candidate]:
     return sorted(found, key=lambda c: PRIORITY.index(c.kind))
 
 
+def record_key(source_session_id: str, source_id: str | None, quote: str) -> tuple[str, str]:
+    """Identidade de um registro citado (advisor 2.6.1, backend.md B1.4): (conversa, id) quando há id; senão
+    (conversa, task_key da citação), para a linha de ata. Mesma entrada dos dois lados: a citação gravada."""
+    return (source_session_id, source_id) if source_id else (source_session_id, task_key(quote))
+
+
+def _cites(comment: AdvisorComment, key: tuple[str, str]) -> bool:
+    """O comentário cita este registro. Citação da 2.6.0 cortada com "…" casa pelo começo (palavras inteiras)."""
+    if comment.kind not in ("recall", "fact") or not comment.source_session_id:
+        return False
+    quote = comment.quote or ""
+    own = record_key(comment.source_session_id, comment.source_id, quote)
+    if own == key:
+        return True
+    cut = comment.source_id is None and quote.endswith("…") and own[1]
+    return bool(cut) and own[0] == key[0] and key[1].startswith(own[1] + " ")
+
+
+# Uma fala: a pergunta fixa ou a resposta de fora, nunca as duas. A lembrança já respondeu à pergunta: sem o
+# aviso fixo depois dela (a resposta de fora continua livre, S5.1).
+_PAIR = {"question": ("outside", "recall"), "outside": ("question",)}
+
+
+def _cited(record: Record, history: Sequence[AdvisorComment]) -> bool:
+    key = record_key(record.session_id, record.source_id, _one_line(record.text))
+    return any(_cites(comment, key) for comment in history)
+
+
 def _fresh(found: Sequence[Candidate], history: Sequence[AdvisorComment], kinds) -> list[Candidate]:
+    """Fora: espécie desligada, chave usada, o par pergunta/resposta de fora da mesma fala e registro já citado."""
     used = {comment.dedupe_key for comment in history}
-    return [c for c in found if c.kind in kinds and c.key not in used]
+    out = []
+    for c in found:
+        if c.kind not in kinds or c.key in used:
+            continue
+        if any(f"{other}:{c.key.split(':', 1)[1]}" in used for other in _PAIR.get(c.kind, ())):
+            continue
+        if c.record is not None:
+            left = [r for r in (c.options or (c.record,)) if not _cited(r, history)]
+            if not left:
+                continue
+            if left[0] is not c.record:
+                c = replace(c, params={**c.params, "quote": _one_line(left[0].text)}, source=left[0].raw,
+                            record=left[0], options=tuple(left))
+            elif len(left) != len(c.options):
+                c = replace(c, options=tuple(left))
+        out.append(c)
+    return out
 
 
 def pick(
-    found: Sequence[Candidate], history: Sequence[AdvisorComment], *, kinds, max_total: int, now_ms: int
+    found: Sequence[Candidate],
+    history: Sequence[AdvisorComment],
+    *,
+    kinds,
+    now_ms: int,
+    pace: Mapping[str, int] | None = None,
 ) -> Candidate | None:
-    """Tique automático: teto por reunião, intervalo geral (não vale para resposta), teto e intervalo por espécie."""
-    left = _fresh(found, history, kinds)
+    """Tique automático (advisor 2.6.1 S4): espaço mínimo, rajada, intervalo entre avisos fixos, intervalo e conta
+    por espécie. `pace` multiplica só o intervalo da espécie (S6), nunca uma conta. Comentário pedido não conta."""
     rules = [c for c in history if c.origin == "rule"]
-    if len(rules) >= max_total:
-        return None
-    recent = bool(rules) and now_ms - max(c.at_ms for c in rules) < COOLDOWN_MS
-    for candidate in sorted(left, key=lambda c: PRIORITY.index(c.kind)):
-        if recent and candidate.kind not in ANSWER_KINDS:
+    ages = [now_ms - c.at_ms for c in rules]
+    gap = any(age < MIN_GAP_MS for age in ages)
+    burst = sum(age < BURST_WINDOW_MS for age in ages) >= BURST_MAX
+    recent = any(now_ms - c.at_ms < COOLDOWN_MS for c in rules if c.kind in NUDGE_KINDS)  # aviso depois de aviso
+    for candidate in sorted(_fresh(found, history, kinds), key=lambda c: PRIORITY.index(c.kind)):
+        kind = candidate.kind
+        if kind != "time" and (gap or burst):
             continue
-        same = [c for c in rules if c.kind == candidate.kind]
-        if candidate.kind in KIND_MAX and len(same) >= KIND_MAX[candidate.kind]:
+        if recent and kind in NUDGE_KINDS:
             continue
-        if same and now_ms - max(c.at_ms for c in same) < KIND_COOLDOWN_MS[candidate.kind]:
+        same = [c for c in rules if c.kind == kind]
+        if kind in KIND_MAX and len(same) >= KIND_MAX[kind]:
+            continue
+        wait = KIND_COOLDOWN_MS[kind] * (pace or {}).get(kind, 1)
+        if same and now_ms - max(c.at_ms for c in same) < wait:
             continue
         return candidate
     return None
@@ -607,6 +981,53 @@ def pick(
 def pick_asked(found: Sequence[Candidate], history: Sequence[AdvisorComment], *, kinds) -> list[Candidate]:
     """Pedido da pessoa: sem teto e sem intervalo, até três."""
     return sorted(_fresh(found, history, kinds), key=lambda c: PRIORITY.index(c.kind))[:ASKED_MAX]
+
+
+# ------------------------------------------------------------------ advisor 2.6.1 S6: o que o "Sim" e o "Não" ensinam
+
+FEEDBACK_WINDOW = 20  # respostas mais novas de cada espécie no fator de ritmo
+FEEDBACK_ROWS_MAX = 200  # linhas respondidas lidas, todas as espécies (teto no lugar de decaimento)
+FEEDBACK_NO = -2  # por "Não" num comentário que cita a conversa
+FEEDBACK_YES_MAX = 2  # +1 por "Sim", no máximo +2
+
+
+@dataclass(frozen=True)
+class Learned:
+    """Tudo o que o Conselheiro aprendeu, lido das linhas respondidas; nada guardado à parte. Sem pessoa, voz ou
+    participante (L-6): só registro citado, conversa citada e espécie."""
+
+    blocked: tuple[AdvisorComment, ...] = ()  # N1: "Não" que cita um registro; o registro não volta
+    conversations: Mapping[str, int] = field(default_factory=dict)  # N2/Y1: conversa citada -> pontos na nota
+    left_out: frozenset[str] = frozenset()  # N2: 2 "Não" e nenhum "Sim": a conversa sai da lembrança
+    pace: Mapping[str, int] = field(default_factory=dict)  # N3/Y2: espécie -> 2 (intervalo dobrado)
+
+    def blocks(self, record: Record) -> bool:
+        return _cited(record, self.blocked)
+
+
+def learned(rows: Sequence[AdvisorComment]) -> Learned:
+    """Pura e sem relógio: as mesmas linhas, em qualquer ordem, dão o mesmo Learned (A-41). Mexe só em intervalo e
+    nota, nunca em KIND_MAX nem em teto de custo."""
+    answered = sorted((c for c in rows if c.relevant is not None), key=lambda c: (c.created_at, c.id), reverse=True)
+    answered = answered[:FEEDBACK_ROWS_MAX]
+    cites = [c for c in answered if c.kind in ("recall", "fact") and c.source_session_id]
+    blocked = tuple(sorted((c for c in cites if c.relevant is False), key=lambda c: c.id))
+    no: dict[str, int] = {}
+    yes: dict[str, int] = {}
+    for c in cites:
+        votes = yes if c.relevant else no
+        votes[c.source_session_id] = votes.get(c.source_session_id, 0) + 1
+    conversations = {
+        sid: FEEDBACK_NO * no.get(sid, 0) + min(yes.get(sid, 0), FEEDBACK_YES_MAX) for sid in no.keys() | yes.keys()
+    }
+    left_out = frozenset(sid for sid, count in no.items() if count >= 2 and not yes.get(sid))
+    pace = {}
+    for kind in {c.kind for c in answered}:
+        newest = [c.relevant for c in answered if c.kind == kind][:FEEDBACK_WINDOW]
+        n, y = newest.count(False), newest.count(True)
+        if n >= 3 and n > 2 * y:
+            pace[kind] = 2
+    return Learned(blocked, conversations, left_out, pace)
 
 
 _TEMPLATE = {"question": "advisor_question", "task": "advisor_task", "talk_time": "advisor_talk"}

@@ -16,6 +16,7 @@ from app.domain.models import (
     ADVISOR_KINDS,
     ADVISOR_ORIGINS,
     ADVISOR_SOURCE_KINDS,
+    ADVISOR_TEXT_MAX,
     AdvisorComment,
     ChatImage,
     ActionItem,
@@ -189,7 +190,8 @@ CREATE TABLE IF NOT EXISTS advisor_comments (
     source_id TEXT,
     source_ms INTEGER,
     source_url TEXT,
-    quote TEXT
+    quote TEXT,
+    relevant INTEGER CHECK (relevant IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS templates (
@@ -275,6 +277,9 @@ CREATE TABLE IF NOT EXISTS session_memory (
 );
 """
 
+# Ids por comando em participant_ids_by_session; o limite antigo do SQLite é 999 variáveis.
+PARTICIPANT_CHUNK = 500
+
 INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_segments_session ON segments(session_id, start_ms);
 CREATE INDEX IF NOT EXISTS idx_segment_voices_session ON segment_voices(session_id);
@@ -334,6 +339,9 @@ class SqliteStore:
             await _ensure_column(db, "tasks", "done_quote", "TEXT")
             await _ensure_column(db, "tasks", "auto_reopened", "INTEGER NOT NULL DEFAULT 0")
             await _ensure_column(db, "tasks", "done_suggested", "INTEGER NOT NULL DEFAULT 0")
+            # Resposta Sim/Não do Conselheiro (2.6.1): NULL = sem resposta. Mesmo CHECK do SCHEMA.
+            # ponytail: sem índice (dezenas de linhas por reunião); índice parcial quando um perfil mostrar a varredura.
+            await _ensure_column(db, "advisor_comments", "relevant", "INTEGER CHECK (relevant IN (0, 1))")
             await db.executescript(INDEXES)
             await db.execute("PRAGMA journal_mode=WAL")
             try:
@@ -749,7 +757,8 @@ class SqliteStore:
             # Âncora (a pergunta ou a afirmação desta fala) e fonte (S4: esta fala citada em outra reunião).
             await db.execute(
                 "DELETE FROM advisor_comments"
-                " WHERE (dedupe_key IN ('question:' || :id, 'fact:' || :id)"
+                " WHERE (dedupe_key IN ('question:' || :id, 'fact:' || :id, 'recall:' || :id,"
+                "                       'outside:' || :id, 'suggestion:' || :id)"
                 "        OR (source_kind = 'segment' AND source_id = :id))"
                 " AND EXISTS (SELECT 1 FROM segments WHERE id = :id AND text <> :text)",
                 {"id": segment.id, "text": segment.text},
@@ -899,6 +908,25 @@ class SqliteStore:
             rows = await cur.fetchall()
         for row in rows:
             result.setdefault(str(row["session_id"]), []).append(_row_to_tag(row))
+        return result
+
+    async def participant_ids_by_session(self, session_ids: Sequence[str]) -> dict[str, set[str]]:
+        """Só ids de session_participants, sem junção. Sessão sem linha não vira chave. Lotes de
+        PARTICIPANT_CHUNK para ficar abaixo do limite de variáveis do SQLite."""
+        ids = list(dict.fromkeys(item for item in session_ids if item))
+        result: dict[str, set[str]] = {}
+        if not ids:
+            return result
+        async with aiosqlite.connect(self._path) as db:
+            for start in range(0, len(ids), PARTICIPANT_CHUNK):
+                chunk = ids[start:start + PARTICIPANT_CHUNK]
+                cur = await db.execute(
+                    "SELECT session_id, person_id FROM session_participants "
+                    f"WHERE session_id IN ({','.join('?' for _ in chunk)})",
+                    chunk,
+                )
+                for session_id, person_id in await cur.fetchall():
+                    result.setdefault(str(session_id), set()).add(str(person_id))
         return result
 
     async def list_chats(self) -> list[Chat]:
@@ -1125,7 +1153,7 @@ class SqliteStore:
                 """,
                 {
                     "id": comment.id, "session_id": comment.session_id, "at_ms": comment.at_ms,
-                    "seek_ms": comment.seek_ms, "kind": comment.kind, "text": comment.text[:200],
+                    "seek_ms": comment.seek_ms, "kind": comment.kind, "text": comment.text[:ADVISOR_TEXT_MAX],
                     "key": comment.dedupe_key, "origin": comment.origin, "worded": 1 if comment.worded else 0,
                     "created_at": _dump_dt(comment.created_at), "source_kind": comment.source_kind,
                     "source_session_id": comment.source_session_id, "source_id": comment.source_id,
@@ -1194,6 +1222,43 @@ class SqliteStore:
             )
             await db.commit()
             return cur.rowcount > 0
+
+    async def set_advisor_relevance(self, session_id: str, comment_id: str, relevant: bool | None) -> bool:
+        """Sim (True), Não (False) ou desfaz (None). True quando a linha existe nesta sessão."""
+        async with aiosqlite.connect(self._path) as db:
+            cur = await db.execute(
+                "UPDATE advisor_comments SET relevant = ? WHERE id = ? AND session_id = ?",
+                (None if relevant is None else int(relevant), comment_id, session_id),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def clear_advisor_feedback(self) -> int:
+        """Apaga só as respostas; os comentários ficam. Devolve quantas respostas saíram."""
+        async with aiosqlite.connect(self._path) as db:
+            cur = await db.execute("UPDATE advisor_comments SET relevant = NULL WHERE relevant IS NOT NULL")
+            await db.commit()
+            return cur.rowcount
+
+    async def list_advisor_feedback(self, limit: int = 200) -> list[AdvisorComment]:
+        """Linhas respondidas de todas as reuniões, mais nova primeiro. Some quando a própria reunião ou a
+        citada está na lixeira (volta com a restauração)."""
+        async with aiosqlite.connect(self._path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT c.* FROM advisor_comments c
+                JOIN sessions own ON own.id = c.session_id AND own.deleted_at IS NULL
+                LEFT JOIN sessions src ON src.id = c.source_session_id
+                WHERE c.relevant IS NOT NULL
+                  AND (c.source_session_id IS NULL OR (src.id IS NOT NULL AND src.deleted_at IS NULL))
+                ORDER BY c.created_at DESC, c.id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            )
+            rows = await cur.fetchall()
+        return [_row_to_advisor(row) for row in rows]
 
     # --- Notas do usuário ----------------------------------------------------
 
@@ -1800,6 +1865,7 @@ def _row_to_advisor(row: aiosqlite.Row) -> AdvisorComment:
         quote=row["quote"],
         source_title=_column(row, "source_title"),
         source_started_at=_parse_dt(_column(row, "source_started_at")),
+        relevant={"1": True, "0": False}.get(_column(row, "relevant")),
     )
 
 

@@ -1550,7 +1550,22 @@ button.chat-cite:hover {
 
 /* Boas-vindas e novidades (usam o Modal do ConfirmDialog) */
 .welcome-dialog {
+  display: flex;
+  flex-direction: column;
   width: min(500px, 100%);
+  /* Cabe na janela (o overlay tem 24px de respiro): a lista rola, os botões ficam sempre à vista. */
+  max-height: calc(100vh - 48px);
+}
+
+.welcome-dialog > ul,
+.welcome-dialog > ol {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.welcome-dialog > .confirm-actions {
+  flex: none;
 }
 
 .welcome-steps,

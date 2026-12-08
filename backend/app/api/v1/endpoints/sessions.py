@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
@@ -42,6 +42,7 @@ from app.schemas.api import (
     SessionBulkOut,
     SessionCountsOut,
     AdvisorCommentOut,
+    AdvisorRelevantIn,
     SessionDetailOut,
     SessionOut,
     SessionTagsIn,
@@ -634,6 +635,28 @@ async def delete_advisor_comment(session_id: str, comment_id: str, request: Requ
     await container.bus.publish({"type": "advisor", "session_id": session_id, "removed": [comment_id]})
 
 
+@router.put("/{session_id}/advisor/{comment_id}/relevant", response_model=AdvisorCommentOut)
+async def set_advisor_relevant(
+    session_id: str, comment_id: str, payload: AdvisorRelevantIn, request: Request
+) -> AdvisorCommentOut:
+    """Sim / Não / desfaz (null). Só um comentário visível desta sessão: escondido pela fonte na lixeira dá 404."""
+    container = get_container(request.app)
+    try:
+        await container.sessions.get(session_id)
+    except KeyError:
+        raise _missing(request) from None
+    found = next((item for item in await container.store.list_advisor_comments(session_id) if item.id == comment_id),
+                 None)
+    if found is None or not await container.store.set_advisor_relevance(session_id, comment_id, payload.relevant):
+        raise _missing(request)
+    comment = replace(found, relevant=payload.relevant)
+    if container.advisor is not None:
+        container.advisor.feedback_changed()
+    out = comment_out(comment)
+    await container.bus.publish({"type": "advisor", "session_id": session_id, "silent": True, "comment": out})
+    return AdvisorCommentOut(**out)
+
+
 @router.delete("/{session_id}/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user_note(session_id: str, note_id: str, request: Request) -> None:
     container = get_container(request.app)
@@ -796,6 +819,7 @@ async def export_session(
     keep = {item.id for item in exportable(await container.store.list_advisor_comments(session_id))}
     detail.advisor_comments = [item for item in detail.advisor_comments if item.id in keep]
     return JSONResponse(
-        content=json.loads(detail.model_dump_json()),
+        # O voto (relevant) é da tela, nunca do arquivo exportado.
+        content=json.loads(detail.model_dump_json(exclude={"advisor_comments": {"__all__": {"relevant"}}})),
         headers={"Content-Disposition": f'attachment; filename="{filename_base}.json"'},
     )

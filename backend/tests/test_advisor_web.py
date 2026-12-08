@@ -142,8 +142,58 @@ def test_c65_address_is_rebuilt() -> None:
 def test_c65_long_text_cut_or_dropped() -> None:
     first = "O limite é de dez itens por pasta no plano gratuito."
     long_tail = " E " + "muito " * 60
+    assert len(first + long_tail) > web.ANSWER_MAX == 320
     assert _read(_payload(first + long_tail)).text == first
-    assert _read(_payload("palavra " * 40)) is None
+    assert _read(_payload("palavra " * 50)) is None  # 400 caracteres sem fim de frase: recusa, não corta
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1, S5.3 (A-37)
+
+CITES = ("cite_host_path", "cite_second_part", "cite_other_host", "cite_other_path", "cite_two_sources")
+
+
+def _fixture(name: str) -> dict:
+    return json.loads((FIXTURES / "advisor_web" / f"{name}.json").read_text("utf-8"))
+
+
+def _why(payload) -> tuple[web.WebAnswer | None, str]:
+    return web.read_answer_why(payload, locale="pt", names=NAMES)
+
+
+@pytest.mark.parametrize("name", CITES)
+def test_a37_citation_fixtures(name) -> None:
+    case = _fixture(name)
+    got, code = _why(case["payload"])
+    assert code == case["expect"]["code"]
+    assert (got.url if got else None) == case["expect"]["url"]
+    if "text" in case["expect"]:
+        assert got.text == case["expect"]["text"]
+
+
+def _cite(payload: dict, url: str) -> dict:
+    payload = copy.deepcopy(payload)
+    payload["output"][1]["content"][0]["annotations"] = [{"type": "url_citation", "url": url}]
+    return payload
+
+
+def test_a37_two_sources_tie_break_and_path_rules() -> None:
+    two = _fixture("cite_two_sources")["payload"]
+    for _ in range(20):
+        got, _code = _why(_cite(two, "https://learn.example.com/docs/limits?c=3"))
+        assert got.url == "https://learn.example.com/docs/limits?a=1"  # a primeira na ordem da ferramenta
+    one = _fixture("cite_host_path")["payload"]
+    assert _why(_cite(one, "https://learn.example.com/Docs/Limits")) == (None, "no_cite")  # caminho com maiúsculas
+    encoded = _payload(cite="https://learn.example.com/x%2561", sources=("https://learn.example.com/x%25%36%31",))
+    assert _read(encoded).url == "https://learn.example.com/x%25%36%31"  # os dois decodificam uma vez para x%61
+    assert _read(_payload(cite="https://learn.example.com/x%2561", sources=("https://learn.example.com/xa",))) is None
+    assert web.cite_key("https://www.Learn.example.com/a/b/?q=1#f") == ("learn.example.com", "/a/b")
+
+
+def test_a52_web_answer_whole() -> None:
+    words = ("A documentação informa que o limite permanece em cem requisições simultâneas por minuto por projeto, "
+             "ampliável mediante solicitação formal ao suporte especializado.")
+    assert len(words.split()) == 22 and len(words) > 140
+    assert _read(_payload(words)).text == words
 
 
 # ------------------------------------------------------------------------- C64 (corpo)
@@ -187,6 +237,18 @@ def test_c73_spend() -> None:
     assert web.spend(facts, today="2026-12-04", session_id="s1", fact=False) is not None
     for broken in ("", "{", "[]", '{"day_n": "x"}', '{"day_n": true}', '{"day_n": -1}'):
         assert web.spend(broken, today="2026-12-04", session_id="s1", fact=False) is None, broken
+
+
+def test_a31_spend_day() -> None:
+    assert json.loads(web.spend_day(None, today="2026-12-08")) == {"day": "2026-12-08", "n": 1}
+    at_cap = json.dumps({"day": "2026-12-08", "n": web.ADVISOR_DAY_CALLS_MAX})
+    assert web.ADVISOR_DAY_CALLS_MAX == 150
+    assert web.spend_day(at_cap, today="2026-12-08") is None
+    assert json.loads(web.spend_day(at_cap, today="2026-12-09")) == {"day": "2026-12-09", "n": 1}  # dia novo
+    below = json.dumps({"day": "2026-12-08", "n": 149})
+    assert json.loads(web.spend_day(below, today="2026-12-08"))["n"] == 150
+    for broken in ("x", "", "{", "[]", '{"n": "1"}', '{"n": true}', '{"n": -1}', '{"n": 1.5}'):
+        assert web.spend_day(broken, today="2026-12-08") is None, broken
 
 
 # ------------------------------------------------------------------------- C66 (adaptador)

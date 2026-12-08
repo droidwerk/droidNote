@@ -6,8 +6,10 @@ from starlette.background import BackgroundTask
 
 from app.api.v1.deps import get_container
 from app.application.setup import advisor_mode
+from app.core.logging import get_logger
 from app.core.security import verify_token
 from app.schemas.api import (
+    AdvisorFeedbackResetOut,
     BootstrapIn,
     DisclaimerIn,
     ModelsCatalogOut,
@@ -20,6 +22,8 @@ from app.schemas.api import (
     TestKeyIn,
     TestKeyOut,
 )
+
+log = get_logger("setup.api")
 
 router = APIRouter(prefix="/setup", tags=["setup"], dependencies=[Depends(verify_token)])
 
@@ -125,7 +129,22 @@ async def put_settings(payload: SettingsIn, request: Request) -> SettingsOut:
     if payload.advisor_mode is not None and payload.advisor_mode != mode_before:
         # As duas janelas (principal e cápsula) seguem o modo sem recarregar.
         await container.bus.publish({"type": "advisor", "mode": payload.advisor_mode})
+    if container.advisor is not None:
+        # Motor, chave, aviso ou pesquisa mudaram: evento de status só se difere do último enviado (B-17).
+        await container.advisor.publish_status()
     return await container.setup.settings_out()
+
+
+@router.delete("/advisor/feedback", response_model=AdvisorFeedbackResetOut)
+async def reset_advisor_feedback(request: Request) -> AdvisorFeedbackResetOut:
+    """Apaga só as respostas Sim/Não; os comentários ficam. Não mexe nos tetos de custo (advisor_usage)."""
+    container = get_container(request.app)
+    cleared = await container.store.clear_advisor_feedback()
+    log.info("advisor feedback cleared n=%d", cleared)  # só a contagem
+    if container.advisor is not None:
+        container.advisor.feedback_changed()  # antes da resposta: o próximo tique já lê vazio (legal L-7)
+    await container.bus.publish({"type": "advisor", "feedback_reset": True})
+    return AdvisorFeedbackResetOut(cleared=cleared)
 
 
 @router.post("/test-key", response_model=TestKeyOut)

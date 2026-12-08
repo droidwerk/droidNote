@@ -1,0 +1,535 @@
+{
+ "about": "Advisor 2.6.1 S6 (A-41, A-43, A-44): answered advisor comment rows and the expected Learned. Row: [id, kind, answer ('sim', 'nao' or null), cited conversation or null, minute]. All invented.",
+ "cases": [
+  {
+   "name": "a43_two_no_no_yes",
+   "about": "N2: two 'Não' and no 'Sim' on comments citing A: A leaves recall",
+   "rows": [
+    [
+     "c1",
+     "recall",
+     "nao",
+     "A",
+     1
+    ],
+    [
+     "c2",
+     "fact",
+     "nao",
+     "A",
+     2
+    ],
+    [
+     "c3",
+     "recall",
+     null,
+     "A",
+     3
+    ]
+   ],
+   "expect": {
+    "blocked": [
+     "c1",
+     "c2"
+    ],
+    "conversations": {
+     "A": -4
+    },
+    "left_out": [
+     "A"
+    ],
+    "pace": {}
+   }
+  },
+  {
+   "name": "a43_one_no_one_yes",
+   "about": "N2 and Y1: -2 + 1",
+   "rows": [
+    [
+     "c1",
+     "recall",
+     "nao",
+     "A",
+     1
+    ],
+    [
+     "c2",
+     "recall",
+     "sim",
+     "A",
+     2
+    ]
+   ],
+   "expect": {
+    "blocked": [
+     "c1"
+    ],
+    "conversations": {
+     "A": -1
+    },
+    "left_out": [],
+    "pace": {}
+   }
+  },
+  {
+   "name": "a43_three_yes",
+   "about": "Y1: +1 per 'Sim', at most +2",
+   "rows": [
+    [
+     "c1",
+     "recall",
+     "sim",
+     "A",
+     1
+    ],
+    [
+     "c2",
+     "fact",
+     "sim",
+     "A",
+     2
+    ],
+    [
+     "c3",
+     "recall",
+     "sim",
+     "A",
+     3
+    ]
+   ],
+   "expect": {
+    "blocked": [],
+    "conversations": {
+     "A": 2
+    },
+    "left_out": [],
+    "pace": {}
+   }
+  },
+  {
+   "name": "a43_two_no_one_yes_stays",
+   "about": "a 'Sim' keeps A in recall; three 'Não' and one 'Sim' on recall double its cooldown",
+   "rows": [
+    [
+     "c1",
+     "recall",
+     "nao",
+     "A",
+     1
+    ],
+    [
+     "c2",
+     "recall",
+     "nao",
+     "A",
+     2
+    ],
+    [
+     "c3",
+     "recall",
+     "sim",
+     "A",
+     3
+    ],
+    [
+     "c4",
+     "recall",
+     "nao",
+     "B",
+     4
+    ]
+   ],
+   "expect": {
+    "blocked": [
+     "c1",
+     "c2",
+     "c4"
+    ],
+    "conversations": {
+     "A": -3,
+     "B": -2
+    },
+    "left_out": [],
+    "pace": {
+     "recall": 2
+    }
+   }
+  },
+  {
+   "name": "outside_and_suggestion_cite_no_conversation",
+   "about": "only recall and fact cite a conversation",
+   "rows": [
+    [
+     "c1",
+     "outside",
+     "nao",
+     null,
+     1
+    ],
+    [
+     "c2",
+     "suggestion",
+     "nao",
+     null,
+     2
+    ],
+    [
+     "c3",
+     "question",
+     "sim",
+     null,
+     3
+    ]
+   ],
+   "expect": {
+    "blocked": [],
+    "conversations": {},
+    "left_out": [],
+    "pace": {}
+   }
+  },
+  {
+   "name": "a44_no3_yes1",
+   "about": "doubles",
+   "rows": [
+    [
+     "su0",
+     "suggestion",
+     "nao",
+     null,
+     0
+    ],
+    [
+     "su1",
+     "suggestion",
+     "nao",
+     null,
+     1
+    ],
+    [
+     "su2",
+     "suggestion",
+     "nao",
+     null,
+     2
+    ],
+    [
+     "su3",
+     "suggestion",
+     "sim",
+     null,
+     3
+    ]
+   ],
+   "expect": {
+    "blocked": [],
+    "conversations": {},
+    "left_out": [],
+    "pace": {
+     "suggestion": 2
+    }
+   }
+  },
+  {
+   "name": "a44_no3_yes2",
+   "about": "no > 2 * yes is false",
+   "rows": [
+    [
+     "su0",
+     "suggestion",
+     "nao",
+     null,
+     0
+    ],
+    [
+     "su1",
+     "suggestion",
+     "nao",
+     null,
+     1
+    ],
+    [
+     "su2",
+     "suggestion",
+     "nao",
+     null,
+     2
+    ],
+    [
+     "su3",
+     "suggestion",
+     "sim",
+     null,
+     3
+    ],
+    [
+     "su4",
+     "suggestion",
+     "sim",
+     null,
+     4
+    ]
+   ],
+   "expect": {
+    "blocked": [],
+    "conversations": {},
+    "left_out": [],
+    "pace": {}
+   }
+  },
+  {
+   "name": "a44_no2_yes0",
+   "about": "needs 3 'Não'",
+   "rows": [
+    [
+     "qu0",
+     "question",
+     "nao",
+     null,
+     0
+    ],
+    [
+     "qu1",
+     "question",
+     "nao",
+     null,
+     1
+    ]
+   ],
+   "expect": {
+    "blocked": [],
+    "conversations": {},
+    "left_out": [],
+    "pace": {}
+   }
+  },
+  {
+   "name": "a44_21st_ignored",
+   "about": "newest 20: 14 'Não', 6 'Sim' doubles; the oldest 'Sim' (21st) would undo it, and it is not read",
+   "rows": [
+    [
+     "ou0",
+     "outside",
+     "sim",
+     null,
+     0
+    ],
+    [
+     "ou1",
+     "outside",
+     "nao",
+     null,
+     1
+    ],
+    [
+     "ou2",
+     "outside",
+     "nao",
+     null,
+     2
+    ],
+    [
+     "ou3",
+     "outside",
+     "nao",
+     null,
+     3
+    ],
+    [
+     "ou4",
+     "outside",
+     "nao",
+     null,
+     4
+    ],
+    [
+     "ou5",
+     "outside",
+     "nao",
+     null,
+     5
+    ],
+    [
+     "ou6",
+     "outside",
+     "nao",
+     null,
+     6
+    ],
+    [
+     "ou7",
+     "outside",
+     "nao",
+     null,
+     7
+    ],
+    [
+     "ou8",
+     "outside",
+     "nao",
+     null,
+     8
+    ],
+    [
+     "ou9",
+     "outside",
+     "nao",
+     null,
+     9
+    ],
+    [
+     "ou10",
+     "outside",
+     "nao",
+     null,
+     10
+    ],
+    [
+     "ou11",
+     "outside",
+     "nao",
+     null,
+     11
+    ],
+    [
+     "ou12",
+     "outside",
+     "nao",
+     null,
+     12
+    ],
+    [
+     "ou13",
+     "outside",
+     "nao",
+     null,
+     13
+    ],
+    [
+     "ou14",
+     "outside",
+     "nao",
+     null,
+     14
+    ],
+    [
+     "ou15",
+     "outside",
+     "sim",
+     null,
+     15
+    ],
+    [
+     "ou16",
+     "outside",
+     "sim",
+     null,
+     16
+    ],
+    [
+     "ou17",
+     "outside",
+     "sim",
+     null,
+     17
+    ],
+    [
+     "ou18",
+     "outside",
+     "sim",
+     null,
+     18
+    ],
+    [
+     "ou19",
+     "outside",
+     "sim",
+     null,
+     19
+    ],
+    [
+     "ou20",
+     "outside",
+     "sim",
+     null,
+     20
+    ]
+   ],
+   "expect": {
+    "blocked": [],
+    "conversations": {},
+    "left_out": [],
+    "pace": {
+     "outside": 2
+    }
+   }
+  },
+  {
+   "name": "a44_per_kind",
+   "about": "the factor is per kind",
+   "rows": [
+    [
+     "qu0",
+     "question",
+     "nao",
+     null,
+     0
+    ],
+    [
+     "qu1",
+     "question",
+     "nao",
+     null,
+     1
+    ],
+    [
+     "qu2",
+     "question",
+     "nao",
+     null,
+     2
+    ],
+    [
+     "re0",
+     "recall",
+     "sim",
+     null,
+     10
+    ],
+    [
+     "re1",
+     "recall",
+     "sim",
+     null,
+     11
+    ],
+    [
+     "re2",
+     "recall",
+     "sim",
+     null,
+     12
+    ]
+   ],
+   "expect": {
+    "blocked": [],
+    "conversations": {},
+    "left_out": [],
+    "pace": {
+     "question": 2
+    }
+   }
+  },
+  {
+   "name": "empty",
+   "about": "fresh install, and after reset",
+   "rows": [],
+   "expect": {
+    "blocked": [],
+    "conversations": {},
+    "left_out": [],
+    "pace": {}
+   }
+  }
+ ]
+}

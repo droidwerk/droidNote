@@ -141,7 +141,8 @@ export function WhatsNewModal({ version, onClose }: { version: string; onClose: 
       <div className="confirm-copy">
         <h2 id={titleId}>{t("whatsNew.title", { version })}</h2>
       </div>
-      <ul className="whats-new-list">
+      {/* Rola quando a janela é baixa: alcançável pelo teclado. */}
+      <ul className="whats-new-list" tabIndex={0} aria-label={t("whatsNew.listAria")}>
         {whatsNewFor(version).filter((id) => MEETING_DETECTION_ENABLED || id !== "detectAsk").map((id) => (
           <li key={id}>{t(`whatsNew.items.${id}`)}</li>
         ))}

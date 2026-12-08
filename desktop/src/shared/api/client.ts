@@ -228,6 +228,14 @@ export const api = {
   checkAdvisor: () => request<{ comments: AdvisorComment[] }>("/capture/advisor/check", { method: "POST" }),
   deleteAdvisorComment: (sessionId: string, commentId: string) =>
     request<void>(`/sessions/${sessionId}/advisor/${encodeURIComponent(commentId)}`, { method: "DELETE" }),
+  /** "Comentário relevante?": true Sim, false Não, null desfaz. 200 devolve o comentário. */
+  setAdvisorRelevant: (sessionId: string, commentId: string, relevant: boolean | null) =>
+    request<AdvisorComment>(`/sessions/${sessionId}/advisor/${encodeURIComponent(commentId)}/relevant`, {
+      method: "PUT",
+      body: JSON.stringify({ relevant }),
+    }),
+  /** Apaga todas as respostas Sim/Não deste computador; os comentários ficam. */
+  forgetAdvisorFeedback: () => request<{ cleared: number }>("/setup/advisor/feedback", { method: "DELETE" }),
   sessions: (tagId?: string, scope: SessionScope = "active") => {
     const params = new URLSearchParams({ scope });
     if (tagId) params.set("tag_id", tagId);

@@ -517,23 +517,87 @@
 }
 
 /* ------------------------------------------------------------ Conselheiro */
+/* Espaços só dos tokens --s-1 a --s-6 (mais 0, auto, 2px do ícone e 18px do .panel-head): teste F-22. */
 
-/* Faixa no fim do painel lateral da gravação: uma linha com texto e um botão de texto. */
-.advisor-strip {
-  flex: none;
-  display: grid;
-  gap: 10px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--line);
+/* Barra da gravação (F2): terceiro filho de .workspace, no fluxo; nada posicionado, nada por cima.
+   Os blocos começam no mesmo x do .panel-head (18px). A altura de cada estado: focus.css. */
+.advisor-bar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 48px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
 }
 
-.workspace.is-ai-first > .side-panel > .advisor-strip {
-  padding-inline: 20px;
+.advisor-bar-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  min-height: 46px;
+  margin: 0;
+  padding: var(--s-1) var(--s-2) var(--s-1) 18px;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
-/* Resposta longa rola dentro da faixa e não empurra o painel. */
-.advisor-strip .mini-answer {
-  max-height: 40vh;
+.advisor-bar-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.advisor-bar-sum {
+  flex: 1;
+  min-width: 12ch;
+}
+
+.advisor-bar-open {
+  display: none;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-height: 0;
+  padding: 0 18px var(--s-3);
+}
+
+.advisor-bar[data-state="open"] .advisor-bar-open {
+  display: flex;
+}
+
+.advisor-bar-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-4);
+}
+
+.advisor-why {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+/* A lista é o que rola; a pergunta fica embaixo, sempre à vista. */
+.advisor-bar-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Atalhos só com o foco (ou o ponteiro) na caixa de pergunta; tiram altura da lista, não movem o campo. */
+.advisor-bar .mini-ask:not(:focus-within):not(:hover) .mini-quick {
+  display: none;
+}
+
+.advisor-bar .mini-answer,
+.advisor-bar .mini-ask > .advisor-list {
+  max-height: 30vh;
   overflow-y: auto;
 }
 
@@ -541,7 +605,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 10px;
+  gap: 2px var(--s-2);
   margin: 0;
   color: var(--muted);
   font-size: 12.5px;
@@ -549,7 +613,7 @@
 }
 
 .mini-pane .advisor-line {
-  margin-top: 10px;
+  margin-top: var(--s-2);
 }
 
 .advisor-lead {
@@ -561,14 +625,56 @@
 
 .advisor-modes {
   display: grid;
-  gap: 12px;
+  gap: var(--s-3);
 }
 
-/* Balão e lista: texto puro, o tempo em mono, ações como botões de texto. */
+/* Botão do Conselheiro: borda de 1px, nunca sublinhado; o principal é cheio. */
+.advisor-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: 500 12.5px/1.2 var(--font-body);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.advisor-btn:hover {
+  background: var(--surface-3);
+}
+
+/* Sem moldura: "Mais" não pode parecer uma terceira resposta ao "Comentário relevante?". */
+.advisor-btn.is-quiet {
+  gap: var(--s-1);
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.advisor-btn.is-quiet:hover {
+  color: var(--text);
+}
+
+.advisor-btn.is-primary {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: #fff;
+}
+
+.advisor-btn.is-primary:hover {
+  background: var(--accent-fill-hi);
+}
+
+/* Balão: texto puro e inteiro, o tempo em mono. */
 .advisor-balloon {
   display: grid;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
   border: 1px solid var(--accent-line);
   border-radius: var(--r-md);
   background: var(--accent-soft);
@@ -577,7 +683,7 @@
 .advisor-meta {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--s-2);
   margin: 0;
   color: var(--muted);
   font-size: 12px;
@@ -610,73 +716,43 @@ button.advisor-balloon-text {
   cursor: pointer;
 }
 
-/* Nome do tipo antes de um trecho ou resposta: uma linha. */
+/* Nome do tipo antes de um trecho ou resposta: quebra a linha, nunca corta. */
 .advisor-kind {
   margin: 0;
-  overflow: hidden;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
-/* Reunião de origem: o título quebra em até 2 linhas antes das reticências; a data e o link ficam à vista. */
+/* Origem como texto ("Da reunião ..."): o título inteiro quebra a linha. */
 .advisor-source {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 5px;
+  gap: 0 var(--s-2);
   min-width: 0;
   margin: 0;
   color: var(--muted);
   font-size: 12px;
-  white-space: nowrap;
-}
-
-.advisor-source-title {
-  display: -webkit-box;
-  min-width: 0;
-  overflow: hidden;
-  white-space: normal;
   overflow-wrap: anywhere;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
-.advisor-source-date {
-  flex: none;
-}
-
-.advisor-source .mini-link {
-  flex: none;
-  margin-left: 6px;
+/* Fonte da web: o único botão sublinhado do Conselheiro; o nome do site inteiro. */
+.advisor-source.is-web .mini-link {
+  min-width: 0;
+  text-align: left;
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-/* Fonte da web: o nome do site inteiro, quebrando a linha; nunca reticências. */
-.advisor-source.is-web {
-  white-space: normal;
-}
-
-.advisor-source.is-web .mini-link {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-left: 0;
-  text-align: left;
   overflow-wrap: anywhere;
 }
 
 .advisor-acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  align-items: center;
+  gap: var(--s-2);
   margin: 0;
-}
-
-.advisor-acts .mini-link {
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 .mini-link.is-danger {
@@ -685,20 +761,100 @@ button.advisor-balloon-text {
 
 .advisor-list {
   display: grid;
-  gap: 8px;
+  gap: var(--s-2);
 }
 
 .advisor-list ul {
   display: grid;
-  gap: 10px;
+  gap: var(--s-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.advisor-list li {
+/* Grade única de toda linha do Conselheiro: [hora] 64px [ícone] 16px [corpo]. A hora tem a mesma caixa
+ *  sendo texto ou o botão "Ir para o trecho": os dígitos começam no mesmo x. */
+.advisor-row {
   display: grid;
-  gap: 3px;
+  grid-template-columns: 64px 16px minmax(0, 1fr);
+  column-gap: var(--s-2);
+  align-items: baseline;
+  padding-block: var(--s-2);
+}
+
+.advisor-row > .advisor-time {
+  grid-column: 1;
+  grid-row: 1;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 64px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.advisor-row > button.advisor-time {
+  border-color: var(--line-strong);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+
+span.advisor-time {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* O rótulo do tipo some como caixa: ícone na coluna 2, nome na 3. */
+.advisor-row > .kind-label {
+  display: contents;
+}
+
+.advisor-row .kind-icon {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  margin-top: 2px;
+}
+
+.advisor-row .kind-name {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.advisor-row > :not(.advisor-time):not(.kind-label) {
+  grid-column: 3;
+}
+
+.advisor-row > .advisor-text {
+  color: var(--text-soft);
+}
+
+.kind-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+.kind-icon {
+  flex: none;
+  color: var(--kind, var(--text-soft));
+}
+
+.kind-name {
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* Compacta (bolha, resposta do "O que vale notar", lista da ata): só a 1ª linha na grade. */
+.advisor-list.is-compact .advisor-row > :not(.advisor-time):not(.kind-label) {
+  grid-column: 1 / -1;
 }
 
 .advisor-may-err {
@@ -707,8 +863,7 @@ button.advisor-balloon-text {
   font-size: 12px;
 }
 
-/* Na faixa da gravação e na bolha a lista rola por dentro. */
-.advisor-scroll,
+/* Na bolha a lista rola por dentro. */
 .mini-pane .advisor-list {
   max-height: 30vh;
   overflow-y: auto;
@@ -716,14 +871,14 @@ button.advisor-balloon-text {
 
 .mini-pane .advisor-list {
   max-height: max(160px, 40vh);
-  margin-bottom: 10px;
+  margin-bottom: var(--s-2);
 }
 
 .advisor-minutes {
   display: grid;
-  gap: 8px;
-  margin-top: 20px;
-  padding-top: 14px;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+  padding-top: var(--s-3);
   border-top: 1px solid var(--line);
 }
 
@@ -732,9 +887,270 @@ button.advisor-balloon-text {
   font-size: 14px;
 }
 
+/* Comentário novo na barra (estado new): texto inteiro; passa de 6 linhas, rola por dentro.
+   A barra inteira nunca passa de 40% da área; o texto encolhe antes do resto. */
+.advisor-bar[data-state="new"] {
+  max-height: calc(var(--work-h, 460px) * 0.4);
+  border-color: var(--accent-line);
+}
+
+.advisor-bar-new {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 18px var(--s-3);
+}
+
+.advisor-new {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-height: 0;
+}
+
+.advisor-new > * {
+  flex: none;
+}
+
+.advisor-new-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  margin: 0;
+}
+
+.advisor-new-head .advisor-time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.advisor-new > .advisor-new-text {
+  flex: 0 1 auto;
+  min-height: 1.55em;
+  max-width: 72ch;
+  max-height: 9.3em;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* Aba "Conselheiro" depois da reunião (F3): linha do tempo e leitor. Pela largura da aba, não da janela. */
+.advisor-reader-wrap {
+  display: grid;
+  gap: var(--s-3);
+  container-type: inline-size;
+}
+
+.advisor-split {
+  display: grid;
+  grid-template-columns: 288px minmax(0, 1fr);
+  gap: var(--s-6);
+  align-items: start;
+}
+
+.advisor-timeline ol {
+  display: grid;
+  gap: var(--s-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.advisor-tl-row {
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.advisor-tl-row:hover {
+  background: var(--surface-3);
+}
+
+.advisor-tl-row[aria-current="true"] {
+  background: var(--accent-soft);
+}
+
+.advisor-tl-row[aria-current="true"] .kind-name {
+  font-weight: 600;
+}
+
+/* Vizinhas da mesma reunião de origem: uma linha de 2px por dentro, sem recuo (as colunas não andam). */
+.advisor-tl-row.is-same {
+  box-shadow: inset 2px 0 0 var(--line-strong);
+}
+
+.advisor-tl-from,
+.advisor-tl-state {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.advisor-tl-state {
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
+.advisor-tl-row.is-no .kind-name {
+  color: var(--muted);
+}
+
+.advisor-reader {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.advisor-reader-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-3);
+  margin: 0;
+}
+
+.advisor-reader-head .advisor-time,
+.advisor-reader-pos {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.advisor-reader-pos {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Só o texto rola; o topo e a fileira de ações ficam à vista. */
+.advisor-reader-text {
+  display: grid;
+  gap: var(--s-3);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.advisor-reader-text > p:first-child {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.advisor-reader.is-no .advisor-reader-text > p:first-child {
+  color: var(--muted);
+}
+
+.advisor-reader-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.advisor-reader-acts:empty {
+  display: none;
+}
+
+.advisor-reader-foot {
+  display: grid;
+  gap: var(--s-2);
+}
+
+/* "Comentário relevante?" à direita da fileira; o estado nunca é só cor: pressionado e ícone. */
+/* Sim/Não (ou Desfazer) e "Mais" num bloco à direita; quebra inteiro para a linha de baixo. */
+.advisor-reader-end {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: var(--s-2);
+}
+
+.advisor-reader-end .advisor-more {
+  flex: none;
+  margin-left: var(--s-4);
+}
+
+.advisor-yesno {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.advisor-yesno .advisor-btn {
+  gap: var(--s-1);
+}
+
+.advisor-yesno .advisor-btn[aria-pressed="true"] {
+  border-color: var(--ok);
+}
+
+.advisor-no-line {
+  flex: 1;
+  min-width: 20ch;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12.5px;
+}
+
+/* No estado "Não" a linha fica com o espaço livre; Desfazer e "Mais" só ocupam o que precisam. */
+.advisor-no-line + .advisor-reader-end {
+  flex: 0 0 auto;
+}
+
+/* Mais alto que o menu da conversa (30px): alvo de 36px. */
+.session-row-menu.advisor-menu button {
+  min-height: 36px;
+}
+
+@container (max-width: 719px) {
+  .advisor-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .advisor-reader {
+    position: static;
+    order: -1;
+  }
+}
+
+/* Campos do cartão das Preferências: a mesma grade, sem a moldura do fieldset. */
+.advisor-fields {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .advisor-kinds {
   display: grid;
-  gap: 10px;
+  gap: var(--s-3);
 }
 
 .live-banner-note {

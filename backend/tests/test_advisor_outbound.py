@@ -33,6 +33,77 @@ def test_c60_digit_counts() -> None:
     assert rules.digit_run("2.000.000 de tokens em 2025") == 7
 
 
+# ------------------------------------------------------------------------- advisor 2.6.1 S5.2 (A-35, A-36)
+
+
+@pytest.mark.parametrize("row", [row for row in ROWS if "code" in row], ids=lambda row: row["text"][:40])
+def test_a35_refusal_code(row) -> None:
+    assert rules.outbound_question_why(row["text"], lang=row["lang"], names=row["names"]) == (None, row["code"])
+
+
+def test_a35_prefix_only_words_pass_and_codes() -> None:
+    assert sum(row.get("a35") == "prefix only" for row in ROWS) >= 5
+    why = rules.outbound_question_why
+    assert why("O plano permite exportar em PDF?", lang="de", names=[]) == (None, "gate:lang")
+    assert why("Permite exportar em PDF?", lang="pt", names=[]) == (None, "gate:short")
+    assert why("O plano permite exportar " + "muito " * 40 + "?", lang="pt", names=[]) == (None, "gate:long")
+    assert why("A Marina já aprovou o orçamento do plano?", lang="pt", names=["Marina Prado"]) == (None, "gate:name")
+    assert why("O plano tem suporte em www.exemplo.com hoje?", lang="pt", names=[]) == (None, "gate:link")
+    assert why("O protocolo 123456 já foi aprovado pelo suporte?", lang="pt", names=[]) == (None, "gate:digits")
+    assert why("O plano custa mais de R$ 1.500 por mês?", lang="pt", names=[]) == (None, "gate:money")
+    ok = "Qual o limite de contas por organização no plano gratuito?"
+    assert why(ok, lang="pt", names=[]) == (ok, "")
+
+
+def test_a36_inside_has_no_prefix_rule() -> None:
+    source = (Path(rules.__file__)).read_text(encoding="utf-8")
+    body = source[source.index("def _inside("):source.index("def _money(")]
+    assert "_same" not in body
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1 S5.5 (A-39)
+
+Q = "Qual o limite de requisições por minuto da API pública?"
+
+
+def _seg(i, text, start_s, end_s, cluster):
+    from app.domain.models import TranscriptSegment
+
+    return TranscriptSegment(id=f"s{i}", session_id="S", start_ms=int(start_s * 1000), end_ms=int(end_s * 1000),
+                             text=text, speaker_cluster=cluster, source="loopback")
+
+
+def _kinds_at(segments, now_s, *, path="cloud") -> list[str]:
+    inp = rules.RuleInput(segments=segments, now_ms=int(now_s * 1000), mine=lambda s: False, can_tell_user=True,
+                          pending=(), minutes_left=None, lang="pt", outside_path=path)
+    return [c.kind for c in rules.candidates(inp)]
+
+
+def test_a39_outside_wait_and_answer_rule() -> None:
+    asked = [_seg(0, Q, 0, 5, "v1")]
+    assert "outside" not in _kinds_at(asked, 5 + 14)
+    assert "outside" in _kinds_at(asked, 5 + 15)
+    later = [
+        ("Não sei, vou ver isso depois.", True),
+        ("O limite é 100 por minuto.", False),  # número
+        ("Acho que o limite muda com o plano.", False),  # palavra em comum
+        ("Vamos falar agora do evento de fim de ano com o time todo.", True),  # 10 palavras sem relação
+    ]
+    for text, stays in later:
+        segs = asked + [_seg(1, text, 8, 11, "v2")]
+        assert ("outside" in _kinds_at(segs, 5 + 15)) is stays, text
+    late = asked + [_seg(1, "O limite é 100 por minuto.", 5 + 21, 5 + 24, "v2")]
+    assert "outside" in _kinds_at(late, 5 + 30)  # começou 21 s depois: não conta
+
+
+def test_a39_question_template_keeps_its_rule() -> None:
+    asked = [_seg(0, Q, 0, 5, "v1")]
+    assert "question" not in _kinds_at(asked, 5 + 39, path=None)
+    assert "question" in _kinds_at(asked, 5 + 40, path=None)
+    answered = asked + [_seg(1, "Não sei, vou ver isso depois.", 8, 11, "v2")]
+    assert "question" not in _kinds_at(answered, 5 + 40, path=None)
+
+
 # ------------------------------------------------------------------------- C61 (a)
 
 PATHS = [

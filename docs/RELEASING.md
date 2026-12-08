@@ -40,6 +40,7 @@ python scripts/release_changelog.py --check
 - [ ] `cd backend && python -m pytest -q` and `cd desktop && npx tsc --noEmit` pass locally.
 - [ ] `CHANGELOG.md` has the entries under Unreleased.
 - [ ] Texts exist in all seven language catalogs.
+- [ ] `desktop/src/shared/lib/whatsNew.ts` has the exact key `X.Y.Z` of the version this merge produces. A list of ids shows the "what's new" popup; an empty list `[]` means no popup, on purpose. A minor or a major also gets the `X.Y` key. Every id has its `whatsNew.items.*` text in the seven catalogs. Without the key the release build stops at "Testes do frontend".
 - [ ] If settings or the database schema changed: the migration runs on an existing `%APPDATA%\DroidNote\droidnote.db` and the old app can still be uninstalled cleanly.
 - [ ] If the local model catalog changed: the model ids exist on the Ollama registry and `OLLAMA_DOWNLOAD_GB` has their sizes.
 - [ ] Decide the bump: patch by default, `[release minor]` for features.

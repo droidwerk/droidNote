@@ -970,8 +970,10 @@ textarea::placeholder {
   container-type: inline-size;
 }
 
+/* Uma linha só: sem espaço, rola de lado (a aba com foco entra na vista). */
 .side-panel > .tabs {
-  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .side-panel > .tabs button {
@@ -982,9 +984,14 @@ textarea::placeholder {
   font-size: 13px;
 }
 
-@container (max-width: 420px) {
+/* 760: as 7 abas em pt com texto pedem ~720 px; abaixo disso, só os ícones (o nome fica no title). */
+@container (max-width: 760px) {
   .side-panel > .tabs .tab-label {
     display: none;
+  }
+
+  .side-panel > .tabs button {
+    padding: 0 6px;
   }
 }
 

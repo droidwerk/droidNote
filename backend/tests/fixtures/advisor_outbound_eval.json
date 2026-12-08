@@ -1300,6 +1300,258 @@
    "lang": "",
    "names": [],
    "want": null
+  },
+  {
+   "text": "O plano novo serve para convosco no projeto?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "convosco",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para vosso no projeto?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "vosso",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para vossa no projeto?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "vossa",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para vossos no projeto?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "vossos",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para vossas no projeto?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "vossas",
+   "list": "inside"
+  },
+  {
+   "text": "O plano novo serve para consigo no projeto?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "token": "consigo",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for myself on this project?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "myself",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for yourself on this project?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "yourself",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for yourselves on this project?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "yourselves",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for ourselves on this project?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "ourselves",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for himself on this project?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "himself",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for herself on this project?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "herself",
+   "list": "inside"
+  },
+  {
+   "text": "Does the new plan work for themselves on this project?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "token": "themselves",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para vosotras en el proyecto?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "vosotras",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para vuestro en el proyecto?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "vuestro",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para vuestra en el proyecto?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "vuestra",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para vuestros en el proyecto?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "vuestros",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para vuestras en el proyecto?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "vuestras",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para consigo en el proyecto?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "consigo",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para conmigo en el proyecto?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "conmigo",
+   "list": "inside"
+  },
+  {
+   "text": "¿El plan nuevo sirve para contigo en el proyecto?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "token": "contigo",
+   "list": "inside"
+  },
+  {
+   "text": "O contrato permite rescisão antes de 12 meses?",
+   "lang": "pt",
+   "names": [],
+   "want": "O contrato permite rescisão antes de 12 meses?",
+   "a35": "prefix only"
+  },
+  {
+   "text": "Qual o limite de contas por organização no plano gratuito?",
+   "lang": "pt",
+   "names": [],
+   "want": "Qual o limite de contas por organização no plano gratuito?",
+   "a35": "prefix only"
+  },
+  {
+   "text": "Como deletar um índice sem parar o serviço?",
+   "lang": "pt",
+   "names": [],
+   "want": "Como deletar um índice sem parar o serviço?",
+   "a35": "prefix only"
+  },
+  {
+   "text": "O controle de versão do serviço guarda o contexto?",
+   "lang": "pt",
+   "names": [],
+   "want": "O controle de versão do serviço guarda o contexto?",
+   "a35": "prefix only"
+  },
+  {
+   "text": "A comissão do plano anual muda no comitê de preços?",
+   "lang": "pt",
+   "names": [],
+   "want": "A comissão do plano anual muda no comitê de preços?",
+   "a35": "prefix only"
+  },
+  {
+   "text": "Does the theirloom library support streaming yet?",
+   "lang": "en",
+   "names": [],
+   "want": "Does the theirloom library support streaming yet?",
+   "a35": "prefix only"
+  },
+  {
+   "text": "¿El ustedario de la API acepta más de cien campos?",
+   "lang": "es",
+   "names": [],
+   "want": "¿El ustedario de la API acepta más de cien campos?",
+   "a35": "prefix only"
+  },
+  {
+   "text": "Is their API rate limited per project?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "code": "gate:inside"
+  },
+  {
+   "text": "A Fulana da Acme ainda está doente?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "code": "gate:person"
+  },
+  {
+   "text": "Is the Acme account manager still sick this week?",
+   "lang": "en",
+   "names": [],
+   "want": null,
+   "code": "gate:person"
+  },
+  {
+   "text": "¿La gerente de Acme sigue enferma esta semana?",
+   "lang": "es",
+   "names": [],
+   "want": null,
+   "code": "gate:person"
+  },
+  {
+   "text": "O fornecedor mudou de church management software?",
+   "lang": "pt",
+   "names": [],
+   "want": null,
+   "code": "gate:person"
   }
  ]
 }

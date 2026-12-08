@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from app.domain.models import SetupComponentStatus
 
 
-def _stub_bootstrap(setup, llm_status: str = "ready") -> list[int]:
+def _stub_bootstrap(setup, llm_status: str = "ready", gate: asyncio.Event | None = None) -> list[int]:
     runs: list[int] = []
 
     async def fake_bootstrap() -> None:
+        # gate: a tarefa de create_task não termina antes do teste ler o estado do meio.
+        if gate is not None:
+            await gate.wait()
         runs.append(1)
 
     async def fake_status() -> SetupComponentStatus:
@@ -23,10 +28,12 @@ def _stub_bootstrap(setup, llm_status: str = "ready") -> list[int]:
 async def test_start_bootstrap_marks_pending_and_success_clears_it(app) -> None:
     setup = app.state.container.setup
     store = app.state.container.store
-    runs = _stub_bootstrap(setup)
+    gate = asyncio.Event()
+    runs = _stub_bootstrap(setup, gate=gate)
 
     await setup.start_bootstrap()
     assert await store.get_setting("bootstrap_pending") == "1"
+    gate.set()
     await setup._task
     assert runs == [1]
     assert await store.get_setting("bootstrap_pending") == "0"
