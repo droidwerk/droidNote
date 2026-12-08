@@ -180,7 +180,7 @@ def _assert_calls(env) -> None:
     llm = env.llm
     assert llm.seen("check") <= CHECK_CALLS_MAX and llm.seen("suggest") <= rules.SUGGEST_CALLS_MAX
     assert llm.seen("outside") <= MODEL_CALLS_MAX
-    assert min(llm.seen("check"), llm.seen("outside")) > 0
+    assert min(llm.seen("check"), llm.seen("outside"), llm.seen("suggest")) > 0
 
 
 async def _assert_counts(env) -> None:
@@ -200,7 +200,16 @@ def _assert_once_per_prompt(env) -> None:
 async def test_a29_a30_b28_sixty_minutes(tmp_path, monkeypatch) -> None:
     env = await _stream_env(tmp_path, monkeypatch)
     await _run(env)
-    _assert_pacing(await env.store.list_advisor_history(env.session.id))
+    rows = await env.store.list_advisor_history(env.session.id)
+    _assert_pacing(rows)
+    # V6b: teto de custo atingido, a espécie sai e não segura as outras; o status diz por quê uma vez.
+    capped = max(c.at_ms for c in rows if c.kind == "outside")
+    assert env.llm.seen("outside") == MODEL_CALLS_MAX
+    after = {c.kind for c in rows if c.at_ms > capped}
+    assert {"suggestion", "task", "recall", "question"} <= after
+    assert sum(c.kind == "question" for c in rows) > 2  # sem conta própria
+    codes = [e["status"]["last"]["code"] for e in svc._events(env.queue, status=True) if e["status"]["last"]]
+    assert codes.count("capped:calls") == 1 and env.service._aside == {"outside"}
     _assert_calls(env)
     await _assert_counts(env)
     _assert_once_per_prompt(env)
@@ -224,7 +233,7 @@ async def test_a59_b40_five_pauses(tmp_path, monkeypatch) -> None:
     await env.service.tick()
     s = env.service
     assert (s._check_calls, s._suggest_calls, s._checked, s._refused, s._per_source, s._suggest_shown_ms,
-            s._suggest_tried_ms, s._last) == (0, 0, set(), set(), {}, None, None, None)
+            s._suggest_tried_ms, s._last, s._aside) == (0, 0, set(), set(), {}, None, None, None, set())
 
 
 async def test_b16_status_events_of_the_run(tmp_path, monkeypatch) -> None:

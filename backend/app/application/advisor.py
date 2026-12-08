@@ -40,6 +40,16 @@ OUTSIDE_MAX_TOKENS = 120
 OUTSIDE_BUDGET_S = 20.0
 OUTSIDE_COLD_BUDGET_S = 60.0  # só a primeira chamada local da gravação: o modelo costuma estar fora da memória
 MODEL_CALLS_MAX = 5  # por gravação, todos os caminhos juntos
+# Teto de custo atingido: o status diz por quê (uma vez) e a espécie sai dos candidatos da gravação, para não
+# segurar as outras (EOG, V6b). Pulo (skipped:*) não entra: é passageiro.
+ASIDE = {
+    "check:capped": ("recall", "fact"),
+    "capped:calls": ("outside",),
+    "capped:web_session": ("outside",),
+    "capped:web_day": ("outside",),
+    "capped:fails": ("recall", "fact", "outside"),
+    "capped:day": ("recall", "fact", "outside"),
+}
 FAILS_MAX = 3  # falhas seguidas (erro ou tempo), qualquer caminho, desligam a resposta de fora na gravação
 CHECK_CALLS_MAX = 20  # advisor 2.6.1 S4: checagens de relevância (recall e fact) por gravação
 SUGGEST_MAX_TOKENS = 160
@@ -156,6 +166,7 @@ class AdvisorService:
         self._suggest_shown_ms: int | None = None
         self._suggest_capped = False  # capped:suggest vai ao status uma vez
         self._last: dict[str, Any] | None = None  # 7
+        self._aside: set[str] = set()  # espécies com teto de custo atingido (ASIDE)
 
     async def available(self) -> str:
         """Portão do Conselheiro (CEO D4): "ok" só com OpenAI, chave e aviso aceito."""
@@ -181,6 +192,7 @@ class AdvisorService:
     def _note(self, kind: str, code: str, at_ms: int) -> None:
         """Último resultado da gravação no status: só espécie, código e tempo."""
         self._last = {"kind": kind, "code": code, "at_ms": at_ms}
+        self._aside.update(ASIDE.get(code, ()))
 
     async def status(self) -> dict[str, Any]:
         """Objeto de status (backend.md B2.4): códigos e números, nunca texto, endereço, título ou pessoa."""
@@ -390,6 +402,8 @@ class AdvisorService:
         já tem RECALL_PER_SOURCE_MAX comentários nesta gravação."""
         out = []
         for c in found:
+            if c.kind in self._aside:
+                continue
             if c.record is not None:
                 if c.key.split(":", 1)[1] in self._checked:
                     continue
@@ -619,7 +633,7 @@ class AdvisorService:
             history = await self._store.list_advisor_history(session_id)
             found = [c for c in rules.candidates(inp) if not (c.kind == "outside" and c.key in self._tried)]
             found = self._open(found)
-            if path and not any(c.kind == "outside" for c in found):
+            if path and "outside" not in self._aside and not any(c.kind == "outside" for c in found):
                 self._outside_gate(inp)
             chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace)
             if chosen is None:
