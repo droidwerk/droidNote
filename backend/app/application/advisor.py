@@ -43,6 +43,7 @@ FAILS_MAX = 3  # falhas seguidas (erro ou tempo), qualquer caminho, desligam a r
 CHECK_CALLS_MAX = 20  # advisor 2.6.1 S4: checagens de relevância (recall e fact) por gravação
 SUGGEST_CALLS_MAX = 12  # advisor 2.6.1 S3: sugestões de contexto por gravação
 CHECK_MAX_TOKENS = 40
+RECALL_PER_SOURCE_MAX = 2  # comentários por gravação que citam a mesma outra conversa
 CHECK_BUDGET_S = 8.0  # lido na hora da chamada (os testes trocam)
 _TIPO = {"decision": "decisao", "minutes": "ata", "task": "tarefa", "segment": "fala"}  # atributo tipo do prompt
 
@@ -388,6 +389,39 @@ class AdvisorService:
         self._note(candidate.kind, code, inp.now_ms)
         return (options[choice - 1] if choice else None), code
 
+    def _open(self, found: list[rules.Candidate]) -> list[rules.Candidate]:
+        """recall e fact que ainda podem ir à checagem: fala nunca checada; sem registro recusado e sem conversa que
+        já tem RECALL_PER_SOURCE_MAX comentários nesta gravação."""
+        out = []
+        for c in found:
+            if c.record is not None:
+                if c.key.split(":", 1)[1] in self._checked:
+                    continue
+                left = tuple(
+                    r for r in c.options or (c.record,)
+                    if _ref(r) not in self._refused and self._per_source.get(r.session_id, 0) < RECALL_PER_SOURCE_MAX
+                )
+                if not left:
+                    continue
+                c = replace(c, params={**c.params, "quote": rules._one_line(left[0].text)}, source=left[0].raw,
+                            record=left[0], options=left)
+            out.append(c)
+        return out
+
+    async def _checked_comment(
+        self, session_id: str, inp: rules.RuleInput, candidate: rules.Candidate, *, origin: str
+    ) -> AdvisorComment | None:
+        """recall e fact só com o "sim" da checagem; guarda o registro que o modelo escolheu, pelo insert guardado."""
+        record, _code = await self._check(session_id, inp, candidate)
+        if record is None:
+            return None
+        chosen = replace(candidate, params={**candidate.params, "quote": rules._one_line(record.text)},
+                         source=record.raw, record=record)
+        comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin=origin)
+        if comment is not None:
+            self._per_source[record.session_id] = self._per_source.get(record.session_id, 0) + 1
+        return comment
+
     def _forget(self, candidate: rules.Candidate) -> None:
         """Insert recusado: a fonte mudou ou saiu. A fala volta a ser buscada no próximo tique."""
         segment_id = candidate.key.split(":", 1)[1]
@@ -473,11 +507,14 @@ class AdvisorService:
             inp = await self._lookup(session_id, inp, kinds)
             history = await self._store.list_advisor_history(session_id)
             found = [c for c in rules.candidates(inp) if not (c.kind == "outside" and c.key in self._tried)]
+            found = self._open(found)
             chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace)
             if chosen is None:
                 return None
             if chosen.kind == "outside":
                 comment = await self._outside(session_id, chosen, inp, found, history, kinds)
+            elif chosen.record is not None:
+                comment = await self._checked_comment(session_id, inp, chosen, origin="rule")
             else:
                 comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin="rule")
             if comment is not None:
@@ -487,7 +524,8 @@ class AdvisorService:
             self._busy = False
 
     async def check_now(self) -> list[AdvisorComment]:
-        """Pedido da pessoa ("O que vale notar agora?"): até três, sem teto, sem modelo."""
+        """Pedido da pessoa ("O que vale notar agora?"): até três. Nunca a resposta de fora nem a sugestão; recall e
+        fact passam pela checagem do modelo, dentro dos mesmos tetos."""
         if await self.available() != "ok":
             return []
         session_id = self._live_session()
@@ -496,15 +534,18 @@ class AdvisorService:
         self._busy = True
         try:
             await self._read_feedback()
-            # Pedido da pessoa nunca chama modelo: a resposta de fora é só do tique automático.
+            # A resposta de fora é só do tique automático.
             kinds = [kind for kind in await advisor_kinds(self._store) if kind != "outside"]
             if self._capture.asr_busy():  # transcrição atrasada: só o que não depende da fala recente
                 kinds = [kind for kind in kinds if kind in ("task", "time")]
             inp = await self._lookup(session_id, await self._input(session_id, asked=True), kinds)
             history = await self._store.list_advisor_history(session_id)
             out = []
-            for candidate in rules.pick_asked(rules.candidates(inp), history, kinds=kinds):
-                comment = await self._store_comment(session_id, candidate, at_ms=inp.now_ms, origin="asked")
+            for candidate in rules.pick_asked(self._open(rules.candidates(inp)), history, kinds=kinds):
+                if candidate.record is not None:
+                    comment = await self._checked_comment(session_id, inp, candidate, origin="asked")
+                else:
+                    comment = await self._store_comment(session_id, candidate, at_ms=inp.now_ms, origin="asked")
                 if comment is not None:
                     await self._publish(comment, silent=True)
                     out.append(comment)

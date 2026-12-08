@@ -324,3 +324,150 @@ async def test_a56_other_language_stems(tmp_path, text) -> None:
 async def test_a56_stage1_sensitive_line_not_looked_up(tmp_path) -> None:
     env, inp = await _lookup(tmp_path, [NEUTRAL], line="Ele está doente de novo, a proposta do cliente Atlas sai?")
     assert env.service._recall.looked == [] and inp.records[inp.segments[-1].id] == []
+
+
+# ================================================ V3b: a checagem no tique e no botão (A-8, A-14, A-15, A-16,
+# A-33, A-45)
+
+YES = svc.CHECK_YES
+NO = '{"escolha": 0, "motivo": "assunto_diferente"}'
+
+
+async def _service_over(store, live, *, answers=(YES,), kinds_off='["talk_time", "question", "outside"]'):
+    from app.application.advisor_recall import AdvisorRecall
+    from app.application.bus import EventBus
+
+    llm = await svc._openai(store)
+    llm.answers = list(answers)
+    await store.set_setting("advisor_mode", "auto")
+    await store.set_setting("advisor_kinds_off", kinds_off)
+    clock = svc.Clock()
+    capture = svc.FakeCapture(live.id)
+    service = advisor_module.AdvisorService(store, EventBus(), capture, svc.FakeBrief(), ui_language=lambda: "pt",
+                                            clock=clock, recall=AdvisorRecall(store), llm=llm)
+    return SimpleNamespace(service=service, llm=llm, clock=clock, capture=capture, store=store, session=live)
+
+
+async def _say(store, live, text, start_ms, end_ms):
+    from app.domain.models import TranscriptSegment
+    from app.infrastructure.persistence.sqlite import new_id
+
+    await store.add_segment(TranscriptSegment(id=new_id(), session_id=live.id, start_ms=start_ms, end_ms=end_ms,
+                                              text=text, language="pt", speaker_cluster="v1", source="loopback"))
+
+
+async def test_a8_worked_example_end_to_end(tmp_path) -> None:
+    from tests.test_advisor_recall import LINE_Y, _worked
+
+    store, live, y, _x, _z = await _worked(tmp_path)
+    await _say(store, live, "Alguém mais viu bug na ferramenta?", 0, 3000)
+    await _say(store, live, LINE, 3000, 8000)
+    env = await _service_over(store, live)
+    await env.service.tick()
+    env.clock.t += 15
+    comment = await env.service.tick()
+    assert comment is not None and comment.kind == "recall" and comment.source_session_id == y.id
+    assert comment.quote == LINE_Y
+    [call] = env.llm.calls
+    assert call["prompt"].count("<registro") == 1 and "deploy" not in call["prompt"]
+
+
+async def test_a14_refused_record_and_cited_record_do_not_come_back(tmp_path) -> None:
+    env = await svc._setup_recall(tmp_path)
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
+    env.llm.answers = [NO]
+    assert await svc._fire(env, 15) is None and len(env.llm.calls) == 1
+    await _say(env.store, env.b, "E a entrega da proposta ao cliente, qual dia ficou mesmo?", 30000, 34000)
+    for _ in range(3):
+        env.clock.t += 15
+        assert await env.service.tick() is None
+    assert len(env.llm.calls) == 1  # recusado não volta: nenhuma chamada nova
+
+
+async def test_a14_second_question_on_a_shown_record_makes_no_call(tmp_path) -> None:
+    env = await svc._setup_recall(tmp_path)
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
+    assert (await svc._fire(env, 15)).kind == "recall"
+    await _say(env.store, env.b, "E a entrega da proposta ao cliente, qual dia ficou mesmo?", 30000, 34000)
+    for _ in range(4):
+        env.clock.t += 40
+        await env.service.tick()
+    assert len(env.llm.calls) == 1 and len(await env.store.list_advisor_history(env.b.id)) == 1
+
+
+async def test_a15_per_source_cap(tmp_path) -> None:
+    env = await svc._setup_recall(tmp_path)
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
+    await env.service._enter(env.b.id)  # o estado da gravação nasce aqui
+    env.service._per_source[env.a.id] = advisor_module.RECALL_PER_SOURCE_MAX
+    assert await svc._fire(env, 15) is None and env.llm.calls == []
+    env = await svc._setup_recall(tmp_path / "count")
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
+    await svc._fire(env, 15)
+    assert env.service._per_source == {env.a.id: 1}
+
+
+async def test_a16_source_deleted_while_the_model_writes(tmp_path) -> None:
+    env = await svc._setup_recall(tmp_path)
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
+
+    async def delete_source():
+        await env.store.delete_session(env.a.id)
+
+    env.llm.on_call = delete_source
+    assert await svc._fire(env, 15) is None
+    assert len(env.llm.calls) == 1 and await env.store.list_advisor_history(env.b.id) == []
+
+
+async def test_a33_recall_then_outside_keys_apart(tmp_path) -> None:
+    from tests.test_advisor_outside import GOOD
+
+    env = await svc._setup_recall(tmp_path)
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question"]')
+    env.llm.answers = [YES, GOOD]
+    await env.service.tick()  # marca o relógio no fim da pergunta
+    env.clock.t += 10
+    recall = await env.service.tick()
+    assert recall is not None and recall.dedupe_key.startswith("recall:")
+    env.clock.t += 29
+    assert await env.service.tick() is None  # 39 s: a lembrança tem 29 s (MIN_GAP_MS)
+    env.clock.t += 1
+    outside = await env.service.tick()
+    assert outside is not None and outside.kind == "outside"
+    assert outside.dedupe_key == "outside:" + recall.dedupe_key.split(":", 1)[1]
+    env = await svc._setup_recall(tmp_path / "alone")
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "recall", "fact"]')
+    env.llm.answers = [GOOD]
+    await env.service.tick()
+    env.clock.t += 15
+    assert (await env.service.tick()).kind == "outside"
+
+
+async def test_check_now_uses_the_check(tmp_path) -> None:
+    env = await svc._setup_recall(tmp_path, mode="ask")
+    env.llm.answers = [NO]
+    assert await env.service.check_now() == [] and len(env.llm.calls) == 1
+    assert await env.service.check_now() == [] and len(env.llm.calls) == 1
+
+
+async def test_a45_answered_comments_never_reach_the_check_prompt(tmp_path) -> None:
+    from app.domain.models import AdvisorComment, Session
+    from app.infrastructure.persistence.sqlite import new_id
+
+    env = await svc._setup_recall(tmp_path)
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
+    old = Session(id=new_id(), title="Antiga", started_at=datetime(2026, 11, 1, tzinfo=UTC), ended_at=None,
+                  status="stopped")
+    await env.store.create_session(old)
+    markers = [f"ZZMARK{i}" for i in range(10)]
+    for i, marker in enumerate(markers):
+        row = AdvisorComment(id=new_id(), session_id=old.id, at_ms=i, kind=("recall", "fact")[i % 2],
+                             text=f"Texto {marker} antigo", dedupe_key=f"question:{marker}", origin="rule",
+                             created_at=datetime(2026, 11, 1, tzinfo=UTC), quote=f"Citação {marker}")
+        assert await env.store.add_advisor_comment(row)
+        assert await env.store.set_advisor_relevance(old.id, row.id, i < 5)
+    assert len(await env.store.list_advisor_feedback()) == 10
+    assert (await svc._fire(env, 15)).kind == "recall"
+    [call] = env.llm.calls
+    text = call["prompt"] + call["system"]
+    assert "<exemplo" not in text and not any(marker in text for marker in markers)

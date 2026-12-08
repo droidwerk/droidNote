@@ -288,7 +288,7 @@ async def test_c57_check_returns_recall_with_source(client: AsyncClient, app) ->
     await store.set_setting("openai_disclaimer_accepted", "1")
     container.advisor = AdvisorService(store, container.bus, container.capture, FakeBrief(),
                                        ui_language=lambda: "pt", recall=AdvisorRecall(store),
-                                       llm=FakeLlm(provider="openai"))
+                                       llm=FakeLlm(['{"escolha": 1, "motivo": "mesmo_assunto"}'], provider="openai"))
     await store.set_setting("advisor_mode", "ask")
     state = container.capture.state
     state.recording, state.session_id = True, b.id

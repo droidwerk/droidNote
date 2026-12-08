@@ -309,6 +309,7 @@ from app.domain.models import Summary
 NOTES_A = "## Decisões\n- **Entrega da proposta ao cliente no dia 15**\n"
 ASK = "A entrega da proposta ao cliente ficou para qual dia?"
 TITLE_A = "ZZ-TITLE-A Kickoff"
+CHECK_YES = '{"escolha": 1, "motivo": "mesmo_assunto"}'
 
 
 class SpyRecall(AdvisorRecall):
@@ -362,11 +363,13 @@ async def _setup_recall(tmp_path, *, mode="auto", lines=((ASK, 5000, 10000, "pt"
     capture = FakeCapture(b.id)
     clock = Clock()
     recall = SpyRecall(store, fail=fail)
+    llm = await _openai(store)
+    llm.answers = [CHECK_YES]  # 2.6.1 V3b: recall e fact só com o "sim" da checagem
     service = AdvisorService(store, bus, capture, FakeBrief(), ui_language=lambda: "pt", clock=clock, recall=recall,
-                             llm=await _openai(store))
+                             llm=llm)
     queue = await bus.subscribe()
     return SimpleNamespace(store=store, capture=capture, clock=clock, service=service, queue=queue, a=a, b=b,
-                           recall=recall)
+                           recall=recall, llm=llm)
 
 
 async def _rows(store) -> int:
