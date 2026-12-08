@@ -20,7 +20,13 @@ from typing import Any
 from app.application import advisor_rules as rules
 from app.application import advisor_web
 from app.application.advisor_recall import AdvisorRecall
-from app.application.prompts import ADVISOR_OUTSIDE_SYSTEM, advisor_outside_prompt, advisor_style
+from app.application.prompts import (
+    ADVISOR_CHECK_SYSTEM,
+    ADVISOR_OUTSIDE_SYSTEM,
+    advisor_check_prompt,
+    advisor_outside_prompt,
+    advisor_style,
+)
 from app.application.setup import advisor_available, advisor_kinds, advisor_mode
 from app.application.setup import advisor_style as stored_style
 from app.core.logging import get_logger
@@ -36,6 +42,9 @@ MODEL_CALLS_MAX = 5  # por gravação, todos os caminhos juntos
 FAILS_MAX = 3  # falhas seguidas (erro ou tempo), qualquer caminho, desligam a resposta de fora na gravação
 CHECK_CALLS_MAX = 20  # advisor 2.6.1 S4: checagens de relevância (recall e fact) por gravação
 SUGGEST_CALLS_MAX = 12  # advisor 2.6.1 S3: sugestões de contexto por gravação
+CHECK_MAX_TOKENS = 40
+CHECK_BUDGET_S = 8.0  # lido na hora da chamada (os testes trocam)
+_TIPO = {"decision": "decisao", "minutes": "ata", "task": "tarefa", "segment": "fala"}  # atributo tipo do prompt
 
 log = get_logger("advisor")
 
@@ -71,6 +80,11 @@ def comment_out(comment: AdvisorComment) -> dict[str, Any]:
         "source": _source_out(comment),
         "relevant": comment.relevant,
     }
+
+
+def _ref(record: rules.Record) -> tuple[str, str]:
+    """Identidade de um registro na memória da gravação (registros recusados pela checagem)."""
+    return rules.record_key(record.session_id, record.source_id, record.text)
 
 
 def _today_count(raw: str | None, *, today: str, key: str, cap: int) -> int:
@@ -280,15 +294,99 @@ class AdvisorService:
                 sources = None
             for segment in wanted:
                 found: list[rules.Record] = []
-                if sources is not None:
+                kind = "recall" if segment.text.strip().endswith("?") else "fact"
+                if rules.sensitive(segment.text):  # estágio 1: fala sensível não é buscada (L-4)
+                    self._note(kind, "gate:person", inp.now_ms)
+                elif sources is not None:
                     try:
                         found = await self._recall.records_for(segment.text, sources, names=names)
                         found = [r for r in found if not self._learned.blocks(r)]  # N1: um "Não" não volta
                     except Exception as exc:
                         log.warning("advisor recall failed: %s", type(exc).__name__)
+                    dropped = [r for r in found if rules.sensitive(r.text)]  # estágio 2, antes da nota
+                    found = [r for r in found if not rules.sensitive(r.text)]
+                    if dropped and self._matches(segment.text, dropped, names) and not self._matches(
+                        segment.text, found, names
+                    ):
+                        self._note(kind, "gate:person", inp.now_ms)
                 self._records[segment.id] = found
                 self._looked.add(segment.id)
         return replace(inp, records=self._records, df=self._df, docs=self._docs)
+
+    def _matches(self, text: str, records: list[rules.Record], names) -> bool:
+        kw = {"df": self._df, "docs": self._docs}
+        return bool(rules.recall_for(text, records, names, **kw) or rules.fact_for(text, records, names, **kw))
+
+    async def _spend_day(self) -> bool:
+        """Conta uma chamada de modelo no teto do dia, antes do await. False: teto (ou valor que não lê)."""
+        today = self._wall().astimezone().date().isoformat()
+        usage = advisor_web.spend_day(await self._store.get_setting("advisor_usage"), today=today)
+        if usage is None:
+            return False
+        await self._store.set_setting("advisor_usage", usage)
+        return True
+
+    async def _check(
+        self, session_id: str, inp: rules.RuleInput, candidate: rules.Candidate
+    ) -> tuple[rules.Record | None, str]:
+        """S2 estágio 3: a checagem do modelo, uma chamada por fala no máximo. Devolve o registro escolhido (pode não
+        ser o primeiro) ou None, e o código. Falha fechada; a mensagem de uma exceção nunca é lida."""
+        line = candidate.key.split(":", 1)[1]
+        options = [r for r in candidate.options or (candidate.record,) if r and _ref(r) not in self._refused]
+        if self._capture.asr_busy():
+            return None, "skipped:asr_busy"  # não conta: a fala é tentada de novo num tique seguinte
+        if getattr(self._chat, "active", 0):
+            return None, "skipped:chat_active"
+        if line in self._checked or not options:
+            return None, "check:none"
+        segments = list(inp.segments)
+        index = next((i for i, s in enumerate(segments) if s.id == line), None)
+        if index is None:
+            return None, "check:none"
+        if self._fails >= FAILS_MAX:
+            code = "capped:fails"
+        elif self._check_calls >= CHECK_CALLS_MAX:
+            code = "check:capped"
+        else:
+            prompt = advisor_check_prompt(
+                segments[index], segments[max(0, index - 2):index],
+                [(_TIPO.get(r.kind, "fala"), r.proximity >= 1, r.text) for r in options],
+                names=inp.names, lang=inp.lang,
+            )
+            if prompt is None:
+                code = "gate:person"
+            elif not await self._spend_day():
+                code = "capped:day"
+            else:
+                return await self._check_call(session_id, inp, candidate, line, options, prompt)
+        self._checked.add(line)
+        self._note(candidate.kind, code, inp.now_ms)
+        return None, code
+
+    async def _check_call(self, session_id, inp, candidate, line, options, prompt) -> tuple[rules.Record | None, str]:
+        self._check_calls += 1
+        self._checked.add(line)  # antes do await: a fala nunca vai duas vezes
+        start = self._clock()
+        try:
+            raw = await asyncio.wait_for(
+                self._llm.generate_json(prompt, system=ADVISOR_CHECK_SYSTEM, max_tokens=CHECK_MAX_TOKENS),
+                CHECK_BUDGET_S,
+            )
+            choice, code = rules.read_check(raw, len(options))
+        except TimeoutError:
+            self._fails += 1
+            choice, code = 0, "check:timeout"
+        except Exception:  # a mensagem pode repetir a fala ou o registro: só o código
+            self._fails += 1
+            choice, code = 0, "check:error"
+        else:
+            self._fails = 0
+            if not choice and code != "check:json":
+                self._refused |= {_ref(r) for r in options}  # recusado não volta nesta gravação
+        ms = int((self._clock() - start) * 1000)
+        log.info("advisor call session=%s kind=%s path=check outcome=%s ms=%d", session_id, candidate.kind, code, ms)
+        self._note(candidate.kind, code, inp.now_ms)
+        return (options[choice - 1] if choice else None), code
 
     def _forget(self, candidate: rules.Candidate) -> None:
         """Insert recusado: a fonte mudou ou saiu. A fala volta a ser buscada no próximo tique."""
