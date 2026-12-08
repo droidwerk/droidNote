@@ -46,6 +46,7 @@ CHECK_CALLS_MAX = 20  # advisor 2.6.1 S4: checagens de relevância (recall e fac
 SUGGEST_MAX_TOKENS = 160
 SUGGEST_BUDGET_S = 12.0  # lido na hora da chamada (os testes trocam)
 SUGGEST_WINDOW_MS = 240_000  # últimos 4 minutos de transcrição
+SUGGEST_STALE_MS = 30_000  # transcrição que pode passar entre o fim da janela e a gravação da sugestão
 CHECK_MAX_TOKENS = 40
 RECALL_PER_SOURCE_MAX = 2  # comentários por gravação que citam a mesma outra conversa
 CHECK_BUDGET_S = 8.0  # lido na hora da chamada (os testes trocam)
@@ -457,7 +458,9 @@ class AdvisorService:
         window = [s for s in segments if inp.now_ms - s.end_ms <= SUGGEST_WINDOW_MS]
         session = await self._store.get_session(session_id)
         shown = [c.text for c in await self._store.list_advisor_comments(session_id) if c.kind == "suggestion"]
-        prompt, sent = advisor_suggest_prompt(window, title=session.title if session else "", shown=shown,
+        masked = [rules.mask_outbound(text, inp.names, inp.lang) for text in shown]
+        again = [text for text in masked if "[" not in text]  # nome que entrou no cadastro depois: fica fora
+        prompt, sent = advisor_suggest_prompt(window, title=session.title if session else "", shown=again,
                                               names=inp.names, locale=locale, lang=inp.lang)
         if not sent:
             code = "gate:person"  # nada da janela pode sair
@@ -495,6 +498,38 @@ class AdvisorService:
         if got is None:
             return None, None, code
         return got, window[sent[got.line][0]], code
+
+    async def _suggestion(self, session_id: str, inp: rules.RuleInput, history, kinds) -> AdvisorComment | None:
+        """S3 no tique: espaço e intervalo da espécie antes da chamada; depois dela, a releitura (suggest:stale) e o
+        insert com a chave do segmento base."""
+        probe = rules.Candidate("suggestion", "suggestion:", {})
+        if rules.pick([probe], history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace) is None:
+            return None
+        got, base, _code = await self._suggest(session_id, inp)
+        if got is None or base is None:
+            return None
+        fresh = await self._store.list_segments(session_id)
+        state = self._capture.state
+        same = next((s for s in fresh if s.id == base.id), None)
+        known = {s.id for s in inp.segments}
+        later = " ".join(s.text for s in fresh if s.id not in known)  # falas que chegaram durante a chamada
+        if (
+            not state.recording or state.paused or state.session_id != session_id
+            or same is None or same.text != base.text
+            or (fresh and fresh[-1].end_ms - inp.now_ms > SUGGEST_STALE_MS)
+            or (later and rules._repeats(got.text, [later]))
+        ):
+            self._note("suggestion", "suggest:stale", inp.now_ms)
+            return None
+        candidate = rules.Candidate("suggestion", f"suggestion:{base.id}", {}, base.start_ms)
+        comment = await self._store_comment(session_id, candidate, at_ms=inp.now_ms, origin="rule",
+                                            answer=(got.text, None))
+        if comment is None:
+            self._note("suggestion", "suggest:repeat", inp.now_ms)  # outra sugestão já usou este segmento base
+            return None
+        self._suggest_shown_ms = inp.now_ms
+        self._note("suggestion", "shown", inp.now_ms)
+        return comment
 
     def _forget(self, candidate: rules.Candidate) -> None:
         """Insert recusado: a fonte mudou ou saiu. A fala volta a ser buscada no próximo tique."""
@@ -549,6 +584,7 @@ class AdvisorService:
             origin=origin,
             created_at=self._wall(),
             seek_ms=candidate.seek_ms,
+            worded=candidate.kind == "suggestion",
             source_kind=record.kind if record else ("web" if url else None),
             source_session_id=record.session_id if record else None,
             source_id=record.source_id if record else None,
@@ -586,8 +622,8 @@ class AdvisorService:
                 self._outside_gate(inp)
             chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace)
             if chosen is None:
-                return None
-            if chosen.kind == "outside":
+                comment = await self._suggestion(session_id, inp, history, kinds) if "suggestion" in kinds else None
+            elif chosen.kind == "outside":
                 comment = await self._outside(session_id, chosen, inp, found, history, kinds)
             elif chosen.record is not None:
                 comment = await self._checked_comment(session_id, inp, chosen, origin="rule")

@@ -186,3 +186,47 @@ async def test_v2_pace_reaches_pick(tmp_path, monkeypatch) -> None:
     env.service._learned = rules.Learned(pace={"question": 2})
     await svc._fire(env, 45)
     assert seen and all(p == {"question": 2} for p in seen)
+
+
+# ------------------------------------------------------------------------- V5b: B-36 (L-2), store real
+
+
+@pytest.mark.parametrize("edited", ["base", "other"])
+async def test_b36_editing_the_base_line_drops_the_vote(tmp_path, edited) -> None:
+    from dataclasses import replace
+
+    from app.domain.models import Session, TranscriptSegment
+    from app.infrastructure.persistence.sqlite import SqliteStore, new_id
+    from tests import test_advisor_outside as out
+
+    store = SqliteStore(tmp_path / "db.sqlite")
+    await store.initialize()
+    a = Session(id=new_id(), title="A", started_at=T0, ended_at=T0, status="stopped")
+    await store.create_session(a)
+    lines = []
+    for i in range(3):
+        base = TranscriptSegment(id=new_id(), session_id=a.id, start_ms=i * 600_000, end_ms=i * 600_000 + 5000,
+                                 text=f"O lote {i} de etiquetas pode atrasar", source="loopback")
+        other = replace(base, id=new_id(), start_ms=base.end_ms, end_ms=base.end_ms + 5000,
+                        text=f"Seguimos com a pauta {i}")
+        for segment in (base, other):
+            await store.add_segment(segment)
+        lines.append(base if edited == "base" else other)
+        row = AdvisorComment(id=new_id(), session_id=a.id, at_ms=base.end_ms, kind="suggestion",
+                             text=f"Confirme o lote {i} com o fornecedor hoje.", dedupe_key=f"suggestion:{base.id}",
+                             origin="rule", created_at=T0 + timedelta(minutes=10 * i), worded=True,
+                             seek_ms=base.start_ms)
+        assert await store.add_advisor_comment(row)
+        assert await store.set_advisor_relevance(a.id, row.id, False)
+    env = await out._setup(tmp_path, store=store)  # gravação B
+    await env.service._read_feedback()
+    assert env.service._learned.pace == {"suggestion": 2}
+    for segment in lines:
+        await store.save_segment(replace(segment, text="Outro texto dito no lugar"))
+    env.service.feedback_changed()
+    await env.service._read_feedback()
+    if edited == "base":
+        assert await store.list_advisor_comments(a.id) == [] and await store.list_advisor_feedback() == []
+        assert env.service._learned == rules.learned([])
+    else:
+        assert len(await store.list_advisor_feedback()) == 3 and env.service._learned.pace == {"suggestion": 2}
