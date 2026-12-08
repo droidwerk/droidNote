@@ -187,7 +187,11 @@ export function App() {
   const [tour, setTour] = useState<{ start: TourStart; key: number } | null>(null);
   const endTour = useCallback(() => setTour(null), []);
   const startTour = useCallback(() => {
-    setOnboarding(null);
+    // O tour fecha as novidades: conta como visto (escrita idempotente, segura no StrictMode).
+    setOnboarding((current) => {
+      if (current?.kind === "news") writeStored(LAST_VERSION_KEY, current.version);
+      return null;
+    });
     setTour((current) => ({ start: { kind: "picker" }, key: (current?.key ?? 0) + 1 }));
   }, []);
   useEffect(() => {
@@ -208,12 +212,13 @@ export function App() {
       .catch(() => "")
       .then(async (current) => {
         const last = readStored(LAST_VERSION_KEY);
-        if (current) writeStored(LAST_VERSION_KEY, current);
         const welcomeSeen = readStored(WELCOME_KEY) !== null;
         if (!welcomeSeen) writeStored(WELCOME_KEY, "1");
         const sessionCount =
           !last && !welcomeSeen ? await api.sessions().then((list) => list.length).catch(() => null) : null;
         const kind = decideOnboarding({ wizardRan: freshInstall.current, last, welcomeSeen, sessionCount, current });
+        // Novidades: a versão só é anotada quando o aviso fecha; fechar o app antes mostra de novo.
+        if (current && kind !== "news") writeStored(LAST_VERSION_KEY, current);
         if (kind === "welcome") setOnboarding({ kind: "welcome" });
         if (kind === "news") setOnboarding({ kind: "news", version: current.trim().replace(/^v/i, "") });
       });
@@ -1314,7 +1319,13 @@ export function App() {
         />
       ) : null}
       {onboarding?.kind === "news" ? (
-        <WhatsNewModal version={onboarding.version} onClose={() => setOnboarding(null)} />
+        <WhatsNewModal
+          version={onboarding.version}
+          onClose={() => {
+            writeStored(LAST_VERSION_KEY, onboarding.version);
+            setOnboarding(null);
+          }}
+        />
       ) : null}
       {tour ? (
         <Tour
