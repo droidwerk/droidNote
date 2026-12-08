@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import aiosqlite
 import pytest
 
-from app.domain.models import AdvisorComment, Session, Summary, TaskItem, TranscriptSegment
+from app.domain.models import ADVISOR_TEXT_MAX, AdvisorComment, Session, Summary, TaskItem, TranscriptSegment
 from app.infrastructure.persistence.sqlite import SqliteStore, new_id
 
 
@@ -65,11 +65,17 @@ async def test_c20_add_dedupe_validation_clip(tmp_path) -> None:
     with pytest.raises(ValueError):
         await store.add_advisor_comment(_comment(s.id, "question:y", origin="x"))
 
-    assert await store.add_advisor_comment(_comment(s.id, "question:z", text="a" * 300))
+    assert await store.add_advisor_comment(_comment(s.id, "question:z", text="a" * 801))
     stored = {c.dedupe_key: c for c in await store.list_advisor_comments(s.id)}
-    assert len(stored["question:z"].text) == 200
+    assert len(stored["question:z"].text) == ADVISOR_TEXT_MAX == 800  # A-55
+    assert stored["question:z"].relevant is None
     # Sem fonte nas quatro espécies da S2.
     assert stored["question:z"].source_kind is None and stored["question:z"].quote is None
+    # B-5: citação de 600 caracteres fica inteira.
+    web = replace(_comment(s.id, "outside:w", kind="outside"), source_kind="web", source_url="https://e.example/a",
+                  quote="q" * 600)
+    assert await store.add_advisor_comment(web)
+    assert {c.dedupe_key: c for c in await store.list_advisor_comments(s.id)}["outside:w"].quote == "q" * 600
 
 
 async def test_c20_old_database_gains_table(tmp_path) -> None:
@@ -249,7 +255,7 @@ async def test_c53_columns_and_errors(tmp_path) -> None:
     store = await _store(tmp_path)
     with sqlite3.connect(tmp_path / "db.sqlite") as db:
         cols = {row[1] for row in db.execute("PRAGMA table_info(advisor_comments)")}
-    assert {"source_kind", "source_session_id", "source_id", "source_ms", "source_url", "quote"} <= cols
+    assert {"source_kind", "source_session_id", "source_id", "source_ms", "source_url", "quote", "relevant"} <= cols
     a, b = await _session(store, "A"), await _session(store, "B")
     bad = [
         replace(_recall(b.id, a.id, source_kind="decision", quote="schema do pedido"), source_kind="mood"),
@@ -435,3 +441,111 @@ async def test_c54f_no_source_and_web_pass(tmp_path) -> None:
     web = replace(_recall(b.id, "x", source_kind="web", kind="question"), source_session_id=None,
                   source_url="https://e.example/a")
     assert await store.add_advisor_comment(web)
+
+
+# ============================================================ advisor 2.6.1 B1 (backend.md B-1 a B-5)
+
+# Texto literal da tabela no 2.6.0 (16 colunas), para montar um banco antigo.
+SCHEMA_260 = """
+CREATE TABLE advisor_comments (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    seek_ms INTEGER,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    worded INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    source_kind TEXT,
+    source_session_id TEXT,
+    source_id TEXT,
+    source_ms INTEGER,
+    source_url TEXT,
+    quote TEXT
+);
+CREATE UNIQUE INDEX idx_advisor_session_key ON advisor_comments(session_id, dedupe_key);
+"""
+COLS_260 = ("id, session_id, at_ms, seek_ms, kind, text, dedupe_key, origin, worded, created_at, "
+            "source_kind, source_session_id, source_id, source_ms, source_url, quote")
+
+
+async def _store_260(tmp_path) -> tuple[SqliteStore, list[tuple]]:
+    """Banco no formato 2.6.0 com três linhas e advisor_max = 3; devolve as linhas escritas."""
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await store.set_setting("advisor_max", "3")
+    quote = "Erro de exportação volta na sprint " + "x" * 103 + "…"
+    assert len(quote) == 139
+    now = datetime.now(tz=UTC).isoformat()
+    rows = [
+        ("r1", b.id, 60_000, 58_000, "recall", f"Dito em outra reunião: “{quote}”", "question:s1", "rule", 0, now,
+         "decision", a.id, None, None, None, quote),
+        ("t1", b.id, 90_000, None, "task", "Tarefa aberta: enviar o contrato.", "task:t1", "rule", 0, now,
+         None, None, None, None, None, None),
+        ("o1", b.id, 120_000, 119_000, "outside", "Segundo a fonte, sim.", "question:s2", "rule", 1, now,
+         "web", None, None, None, "https://e.example/a", None),
+    ]
+    with sqlite3.connect(store._path) as db:
+        db.executescript("DROP TABLE advisor_comments;" + SCHEMA_260)
+        db.executemany(f"INSERT INTO advisor_comments ({COLS_260}) VALUES ({','.join('?' * 16)})", rows)
+    return store, rows
+
+
+def _columns(path) -> list[tuple[str, str]]:
+    with sqlite3.connect(path) as db:
+        return [(row[1], row[2]) for row in db.execute("PRAGMA table_info(advisor_comments)")]
+
+
+async def test_b1_new_database_has_relevant(tmp_path) -> None:
+    store = await _store(tmp_path)
+    cols = _columns(store._path)
+    names = [name for name, _ in cols]
+    assert names.count("relevant") == 1
+    assert dict(cols)["relevant"] == "INTEGER"
+    assert names.index("relevant") == names.index("quote") + 1
+
+
+async def test_b1_upgrade_from_260_database(tmp_path) -> None:
+    store, written = await _store_260(tmp_path)
+    await store.initialize()
+    await store.initialize()
+    assert [name for name, _ in _columns(store._path)].count("relevant") == 1
+    with sqlite3.connect(store._path) as db:
+        assert db.execute(f"SELECT {COLS_260} FROM advisor_comments ORDER BY id").fetchall() == sorted(written)
+        assert db.execute("SELECT count(*) FROM advisor_comments").fetchone()[0] == 3
+        assert db.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_advisor_session_key'").fetchone()
+    history = await store.list_advisor_history(written[0][1])
+    assert len(history) == 3 and all(c.relevant is None for c in history)
+    assert await store.get_setting("advisor_max") == "3"
+    assert await store.add_advisor_comment(_comment(written[0][1], "time:10", kind="time"))
+    # A linha de B-2 com set_advisor_relevance fica na fatia K2 (build-order.md).
+
+
+@pytest.mark.parametrize("shape", ["new", "upgraded"])
+async def test_b1_relevant_check_constraint(tmp_path, shape) -> None:
+    if shape == "new":
+        store = await _store(tmp_path)
+        s = await _session(store)
+        await store.add_advisor_comment(_comment(s.id, "time:10", kind="time"))
+    else:
+        store, _ = await _store_260(tmp_path)
+        await store.initialize()
+    with sqlite3.connect(store._path) as db:
+        for value in (None, 0, 1):
+            db.execute("UPDATE advisor_comments SET relevant = ?", (value,))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE advisor_comments SET relevant = 2")
+
+
+async def test_b1_suggestion_kind_and_text_ceiling(tmp_path) -> None:
+    store = await _store(tmp_path)
+    s = await _session(store)
+    suggestion = replace(_comment(s.id, "suggestion:seg1", kind="suggestion", text="Vale fechar o prazo agora."),
+                         worded=True, seek_ms=42_000)
+    assert await store.add_advisor_comment(suggestion) is True
+    [row] = await store.list_advisor_comments(s.id)
+    assert (row.kind, row.worded, row.seek_ms, row.source_kind, row.relevant) == ("suggestion", True, 42_000, None, None)
+    with pytest.raises(ValueError):
+        await store.add_advisor_comment(_comment(s.id, "mood:1", kind="mood"))

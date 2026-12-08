@@ -16,6 +16,7 @@ from app.domain.models import (
     ADVISOR_KINDS,
     ADVISOR_ORIGINS,
     ADVISOR_SOURCE_KINDS,
+    ADVISOR_TEXT_MAX,
     AdvisorComment,
     ChatImage,
     ActionItem,
@@ -189,7 +190,8 @@ CREATE TABLE IF NOT EXISTS advisor_comments (
     source_id TEXT,
     source_ms INTEGER,
     source_url TEXT,
-    quote TEXT
+    quote TEXT,
+    relevant INTEGER CHECK (relevant IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS templates (
@@ -334,6 +336,9 @@ class SqliteStore:
             await _ensure_column(db, "tasks", "done_quote", "TEXT")
             await _ensure_column(db, "tasks", "auto_reopened", "INTEGER NOT NULL DEFAULT 0")
             await _ensure_column(db, "tasks", "done_suggested", "INTEGER NOT NULL DEFAULT 0")
+            # Resposta Sim/Não do Conselheiro (2.6.1): NULL = sem resposta. Mesmo CHECK do SCHEMA.
+            # ponytail: sem índice (dezenas de linhas por reunião); índice parcial quando um perfil mostrar a varredura.
+            await _ensure_column(db, "advisor_comments", "relevant", "INTEGER CHECK (relevant IN (0, 1))")
             await db.executescript(INDEXES)
             await db.execute("PRAGMA journal_mode=WAL")
             try:
@@ -1125,7 +1130,7 @@ class SqliteStore:
                 """,
                 {
                     "id": comment.id, "session_id": comment.session_id, "at_ms": comment.at_ms,
-                    "seek_ms": comment.seek_ms, "kind": comment.kind, "text": comment.text[:200],
+                    "seek_ms": comment.seek_ms, "kind": comment.kind, "text": comment.text[:ADVISOR_TEXT_MAX],
                     "key": comment.dedupe_key, "origin": comment.origin, "worded": 1 if comment.worded else 0,
                     "created_at": _dump_dt(comment.created_at), "source_kind": comment.source_kind,
                     "source_session_id": comment.source_session_id, "source_id": comment.source_id,
@@ -1800,6 +1805,7 @@ def _row_to_advisor(row: aiosqlite.Row) -> AdvisorComment:
         quote=row["quote"],
         source_title=_column(row, "source_title"),
         source_started_at=_parse_dt(_column(row, "source_started_at")),
+        relevant={"1": True, "0": False}.get(_column(row, "relevant")),
     )
 
 
