@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "../../shared/api/client";
-import type { AdvisorComment } from "../../shared/api/types";
-import { balloonFor, commentFrom, dropComments, mergeComments, type AdvisorMode } from "./advisorRules";
+import type { AdvisorComment, AdvisorStatus } from "../../shared/api/types";
+import { balloonFor, commentFrom, dropComments, mergeComments, statusFrom, type AdvisorMode } from "./advisorRules";
 
 const BALLOON_DEFAULT_S = 15;
 
 /** Comentários da gravação em andamento, numa janela (principal ou bolha).
- *  hello substitui a lista, o evento "advisor" junta ou tira; outra gravação começa do zero. */
+ *  hello substitui a lista, o evento "advisor" junta ou tira; outra gravação começa do zero.
+ *  O status (só códigos) vem do hello e do evento de status; sem hello ainda, fecha (needs_openai). */
 export function useAdvisorComments(mode: AdvisorMode, recordingId: string | null) {
   const [held, setHeld] = useState<{ sessionId: string | null; list: AdvisorComment[] }>({ sessionId: null, list: [] });
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [balloonS, setBalloonS] = useState(BALLOON_DEFAULT_S);
   const [now, setNow] = useState(() => Date.now());
+  const [status, setStatus] = useState<AdvisorStatus>(() => statusFrom(undefined));
 
   // O tempo do balão não vem no hello: lê os ajustes quando algo do Conselheiro chega.
   const refreshBalloon = useCallback(() => {
@@ -25,14 +27,21 @@ export function useAdvisorComments(mode: AdvisorMode, recordingId: string | null
   const onEvent = useCallback(
     (event: Record<string, unknown>) => {
       if (event.type === "hello") {
-        const advisor = (event.advisor && typeof event.advisor === "object" ? event.advisor : {}) as { session_id?: unknown; comments?: unknown };
+        const advisor = (event.advisor && typeof event.advisor === "object" ? event.advisor : {}) as {
+          session_id?: unknown;
+          comments?: unknown;
+          status?: unknown;
+        };
+        setStatus(statusFrom(advisor.status));
         const list = Array.isArray(advisor.comments) ? advisor.comments.map(commentFrom).filter((item) => item !== null) : [];
         setHeld({ sessionId: typeof advisor.session_id === "string" ? advisor.session_id : null, list: mergeComments([], list) });
         setNow(Date.now());
         if (list.length) refreshBalloon();
         return;
       }
-      if (event.type !== "advisor") return;
+      // feedback_reset: nenhuma tela ao vivo mostra resposta Sim/Não (D11), então nada a fazer.
+      if (event.type !== "advisor" || event.feedback_reset) return;
+      if ("status" in event) setStatus(statusFrom(event.status));
       if ("mode" in event) refreshBalloon();
       const sessionId = event.session_id;
       if (typeof sessionId !== "string") return;
@@ -70,5 +79,5 @@ export function useAdvisorComments(mode: AdvisorMode, recordingId: string | null
     setHeld((current) => ({ ...current, list: dropComments(current.list, [id]) }));
   }, []);
 
-  return { comments, balloon, onEvent, dismiss, remove };
+  return { comments, balloon, onEvent, dismiss, remove, status, available: status.available };
 }
