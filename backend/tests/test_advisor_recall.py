@@ -143,7 +143,8 @@ async def test_a9_proximity(tmp_path, monkeypatch, signal) -> None:
     # (e) nenhum campo guarda id de pessoa ou contagem de pessoas em comum
     dumped = json.dumps({f.name: getattr(sources, f.name) for f in dataclasses.fields(sources)}, default=str)
     assert not any(pid in dumped for pid in ids)
-    assert {f.name for f in dataclasses.fields(sources)} == {"started", "records", "proximity", "df", "docs"}
+    assert {f.name for f in dataclasses.fields(sources)} == {"started", "records", "proximity", "df", "docs",
+                                                                    "feedback"}
 
 
 async def test_b39_people_rule_off_without_self_mark(tmp_path) -> None:
@@ -192,3 +193,65 @@ def _vote(cited: str, cid: str) -> AdvisorComment:
     return AdvisorComment(id=cid, session_id="old", at_ms=0, kind="recall", text="t", dedupe_key=f"recall:{cid}",
                                 origin="rule", created_at=datetime.now(tz=UTC), source_kind="minutes",
                                 source_session_id=cited, quote=f"linha {cid}")
+
+
+# ------------------------------------------------------------------------- C2 (A-7, A-8 com o store)
+
+LINE_Y = "Ferramenta de relatórios: o erro de exportação volta a ser tratado na sprint 12."
+
+
+async def _minutes(store, title: str, line: str, *, days: int = 2) -> Session:
+    started = datetime.now(tz=UTC) - timedelta(days=days)
+    session = Session(id=new_id(), title=title, started_at=started, ended_at=started, status="stopped")
+    await store.create_session(session)
+    await store.save_summary(Summary(id=new_id(), session_id=session.id, highlights=[], decisions=[], action_items=[],
+                                     raw_text="", created_at=started, notes_markdown=f"## Decisões\n- {line}\n"))
+    return session
+
+
+async def _worked(tmp_path):
+    store = SpyStore(tmp_path / "db.sqlite")
+    store.queries = []
+    await store.initialize()
+    live = await _minutes(store, "Daily de relatórios", "Ata de hoje", days=0)
+    y = await _minutes(store, "Daily de relatórios", LINE_Y)
+    x = await _minutes(store, "Infra", "Bug na ferramenta de deploy corrigido na atualização de terça.")
+    z = await _minutes(store, "Banco", "Ata curta do banco")
+    await store.add_segment(TranscriptSegment(
+        id=new_id(), session_id=z.id, start_ms=0, end_ms=4000, source="loopback", speaker_cluster="v1",
+        text="A ferramenta de relatórios ficou lenta depois da atualização do banco."))
+    for i in range(3):
+        await _minutes(store, f"Suporte {i}", "Ferramenta nova depois da atualização voltou ao normal.", days=3 + i)
+    return store, live, y, x, z
+
+
+async def test_a8_worked_example_with_store(tmp_path) -> None:
+    store, live, y, *_ = await _worked(tmp_path)
+    recall = AdvisorRecall(store)
+    sources = await recall.load(exclude=live.id)
+    line = "O bug na ferramenta de relatórios voltou depois da atualização?"
+    found = await recall.records_for(line, sources, names=[])
+    assert {r.session_id: r.proximity for r in found}[y.id] == 1
+    picked = rules.recall_for(line, found, df=sources.df, docs=sources.docs)
+    assert [(r.session_id, r.text) for r in picked] == [(y.id, LINE_Y)]
+
+
+async def test_a7_one_word_line_is_not_looked_up(tmp_path) -> None:
+    store, live, *_ = await _worked(tmp_path)
+    recall = AdvisorRecall(store)
+    sources = await recall.load(exclude=live.id)
+    found = await recall.records_for("Alguém mais viu bug na ferramenta?", sources, names=[])
+    assert store.queries == [] and not rules.recall_for("Alguém mais viu bug na ferramenta?", found,
+                                                         df=sources.df, docs=sources.docs)
+
+
+async def test_records_carry_feedback(tmp_path) -> None:
+    store, live, y, x, z = await _worked(tmp_path)
+    votes = [dataclasses.replace(_vote(y.id, "s1"), relevant=True), dataclasses.replace(_vote(z.id, "n1"),
+                                                                                         relevant=False)]
+    recall = AdvisorRecall(store)
+    sources = await recall.load(exclude=live.id, learned=rules.learned(votes))
+    found = await recall.records_for("O bug na ferramenta de relatórios voltou depois da atualização?", sources,
+                                     names=[])
+    by = {(r.session_id, r.kind == "segment"): r.feedback for r in found}
+    assert by[(y.id, False)] == 1 and by[(z.id, True)] == -2 and by[(x.id, False)] == 0

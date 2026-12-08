@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from app.application.advisor_rules import (
-    RECALL_MIN_SHARED,
+    RECALL_MIN_SPECIFIC,
     Learned,
     Record,
     content_words,
@@ -38,6 +38,7 @@ class Sources:
     proximity: Mapping[str, int] = field(default_factory=dict)  # id da conversa -> 0 a 4
     df: Mapping[str, int] = field(default_factory=dict)  # palavra -> conversas com ela num registro escrito
     docs: int = 0  # conversas com registro escrito
+    feedback: Mapping[str, int] = field(default_factory=dict)  # id da conversa -> pontos do Sim e do Não (S6)
 
 
 def _one_line(text: str) -> str:
@@ -67,7 +68,10 @@ class AdvisorRecall:
                                       started[task.session_id], raw=task.text))
         df, docs = doc_freq(records)
         proximity = await self._proximity(live, others) if live is not None else {}
-        return Sources(started, tuple(records), proximity, df, docs)
+        feedback = dict(learned.conversations) if learned else {}
+        records = [replace(r, proximity=proximity.get(r.session_id, 0), feedback=feedback.get(r.session_id, 0))
+                   for r in records]
+        return Sources(started, tuple(records), proximity, df, docs, feedback)
 
     async def _proximity(self, live, others) -> dict[str, int]:
         """Pasta em comum +2, mesma série pelo título +1, pessoas em comum +1 (regra de brief.py; o próprio
@@ -94,13 +98,14 @@ class AdvisorRecall:
         name_words = {word for name in names for word in task_key(name).split()}
         kept = " ".join(raw for raw in re.findall(r"[^\W_]+", text) if not set(task_key(raw).split()) & name_words)
         speech: list[Record] = []
-        # Com menos de RECALL_MIN_SHARED palavras de conteúdo nenhum registro casa: não busca.
-        if sources.started and len(content_words(kept, names)) >= RECALL_MIN_SHARED:
+        # Com menos de RECALL_MIN_SPECIFIC palavras de conteúdo (sem as de enchimento) a fala não nomeia assunto.
+        if sources.started and len(content_words(kept, names)) >= RECALL_MIN_SPECIFIC:
             query = _fts_query(kept)
             hits = await self._store.search(query, session_ids=list(sources.started)) if query else []
             speech = [
                 Record("segment", hit.session_id, hit.id, _one_line(hit.text), sources.started[hit.session_id],
-                       ms=hit.start_ms, raw=hit.text)
+                       ms=hit.start_ms, raw=hit.text, proximity=sources.proximity.get(hit.session_id, 0),
+                       feedback=sources.feedback.get(hit.session_id, 0))
                 for hit in hits
                 if hit.session_id in sources.started
             ]
