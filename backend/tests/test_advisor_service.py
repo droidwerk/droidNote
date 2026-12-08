@@ -20,8 +20,16 @@ from app.application.bus import EventBus
 from app.application.capture import CaptureState
 from app.domain.models import Session, TaskItem, TranscriptSegment
 from app.infrastructure.persistence.sqlite import SqliteStore, new_id
+from tests.test_advisor_outside import FakeLlm
 
 QUOTE = "E quem valida o schema do pedido antes disso?"
+
+
+async def _openai(store) -> FakeLlm:
+    """Advisor 2.6.1 (CEO D4): o Conselheiro só roda com OpenAI, chave e aviso aceito."""
+    await store.set_setting("asr_api_key", "sk-test-invented")
+    await store.set_setting("openai_disclaimer_accepted", "1")
+    return FakeLlm(provider="openai")
 APP = Path(__file__).resolve().parents[1] / "app" / "application"
 
 
@@ -78,10 +86,12 @@ async def _setup(tmp_path, *, mode="auto", capture_mode="meeting", brief=None, l
     bus = EventBus()
     capture = FakeCapture(session.id)
     clock = Clock()
-    service = AdvisorService(store, bus, capture, brief or FakeBrief(), ui_language=lambda: "pt", clock=clock)
+    llm = await _openai(store)
+    service = AdvisorService(store, bus, capture, brief or FakeBrief(), ui_language=lambda: "pt", clock=clock,
+                             llm=llm)
     queue = await bus.subscribe()
     return SimpleNamespace(store=store, bus=bus, capture=capture, clock=clock, service=service, queue=queue,
-                           session=session)
+                           session=session, llm=llm)
 
 
 async def _fire(env, seconds: float = 0) -> object:
@@ -352,7 +362,8 @@ async def _setup_recall(tmp_path, *, mode="auto", lines=((ASK, 5000, 10000, "pt"
     capture = FakeCapture(b.id)
     clock = Clock()
     recall = SpyRecall(store, fail=fail)
-    service = AdvisorService(store, bus, capture, FakeBrief(), ui_language=lambda: "pt", clock=clock, recall=recall)
+    service = AdvisorService(store, bus, capture, FakeBrief(), ui_language=lambda: "pt", clock=clock, recall=recall,
+                             llm=await _openai(store))
     queue = await bus.subscribe()
     return SimpleNamespace(store=store, capture=capture, clock=clock, service=service, queue=queue, a=a, b=b,
                            recall=recall)
@@ -368,6 +379,8 @@ async def _rows(store) -> int:
 async def test_c55_recall_tick_stores_and_publishes_once(tmp_path, caplog) -> None:
     caplog.set_level(logging.DEBUG)
     env = await _setup_recall(tmp_path)
+    # Desde o advisor 2.6.1 (R3a) o recall não segura a pergunta: sem estas espécies, só o recall conta aqui.
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
     comment = await _fire(env, 15)
     assert comment is not None and comment.kind == "recall"
     assert comment.source_kind == "decision" and comment.source_session_id == env.a.id
@@ -474,3 +487,130 @@ async def test_c55g_trashed_between_insert_and_read(tmp_path, monkeypatch) -> No
     assert await env.service.tick() is None
     assert _events(env.queue) == []
     assert [c.kind for c in await env.store.list_advisor_history(env.b.id)] == ["recall"]
+
+
+# ================================================ advisor 2.6.1 V1 (ai.md A-2, A-4; backend.md B-27)
+
+
+class FeedbackSpyStore(CountingStore):
+    feedback_reads = 0
+
+    async def list_advisor_feedback(self, limit: int = 200):
+        self.feedback_reads += 1
+        return await super().list_advisor_feedback(limit)
+
+
+async def _every_kind(tmp_path, provider: str):
+    """Reunião ao vivo com pergunta, tarefa aberta e fim marcado: hoje cada espécie tem candidata."""
+    task = TaskItem(id="T1", text="Enviar o contrato assinado ao jurídico", created_at=datetime.now(tz=UTC))
+    env = await _setup(tmp_path, brief=FakeBrief([task]))
+    env.capture.planned_end = datetime.now(tz=UTC) + timedelta(minutes=5)
+    env.llm.provider = provider
+    return env
+
+
+async def test_a2_local_engine_stores_nothing(tmp_path) -> None:
+    env = await _every_kind(tmp_path, "neste_pc")
+    for _ in range(6):
+        env.clock.t += 60
+        assert await env.service.tick() is None
+    assert await env.service.check_now() == []
+    assert await env.store.list_advisor_comments(env.session.id) == []
+    assert env.llm.calls == [] and env.store.segment_reads == 0
+    assert await env.store.get_setting("advisor_mode") == "auto"
+
+
+async def test_a4_switch_to_openai_needs_no_other_write(tmp_path) -> None:
+    env = await _every_kind(tmp_path, "neste_pc")
+    await _fire(env, 45)
+    assert await env.store.list_advisor_comments(env.session.id) == []
+    env.llm.provider = "openai"
+    assert await env.service.tick() is not None
+
+
+@pytest.mark.parametrize("missing", ["asr_api_key", "openai_disclaimer_accepted"])
+async def test_a4_openai_without_key_or_notice_stores_nothing(tmp_path, missing) -> None:
+    env = await _every_kind(tmp_path, "openai")
+    await env.store.set_setting(missing, "")
+    assert await _fire(env, 45) is None and await env.service.check_now() == []
+    assert env.llm.calls == []
+
+
+async def test_b4_status_idle(tmp_path) -> None:
+    env = await _setup(tmp_path)
+    env.llm.provider = "neste_pc"
+    env.capture.state.recording = False
+    status = await env.service.status()
+    assert set(status) == {"available", "web", "last", "counts", "caps"}
+    assert status["available"] == "needs_openai" and status["web"] == "off" and status["last"] is None
+    keys = {"check", "suggest", "outside", "web_session", "web_day", "day"}
+    assert status["counts"] == dict.fromkeys(keys, 0)
+    assert status["caps"] == {"check": 20, "suggest": 12, "outside": 5, "web_session": 5, "web_day": 20,
+                              "day": 150}
+
+
+async def test_b4_status_day_counts_fail_closed(tmp_path) -> None:
+    env = await _setup(tmp_path)
+    today = datetime.now(tz=UTC).astimezone().date().isoformat()
+    await env.store.set_setting("advisor_usage", f'{{"day": "{today}", "n": 7}}')
+    await env.store.set_setting("advisor_web_usage", '{"day": "2000-01-01", "day_n": 9}')
+    counts = (await env.service.status())["counts"]
+    assert counts["day"] == 7 and counts["web_day"] == 0
+    await env.store.set_setting("advisor_usage", "x")
+    assert (await env.service.status())["counts"]["day"] == 150
+
+
+async def test_b4_status_event_only_on_change(tmp_path) -> None:
+    env = await _setup(tmp_path)
+    await env.service.publish_status()
+    await env.service.publish_status()
+    [event] = _events(env.queue)
+    assert event["session_id"] == env.session.id and event["status"]["available"] == "ok"
+    env.llm.provider = "neste_pc"
+    await env.service.publish_status()
+    assert [e["status"]["available"] for e in _events(env.queue)] == ["needs_openai"]
+
+
+async def test_b4_feedback_changed_reloads(tmp_path) -> None:
+    store = FeedbackSpyStore(tmp_path / "spy.sqlite")
+    await store.initialize()
+    env = await _setup(tmp_path)
+    service = AdvisorService(store, env.bus, env.capture, FakeBrief(), ui_language=lambda: "pt", clock=env.clock,
+                             llm=await _openai(store))
+    await store.set_setting("advisor_mode", "auto")
+    await store.create_session(env.session)
+    for _ in range(3):
+        await service.tick()
+    assert store.feedback_reads == 1
+    service.feedback_changed()
+    await service.tick()
+    await service.tick()
+    assert store.feedback_reads == 2
+
+
+async def test_b4_pause_keeps_recording_state(tmp_path) -> None:
+    env = await _setup(tmp_path)
+    await env.service.tick()
+    env.service._check_calls, env.service._last = 3, {"kind": "recall", "code": "shown", "at_ms": 1}
+    env.capture.state.paused = True
+    await env.service.tick()
+    env.capture.state.paused = False
+    await env.service.tick()
+    status = await env.service.status()
+    assert status["counts"]["check"] == 3 and status["last"]["code"] == "shown"
+    other = Session(id=new_id(), title="Outra", started_at=datetime.now(tz=UTC), ended_at=None, status="recording",
+                    capture_mode="meeting")
+    await env.store.create_session(other)
+    env.capture.state.session_id = other.id
+    await env.service.tick()
+    status = await env.service.status()
+    assert status["counts"]["check"] == 0 and status["last"] is None
+
+
+def test_b4_comment_out_has_relevant() -> None:
+    from app.domain.models import AdvisorComment
+
+    row = AdvisorComment(id="c", session_id="s", at_ms=0, kind="question", text="t", dedupe_key="question:x",
+                         origin="rule", created_at=datetime.now(tz=UTC), relevant=False)
+    assert advisor_module.comment_out(row)["relevant"] is False
+    assert advisor_module.comment_out(replace(row, relevant=None))["relevant"] is None

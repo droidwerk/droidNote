@@ -10,6 +10,7 @@ ids, espécie, caminho e resultado; nunca a pergunta, a resposta ou o endereço.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -20,7 +21,7 @@ from app.application import advisor_rules as rules
 from app.application import advisor_web
 from app.application.advisor_recall import AdvisorRecall
 from app.application.prompts import ADVISOR_OUTSIDE_SYSTEM, advisor_outside_prompt, advisor_style
-from app.application.setup import advisor_kinds, advisor_mode
+from app.application.setup import advisor_available, advisor_kinds, advisor_mode
 from app.application.setup import advisor_style as stored_style
 from app.core.logging import get_logger
 from app.domain.models import AdvisorComment, TaskItem, TranscriptSegment
@@ -33,6 +34,8 @@ OUTSIDE_BUDGET_S = 20.0
 OUTSIDE_COLD_BUDGET_S = 60.0  # só a primeira chamada local da gravação: o modelo costuma estar fora da memória
 MODEL_CALLS_MAX = 5  # por gravação, todos os caminhos juntos
 FAILS_MAX = 3  # falhas seguidas (erro ou tempo), qualquer caminho, desligam a resposta de fora na gravação
+CHECK_CALLS_MAX = 20  # advisor 2.6.1 S4: checagens de relevância (recall e fact) por gravação
+SUGGEST_CALLS_MAX = 12  # advisor 2.6.1 S3: sugestões de contexto por gravação
 
 log = get_logger("advisor")
 
@@ -66,7 +69,20 @@ def comment_out(comment: AdvisorComment) -> dict[str, Any]:
         "created_at": comment.created_at.isoformat(),
         "worded": comment.worded,
         "source": _source_out(comment),
+        "relevant": comment.relevant,
     }
+
+
+def _today_count(raw: str | None, *, today: str, key: str, cap: int) -> int:
+    """Conta de hoje num contador guardado ({"day", key}). Valor que não lê conta como teto (falha fechada)."""
+    try:
+        data = json.loads(raw) if raw else {}
+    except ValueError:
+        return cap
+    n = data.get(key, 0) if isinstance(data, dict) else None
+    if type(n) is not int or n < 0:
+        return cap
+    return n if data.get("day") == today else 0
 
 
 class AdvisorService:
@@ -108,12 +124,88 @@ class AdvisorService:
         self._web = web
         self._chat = chat
         self._heavy = heavy
-        self._counted: str | None = None
-        self._calls = 0
-        self._fails = 0
-        self._local_off = False
-        self._local_used = False
+        self._new_recording(None)
+        self._feedback: list[AdvisorComment] = []
+        self._feedback_stale = True  # lido no próximo tique; feedback_changed() marca de novo
+        self._sent: dict[str, Any] | None = None  # último status publicado
+
+    def _new_recording(self, session_id: str | None) -> None:
+        """Estado da gravação: tudo que limita custo ou repetição. A pausa não zera; só um id novo
+        (backend.md B4, "State that survives a pause", itens 1 a 7)."""
+        self._counted, self._calls, self._fails = session_id, 0, 0
+        self._local_off = self._local_used = False
         self._tried: set[str] = set()
+        self._check_calls = 0  # 1
+        self._suggest_calls = 0  # 2
+        self._web_calls = 0  # counts.web_session
+        self._checked: set[str] = set()  # 3. falas já mandadas à checagem
+        self._refused: set[str] = set()  # 4. registros que a checagem recusou
+        self._per_source: dict[str, int] = {}  # 5. comentários por conversa citada
+        self._suggest_tried_ms: int | None = None  # 6. relógio da sugestão
+        self._suggest_tried_words = 0
+        self._suggest_shown_ms: int | None = None
+        self._last: dict[str, Any] | None = None  # 7
+
+    async def available(self) -> str:
+        """Portão do Conselheiro (CEO D4): "ok" só com OpenAI, chave e aviso aceito."""
+        return await advisor_available(self._store, getattr(self._llm, "provider", "neste_pc"))
+
+    def feedback_changed(self) -> None:
+        """Voto ou reset: o próximo tique (e a próxima chamada de modelo) relê as respostas."""
+        self._feedback_stale = True
+
+    async def _read_feedback(self) -> None:
+        if not self._feedback_stale:
+            return
+        self._feedback_stale = False  # antes do await: um voto durante a leitura marca de novo
+        try:
+            self._feedback = await self._store.list_advisor_feedback()
+        except Exception:
+            self._feedback_stale = True
+            raise
+
+    def _note(self, kind: str, code: str, at_ms: int) -> None:
+        """Último resultado da gravação no status: só espécie, código e tempo."""
+        self._last = {"kind": kind, "code": code, "at_ms": at_ms}
+
+    async def status(self) -> dict[str, Any]:
+        """Objeto de status (backend.md B2.4): códigos e números, nunca texto, endereço, título ou pessoa."""
+        today = self._wall().astimezone().date().isoformat()
+        web_on = self._web is not None and await self._store.get_setting("advisor_web") == "1"
+        return {
+            "available": await self.available(),
+            "web": "on" if web_on else "off",
+            "last": self._last,
+            "counts": {
+                "check": self._check_calls,
+                "suggest": self._suggest_calls,
+                "outside": self._calls,
+                "web_session": self._web_calls,
+                "web_day": _today_count(await self._store.get_setting("advisor_web_usage"), today=today,
+                                        key="day_n", cap=advisor_web.WEB_DAY_MAX),
+                "day": _today_count(await self._store.get_setting("advisor_usage"), today=today, key="n",
+                                    cap=advisor_web.ADVISOR_DAY_CALLS_MAX),
+            },
+            "caps": {
+                "check": CHECK_CALLS_MAX,
+                "suggest": SUGGEST_CALLS_MAX,
+                "outside": MODEL_CALLS_MAX,
+                "web_session": advisor_web.WEB_SESSION_MAX,
+                "web_day": advisor_web.WEB_DAY_MAX,
+                "day": advisor_web.ADVISOR_DAY_CALLS_MAX,
+            },
+        }
+
+    async def publish_status(self) -> None:
+        """Evento de status só quando muda em relação ao último publicado."""
+        current = await self.status()
+        if current == self._sent:
+            return
+        self._sent = current
+        state = self._capture.state
+        await self._bus.publish(
+            {"type": "advisor", "session_id": state.session_id if state.recording else None, "status": current}
+        )
 
     async def run(self) -> None:
         while True:
@@ -143,9 +235,7 @@ class AdvisorService:
             self._lang = session.language if session is not None else None
             self._looked, self._records = set(), {}
             if session_id != self._counted:  # a pausa não zera os tetos da gravação
-                self._counted, self._calls, self._fails = session_id, 0, 0
-                self._local_off = self._local_used = False
-                self._tried = set()
+                self._new_recording(session_id)
             self._pending = []
             if self._meeting and self._brief is not None:
                 try:
@@ -261,7 +351,7 @@ class AdvisorService:
 
     async def tick(self) -> AdvisorComment | None:
         mode = await advisor_mode(self._store)
-        if mode not in ("auto", "quiet"):
+        if mode not in ("auto", "quiet") or await self.available() != "ok":
             return None
         session_id = self._live_session()
         if session_id is None or not await self._enter(session_id):
@@ -270,6 +360,7 @@ class AdvisorService:
             return None
         self._busy = True
         try:
+            await self._read_feedback()
             kinds = await advisor_kinds(self._store)
             path = await self._outside_path() if "outside" in kinds else None
             inp = await self._input(session_id, asked=False, outside_path=path)
@@ -291,11 +382,14 @@ class AdvisorService:
 
     async def check_now(self) -> list[AdvisorComment]:
         """Pedido da pessoa ("O que vale notar agora?"): até três, sem teto, sem modelo."""
+        if await self.available() != "ok":
+            return []
         session_id = self._live_session()
         if session_id is None or not await self._enter(session_id) or self._busy:
             return []
         self._busy = True
         try:
+            await self._read_feedback()
             # Pedido da pessoa nunca chama modelo: a resposta de fora é só do tique automático.
             kinds = [kind for kind in await advisor_kinds(self._store) if kind != "outside"]
             if self._capture.asr_busy():  # transcrição atrasada: só o que não depende da fala recente
