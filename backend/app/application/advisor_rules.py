@@ -516,6 +516,26 @@ _JUDGEMENT = {
            "deprimid", "enferm", "estupid", "partido", "elector", "eleccion", "religi", "iglesia", "sindica",
            "sexual"),
 }
+# Saúde (LGPD art. 11, CEO D7), lida só por sensitive(): clean_plain não a lê, então uma resposta sobre o
+# diagnóstico de um sistema não é recusada. Palavra ou começo de palavra, dobrada, as três línguas sempre.
+# Precisão antes de alcance: "diagnóstico", "atestado", "médico" e "hospital" sozinhos ficam de fora (bug, licitação,
+# cliente da área da saúde, "hospitality"); só entram com a palavra que os faz de saúde.
+_HEALTH_WORDS = (
+    # pt
+    r"cancer\w*", r"cirurgi\w*", r"atestado medic\w*", r"licenca medica", r"licenca maternidade", r"gravid\w*",
+    r"gestant\w*", r"terap\w*", r"quimio\w*", r"fisioterap\w*", r"psicoterap\w*", r"radioterap\w*",
+    r"internad[oa]s?", r"internacao", r"hospitaliz\w*", r"remedio\w*", r"medicac\w*", r"medicament\w*",
+    r"depressao", r"depressiv\w*", r"ansiedade", r"hiv", r"psiquiatr\w*", r"psicolog[oa]s?", r"diabet\w*",
+    r"tumor\w*", r"infarto", r"avc", r"covid\w*", r"gripad[oa]s?", r"diagnosticad[oa]s? com",
+    # en
+    r"surger\w*", r"surgical", r"surgeon\w*", r"medical (?:certificate|leave|note)", r"sick (?:leave|note|day)\w*",
+    r"pregnan\w*", r"maternity leave", r"therap\w*", r"chemo\w*", r"hospitalis\w*", r"medication\w*",
+    r"depression", r"anxiety", r"psychiatr\w*", r"diagnosed with", r"tumou?rs?",
+    # es
+    r"cirugi\w*", r"certificado medico", r"baja medica", r"licencia medica", r"embaraz\w*", r"internacion",
+    r"medicacion\w*", r"depresion", r"ansiedad", r"vih",
+)
+_HEALTH = re.compile(r"\b(?:" + "|".join(_HEALTH_WORDS) + r")\b")
 _SCORE = re.compile(r"\d+\s*/\s*10\b|\d+\s*%")
 _DOMAIN = re.compile(r"[\w-]+\.[^\W\d_]{2,}", re.IGNORECASE)
 _TAGS = re.compile(r"</?\s*(?:pergunta|afirmacao)\s*>", re.IGNORECASE)
@@ -557,8 +577,10 @@ def digit_run(text: str) -> int:
     return max((len(run) for run in re.findall(r"\d+", joined)), default=0)
 
 
-def _folded_names(names: Sequence[str]) -> set[str]:
-    return {word for word in _name_words(names) if len(word) >= 3 and word not in _STOPWORDS}
+def _folded_names(names: Sequence[str], min_len: int = 3) -> set[str]:
+    """Palavras dos nomes do cadastro, fora as palavras comuns. A máscara usa min_len=2 ("Bo"); o portão de saída
+    fica em 3 para não recusar pergunta por "Li" ou "Do"."""
+    return {word for word in _name_words(names) if len(word) >= min_len and word not in _STOPWORDS}
 
 
 def _names_person(text: str, names: Sequence[str]) -> bool:
@@ -676,9 +698,10 @@ def safe_answer_why(raw: str, *, locale: str, names: Sequence[str]) -> tuple[str
 
 
 def sensitive(text: str) -> bool:
-    """L-4: o texto (dobrado) tem um radical de _JUDGEMENT de qualquer das três línguas. Lista, não classificador."""
+    """L-4: o texto (dobrado) tem um radical de _JUDGEMENT ou uma palavra de _HEALTH de qualquer das três línguas.
+    Lista, não classificador."""
     folded = task_key(text)
-    return any(stem in folded for stems in _JUDGEMENT.values() for stem in stems)
+    return any(stem in folded for stems in _JUDGEMENT.values() for stem in stems) or bool(_HEALTH.search(folded))
 
 
 _ALL_CURRENCY_WORDS = frozenset(word for words in _CURRENCY_WORDS.values() for word in words)
@@ -706,11 +729,13 @@ def mask_outbound(text: str, names: Sequence[str], lang: str = "") -> str:
     `lang` fica na assinatura da spec; as tabelas das três línguas valem sempre."""
     line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
     line = line.replace("<", "").replace(">", "")
-    folded_names = _folded_names(names)
+    folded_names = _folded_names(names, min_len=2)
     line = re.sub(r"[^\W_]+", lambda m: "[nome]" if task_key(m.group()) in folded_names else m.group(), line)
     line = _VOICE_RAW.sub("[voz]", line)
     line = " ".join(
-        "[link]" if "@" in tok or "http" in tok.lower() or "www." in tok.lower() else tok for tok in line.split()
+        "[link]" if "@" in tok or "://" in tok or "http" in tok.lower() or "www." in tok.lower() or _DOMAIN.search(tok)
+        else tok
+        for tok in line.split()
     )
     if _currency_line(line):
         line = _MONEY_RUN.sub("[valor]", line)
@@ -766,7 +791,7 @@ _RISKY = (
     "contrasena", "codigo de verificacion", "codigo de acceso", "codigo de seguridad", "codigo de confirmacion",
     "clave de acceso", "pago", "tarjeta", "descarg", "clic",
 )
-_STARTS = re.compile(r"\b(?:" + "|".join(re.escape(stem) for stem in _VERDICT + _RISKY) + ")")
+_STARTS = re.compile(r"\b(?:" + "|".join(re.escape(stem) for stem in _VERDICT) + ")")
 _RISKY_STARTS = re.compile(r"\b(?:" + "|".join(re.escape(stem) for stem in _RISKY) + r")|\b(?:otp|pin)\b")
 
 

@@ -1,5 +1,5 @@
 {
-  "about": "Advisor 2.6.1 S2 (L-4, L-15, L-16): rows for sensitive(). All text invented. One row per stem group and language must be refused; pass rows must not. The three stem lists are always used, whatever the session language. Titles: the suggestion title is sent empty when sensitive(title) is true.",
+  "about": "Advisor 2.6.1 S2 (L-4, L-15, L-16): rows for sensitive(). All text invented. One row per stem group and language must be refused; pass rows must not. The three stem lists are always used, whatever the session language. Titles: the suggestion title is sent empty when sensitive(title) is true. Health (LGPD art. 11, CEO D7): a second list read only by sensitive(), whole word or word start; 'diagnóstico', 'atestado', 'médico' and 'hospital' alone pass (software, public tender and health-sector client meetings), they are refused only with the word that makes them health ('atestado médico', 'diagnosed with').",
   "refuse": [
     {"lang": "pt", "group": "health", "text": "Fulana está de licença médica, doente até dia 15"},
     {"lang": "pt", "group": "mood", "text": "Ele chegou nervoso e irritado na revisão"},
@@ -17,14 +17,31 @@
     {"lang": "es", "group": "religion", "text": "La iglesia pidió la sala del tercer piso"},
     {"lang": "es", "group": "union", "text": "El sindicato pidió una reunión"},
     {"lang": "es", "group": "politics", "text": "El partido presentó la propuesta"},
-    {"lang": "pt", "group": "cross-language", "text": "O fornecedor mudou de church management software?"}
+    {"lang": "pt", "group": "cross-language", "text": "O fornecedor mudou de church management software?"},
+    {"lang": "pt", "group": "health-cancer", "text": "Ela está com câncer e vai fazer cirurgia, atestado médico até sexta"},
+    {"lang": "pt", "group": "health-mind", "text": "Ele está afastado por depressão e faz terapia às terças"},
+    {"lang": "pt", "group": "health-pregnancy", "text": "A gerente está grávida e sai em licença maternidade"},
+    {"lang": "pt", "group": "health-care", "text": "Ficou internado e agora toma remédio controlado"},
+    {"lang": "en", "group": "health-surgery", "text": "He had surgery and is on sick leave until Monday"},
+    {"lang": "en", "group": "health-mind", "text": "She was diagnosed with anxiety and sees a psychiatrist"},
+    {"lang": "en", "group": "health-pregnancy", "text": "The lead is pregnant and starts maternity leave in May"},
+    {"lang": "es", "group": "health-surgery", "text": "Está de baja médica por una cirugía de rodilla"},
+    {"lang": "es", "group": "health-pregnancy", "text": "La gerente está embarazada y toma medicamentos"},
+    {"lang": "es", "group": "health-hiv", "text": "El proveedor contó que tiene VIH"}
   ],
   "pass": [
     "Planejamento do site",
     "O contrato permite rescisão antes de 12 meses?",
     "Ferramenta de relatórios: o erro de exportação volta na sprint 12",
     "Budget review for the warehouse scanners",
-    "El portal de proveedores acepta facturas electrónicas"
+    "El portal de proveedores acepta facturas electrónicas",
+    "O diagnóstico do sistema mostrou o erro no cache",
+    "Precisamos do atestado de capacidade técnica para a licitação",
+    "O cliente é um hospital e quer o módulo de agenda",
+    "A expansão internacional fica para o próximo trimestre",
+    "We need to diagnose the build server before Friday",
+    "The archive job runs at night for the hospitality client",
+    "El diagnóstico del servidor terminó sin errores"
   ],
   "risky_refuse": [
     "Peça o código de verificação a quem recebeu.", "Peça o código de acesso ao fornecedor.",

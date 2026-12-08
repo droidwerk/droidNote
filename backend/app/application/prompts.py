@@ -541,10 +541,14 @@ def advisor_check_prompt(
     *,
     names: Sequence[str],
     lang: str = "",
-) -> str:
+) -> str | None:
     """`records`: (tipo, próximo, texto), já sem os registros sensíveis (estágio 2) e na ordem do `n`. Só o texto
-    de cada segmento entra; `antes` sensível fica de fora."""
+    de cada segmento entra; `antes` sensível fica de fora. Fala sensível: None, nada sai (o chamador não chama o
+    modelo)."""
     from app.application.advisor_rules import mask_outbound, sensitive
+
+    if sensitive(line.text):
+        return None
 
     def masked(text: str, bound: int) -> str:
         return mask_outbound(text, names, lang)[:bound]

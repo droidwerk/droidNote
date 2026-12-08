@@ -153,3 +153,39 @@ def test_a23_system_formats() -> None:
     system = prompts.advisor_suggest_system("pt", "warm")
     assert prompts.ADVISOR_SUGGEST_VERSION == 1 and "no máximo 40 palavras" in system
     assert '{"tipo": "silencio" ou "sugestao"' in system and "Tom: cordial." in system
+
+
+# ------------------------------------------------------- CP2 csq-seguranca (S1): recusa no construtor e máscara
+
+
+@pytest.mark.parametrize("row", [r for r in SENSITIVE["refuse"] if r["group"].startswith("health")],
+                         ids=lambda row: f'{row["lang"]}-{row["group"]}')
+def test_s1_check_prompt_refuses_sensitive_line(row) -> None:
+    assert _check([("ata", False, "registro")], line=row["text"]) is None
+
+
+def test_s1_suggest_drops_health_lines() -> None:
+    window = [_seg(1, "Ela está com câncer e vai fazer cirurgia"), _seg(2, "O deploy do portal fica para sexta")]
+    prompt, sent = prompts.advisor_suggest_prompt(window, title="Planejamento", shown=(), names=NAMES, locale="pt")
+    assert [i for i, _ in sent] == [1] and "câncer" not in prompt and "cirurgia" not in prompt
+
+
+@pytest.mark.parametrize(("raw", "gone"), [
+    ("A tabela está em acme.com.br/precos desde ontem", "acme"),
+    ("Baixe de ftp://files.example/build hoje", "files"),
+    ("Veja Node.js e portal.example.org", "portal"),
+])
+def test_s1_mask_domains_and_schemes(raw, gone) -> None:
+    from app.application.advisor_rules import mask_outbound
+
+    masked = mask_outbound(raw, [])
+    assert gone not in masked and "[link]" in masked
+
+
+def test_s1_mask_two_letter_registry_name() -> None:
+    from app.application.advisor_rules import mask_outbound, outbound_question
+
+    assert mask_outbound("O Bo pediu o relatório de vendas", ["Bo Chen"]) == "O [nome] pediu o relatório de vendas"
+    assert mask_outbound("Do relatório de vendas", ["Do Lee"]) == "Do relatório de vendas"  # palavra comum fica
+    # O portão de saída da pergunta segue em 3 letras (não recusa por "Bo").
+    assert outbound_question("O Bo Diddley escreveu quantos discos?", lang="pt", names=["Bo Chen"]) is not None
