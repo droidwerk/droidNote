@@ -97,8 +97,8 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
           </button>
         </p>
       ) : null}
-      {/* Mesmo espaçamento da grade do cartão; desativado, nenhum controle daqui manda pedido. */}
-      <fieldset disabled={available !== "ok"} style={{ display: "grid", gap: 14, minWidth: 0, margin: 0, padding: 0, border: 0 }}>
+      {/* Desativado, nenhum controle daqui manda pedido. "Esquecer" fica fora: é só deste computador. */}
+      <fieldset className="advisor-fields" disabled={available !== "ok"}>
         <strong id="advisor-mode-label">{t("advisor.modeLabel")}</strong>
         <div className="advisor-modes" role="radiogroup" aria-labelledby="advisor-mode-label">
           {MODES.map((id) => (

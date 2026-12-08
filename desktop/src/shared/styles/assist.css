@@ -659,10 +659,6 @@
   background: var(--accent-fill-hi);
 }
 
-.advisor-btn.is-danger {
-  color: var(--danger);
-}
-
 /* Balão: texto puro e inteiro, o tempo em mono. */
 .advisor-balloon {
   display: grid;
@@ -1071,12 +1067,21 @@ span.advisor-time {
 }
 
 /* "Comentário relevante?" à direita da fileira; o estado nunca é só cor: pressionado e ícone. */
+/* Sim/Não (ou Desfazer) e "Mais" num bloco à direita; quebra inteiro para a linha de baixo. */
+.advisor-reader-end {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--s-2);
+}
+
 .advisor-yesno {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2);
-  margin-left: auto;
   color: var(--muted);
   font-size: 12.5px;
 }
@@ -1111,6 +1116,16 @@ span.advisor-time {
     position: static;
     order: -1;
   }
+}
+
+/* Campos do cartão das Preferências: a mesma grade, sem a moldura do fieldset. */
+.advisor-fields {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .advisor-kinds {

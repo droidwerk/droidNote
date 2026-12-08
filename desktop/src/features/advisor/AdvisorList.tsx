@@ -2,16 +2,15 @@ import type { AdvisorComment, AdvisorSource } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock, formatDay } from "../../shared/lib/format";
 import { openExternal } from "../../shared/lib/openExternal";
-import { sourceLabel, sourceLink } from "./advisorRules";
+import { sourceLink, sourceTitle } from "./advisorRules";
 import { KindLabel } from "./KindLabel";
 
 /** Reunião de origem como texto: "Da reunião {título · data}", ou "Registro usado: ..." para fato e tarefa.
  *  O título quebra a linha inteiro, sem corte. "Abrir reunião" fica só no leitor. */
 export function SourceLine({ source, kind }: { source: AdvisorSource | null | undefined; kind?: string }) {
   const t = useT();
-  if (!source?.session_id) return null;
-  const title = source.title ?? "";
-  const label = source.started_at ? sourceLabel(title, formatDay(source.started_at)) : title;
+  const label = sourceTitle(source, formatDay);
+  if (label === null) return null;
   return (
     <p className="advisor-source">
       <span>{t(kind === "fact" || kind === "task" ? "advisor.fromRecord" : "advisor.fromMeeting", { title: label })}</span>

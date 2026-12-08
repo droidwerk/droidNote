@@ -255,7 +255,7 @@ const lastCode = (code) => status({ last: { kind: "outside", code, at_ms: 767000
 test("F-38 whyLine: um código por linha da tabela; fora dela, nada", () => {
   const table = {
     "skipped:asr_busy": "busy", "skipped:chat_active": "busy", "skipped:lang": "lang", "gate:lang": "lang",
-    "capped:calls": "capMeeting", "check:capped": "capMeeting", "capped:suggest": "capMeeting", "capped:day": "capDay",
+    "capped:calls": "capMeeting", "check:capped": "capMeeting", "capped:suggest": "capSuggest", "capped:day": "capDay",
     "capped:web_session": "capWebMeeting", "capped:web_day": "capWebDay", "capped:fails": "fails",
     "gate:short": "gateSize", "gate:long": "gateSize", "gate:name": "gateName", "gate:inside": "gateInside",
     "gate:link": "gateData", "gate:digits": "gateData", "gate:money": "gateData",
@@ -427,6 +427,7 @@ const PT = {
   "advisor.why.busy": "O Conselheiro estava ocupado. Ele tenta de novo.",
   "advisor.why.lang": "Não comentou: ainda não funciona neste idioma.",
   "advisor.why.capMeeting": "Limite de consultas desta reunião atingido.",
+  "advisor.why.capSuggest": "Sugestões desta reunião chegaram ao limite.",
   "advisor.why.capDay": "Limite de consultas de hoje atingido.",
   "advisor.why.capWebMeeting": "Limite de pesquisas desta reunião atingido.",
   "advisor.why.capWebDay": "Limite de pesquisas de hoje atingido.",
@@ -495,8 +496,8 @@ const NEW_KEYS = Object.keys(PT).filter(
 );
 const REMOVED = ["limitsLabel", "maxLabel", "heavy", "webLocal", "outsideLocal", "outsideWeak", "outsideNoKey", "openSourceNamed"];
 
-test("F-45 / F-43 chaves novas nos 7 catálogos (21 why, 7 novidades, kind_suggestion)", () => {
-  assert.equal(NEW_KEYS.filter((k) => k.startsWith("advisor.why.")).length, 21);
+test("F-45 / F-43 chaves novas nos 7 catálogos (22 why, 7 novidades, kind_suggestion)", () => {
+  assert.equal(NEW_KEYS.filter((k) => k.startsWith("advisor.why.")).length, 22);
   assert.equal(NEW_KEYS.filter((k) => k.startsWith("whatsNew.items.")).length, 7);
   for (const lang of LANGS) {
     for (const key of NEW_KEYS) assert.equal(typeof at(CATALOGS[lang], key), "string", `${lang} ${key}`);

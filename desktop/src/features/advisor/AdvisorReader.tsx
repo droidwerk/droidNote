@@ -6,7 +6,7 @@ import { useT } from "../../shared/i18n";
 import { formatClock, formatDay } from "../../shared/lib/format";
 import { openExternal } from "../../shared/lib/openExternal";
 import { Icon } from "../../shared/ui/Icon";
-import { commentActions, focusAfterDelete, sourceLabel, sourceLink, type CommentAction } from "./advisorRules";
+import { commentActions, focusAfterDelete, sourceLink, sourceTitle, type CommentAction } from "./advisorRules";
 import { KindLabel } from "./KindLabel";
 import "../session/session.css";
 
@@ -15,9 +15,7 @@ type Act = "yes" | "no" | "undo";
 
 /** Reunião de origem ("título · data") ou o site de uma fonte da web; o texto inteiro, sem corte. */
 function sourceText(comment: AdvisorComment): string | null {
-  const source = comment.source;
-  if (source?.session_id) return source.started_at ? sourceLabel(source.title ?? "", formatDay(source.started_at)) : (source.title ?? "");
-  return sourceLink(source)?.host ?? null;
+  return sourceTitle(comment.source, formatDay) ?? sourceLink(comment.source)?.host ?? null;
 }
 
 /** "Mais": botão de menu (como o menu da conversa), abre para cima, dentro do leitor. Esc volta ao botão. */
@@ -333,37 +331,33 @@ export function AdvisorReader({
           </div>
           <div className="advisor-reader-foot">
             <div className="advisor-reader-acts">
-              {no ? (
-                <>
-                  <p className="advisor-no-line">{t("advisor.relevantNoLine")}</p>
+              {no ? <p className="advisor-no-line">{t("advisor.relevantNoLine")}</p> : primaryButton}
+              {/* Um bloco: quando a fileira quebra, Sim/Não e "Mais" descem juntos e "Mais" fica na borda direita. */}
+              <div className="advisor-reader-end">
+                {no ? (
                   <button type="button" className="advisor-btn" data-act="undo" onClick={() => void answer(null, "undo", "no")}>
                     {t("advisor.relevantUndo")}
                   </button>
-                </>
-              ) : (
-                <>
-                  {primaryButton}
-                  {onRelevant ? (
-                    <div className="advisor-yesno" role="group" aria-labelledby={askId}>
-                      <span id={askId}>{t("advisor.relevantAsk")}</span>
-                      <button
-                        type="button"
-                        className="advisor-btn"
-                        data-act="yes"
-                        aria-pressed={yes}
-                        onClick={() => void answer(yes ? null : true, "yes", "yes")}
-                      >
-                        {yes ? <Icon name="check" size={14} /> : null}
-                        {t("advisor.relevantYes")}
-                      </button>
-                      <button type="button" className="advisor-btn" data-act="no" aria-pressed={false} onClick={() => void answer(false, "no", "undo")}>
-                        {t("advisor.relevantNo")}
-                      </button>
-                    </div>
-                  ) : null}
-                </>
-              )}
-              {menuItems.length ? <MoreMenu key={selected.id} items={menuItems} /> : null}
+                ) : onRelevant ? (
+                  <div className="advisor-yesno" role="group" aria-labelledby={askId}>
+                    <span id={askId}>{t("advisor.relevantAsk")}</span>
+                    <button
+                      type="button"
+                      className="advisor-btn"
+                      data-act="yes"
+                      aria-pressed={yes}
+                      onClick={() => void answer(yes ? null : true, "yes", "yes")}
+                    >
+                      {yes ? <Icon name="check" size={14} /> : null}
+                      {t("advisor.relevantYes")}
+                    </button>
+                    <button type="button" className="advisor-btn" data-act="no" aria-pressed={false} onClick={() => void answer(false, "no", "undo")}>
+                      {t("advisor.relevantNo")}
+                    </button>
+                  </div>
+                ) : null}
+                {menuItems.length ? <MoreMenu key={selected.id} items={menuItems} /> : null}
+              </div>
             </div>
             {failed ? (
               <p className="field-help field-warn" role="alert">

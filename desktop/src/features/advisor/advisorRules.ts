@@ -162,8 +162,7 @@ const WHY: Record<string, WhyKey> = {
   "gate:lang": "advisor.why.lang",
   "capped:calls": "advisor.why.capMeeting",
   "check:capped": "advisor.why.capMeeting",
-  // ponytail: capped:suggest (build-order R-9) usa a linha do limite da reunião até ganhar texto próprio.
-  "capped:suggest": "advisor.why.capMeeting",
+  "capped:suggest": "advisor.why.capSuggest",
   "capped:day": "advisor.why.capDay",
   "capped:web_session": "advisor.why.capWebMeeting",
   "capped:web_day": "advisor.why.capWebDay",
@@ -261,6 +260,14 @@ export function sourceLink(source: AdvisorSource | null | undefined): { href: st
 }
 
 /** Linha da fonte: o título sozinho quando ele já traz a data. */
+/** Reunião de origem como texto, "título · data" (sem data, só o título); null sem reunião de origem.
+ *  `day` formata a data: este arquivo só importa tipos (`node --test`). */
+export function sourceTitle(source: AdvisorSource | null | undefined, day: (iso: string) => string): string | null {
+  if (!source?.session_id) return null;
+  const title = source.title ?? "";
+  return source.started_at ? sourceLabel(title, day(source.started_at)) : title;
+}
+
 export function sourceLabel(title: string, dateText: string): string {
   return title.includes(dateText) ? title : `${title} · ${dateText}`;
 }
