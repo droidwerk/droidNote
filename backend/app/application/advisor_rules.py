@@ -630,7 +630,9 @@ def _cites(comment: AdvisorComment, key: tuple[str, str]) -> bool:
     return bool(cut) and own[0] == key[0] and key[1].startswith(own[1] + " ")
 
 
-_PAIR = {"question": "outside", "outside": "question"}  # uma fala: a pergunta fixa ou a resposta de fora
+# Uma fala: a pergunta fixa ou a resposta de fora, nunca as duas. A lembrança já respondeu à pergunta: sem o
+# aviso fixo depois dela (a resposta de fora continua livre, S5.1).
+_PAIR = {"question": ("outside", "recall"), "outside": ("question",)}
 
 
 def _fresh(found: Sequence[Candidate], history: Sequence[AdvisorComment], kinds) -> list[Candidate]:
@@ -640,7 +642,7 @@ def _fresh(found: Sequence[Candidate], history: Sequence[AdvisorComment], kinds)
     for c in found:
         if c.kind not in kinds or c.key in used:
             continue
-        if c.kind in _PAIR and f"{_PAIR[c.kind]}:{c.key.split(':', 1)[1]}" in used:
+        if any(f"{other}:{c.key.split(':', 1)[1]}" in used for other in _PAIR.get(c.kind, ())):
             continue
         if c.record is not None:
             key = record_key(c.record.session_id, c.record.source_id, str(c.params.get("quote", "")))

@@ -353,6 +353,7 @@ def test_a34_question_and_outside_of_one_line_block_each_other() -> None:
     assert pick_asked([q, other], [_row("outside", "outside:s1", 0)], kinds=ALL) == [other]
     assert pick_asked([out], [_row("question", "question:s1", 0)], kinds=ALL) == []
     assert pick_asked([out], [_row("recall", "recall:s1", 0)], kinds=ALL) == [out]  # a lembrança não bloqueia
+    assert pick_asked([q], [_row("recall", "recall:s1", 0)], kinds=ALL) == []  # mas segura o aviso fixo
 
 
 Y = rules.Record("decision", "A", None, "Ferramenta de relatórios: o erro de exportação volta na sprint 12.", NOW,
