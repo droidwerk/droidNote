@@ -127,6 +127,9 @@ class AdvisorService:
         self._new_recording(None)
         self._feedback: list[AdvisorComment] = []
         self._feedback_stale = True  # lido no próximo tique; feedback_changed() marca de novo
+        self._learned = rules.Learned()  # S6: o que o Sim e o Não ensinam, função pura das linhas lidas
+        self._df: dict[str, int] = {}
+        self._docs = 0
         self._sent: dict[str, Any] | None = None  # último status publicado
 
     def _new_recording(self, session_id: str | None) -> None:
@@ -163,6 +166,9 @@ class AdvisorService:
         except Exception:
             self._feedback_stale = True
             raise
+        self._learned = rules.learned(self._feedback)
+        # O que foi buscado com o aprendizado velho é buscado de novo (reset no meio da gravação, L-7).
+        self._looked, self._records = set(), {}
 
     def _note(self, kind: str, code: str, at_ms: int) -> None:
         """Último resultado da gravação no status: só espécie, código e tempo."""
@@ -267,7 +273,8 @@ class AdvisorService:
         names = inp.names
         if wanted:
             try:
-                sources = await self._recall.load(exclude=session_id)
+                sources = await self._recall.load(exclude=session_id, learned=self._learned)
+                self._df, self._docs = dict(sources.df), sources.docs
             except Exception as exc:
                 log.warning("advisor recall failed: %s", type(exc).__name__)
                 sources = None
@@ -276,11 +283,12 @@ class AdvisorService:
                 if sources is not None:
                     try:
                         found = await self._recall.records_for(segment.text, sources, names=names)
+                        found = [r for r in found if not self._learned.blocks(r)]  # N1: um "Não" não volta
                     except Exception as exc:
                         log.warning("advisor recall failed: %s", type(exc).__name__)
                 self._records[segment.id] = found
                 self._looked.add(segment.id)
-        return replace(inp, records=self._records)
+        return replace(inp, records=self._records, df=self._df, docs=self._docs)
 
     def _forget(self, candidate: rules.Candidate) -> None:
         """Insert recusado: a fonte mudou ou saiu. A fala volta a ser buscada no próximo tique."""
@@ -367,7 +375,7 @@ class AdvisorService:
             inp = await self._lookup(session_id, inp, kinds)
             history = await self._store.list_advisor_history(session_id)
             found = [c for c in rules.candidates(inp) if not (c.kind == "outside" and c.key in self._tried)]
-            chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms)
+            chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace)
             if chosen is None:
                 return None
             if chosen.kind == "outside":
@@ -444,7 +452,7 @@ class AdvisorService:
             return comment
         line = chosen.key.split(":", 1)[1]  # outside:<id> -> question:<id>, a mesma fala
         fallback = next((c for c in found if c.kind == "question" and c.key == f"question:{line}"), None)
-        if fallback and rules.pick([fallback], history, kinds=kinds, now_ms=inp.now_ms):
+        if fallback and rules.pick([fallback], history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace):
             return await self._store_comment(session_id, fallback, at_ms=inp.now_ms, origin="rule")
         return None
 

@@ -106,3 +106,83 @@ def test_a43_feedback_enters_the_score() -> None:
     base = rules.Record("decision", "A", None, text, T0, proximity=1)
     voted = rules.Record("decision", "A", None, text, T0, proximity=1, feedback=score["A"])
     assert rules._score(2, 1, voted) == rules._score(2, 1, base) - 1
+
+
+# ------------------------------------------------------------------------- V2: o serviço usa o aprendido (A-42,
+# A-48, A-50, B-38). Store real; o modelo nunca é chamado aqui.
+
+
+async def _voted_env(tmp_path, answer: bool = False):
+    from app.domain.models import Session
+    from app.infrastructure.persistence.sqlite import new_id
+    from tests import test_advisor_service as svc
+
+    store = svc.FeedbackSpyStore(tmp_path / "db.sqlite")
+    await store.initialize()
+    env = await svc._setup_recall(tmp_path, store=store)
+    await store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
+    old = Session(id=new_id(), title="C", started_at=T0, ended_at=T0, status="stopped")
+    await store.create_session(old)
+    vote = AdvisorComment(id=new_id(), session_id=old.id, at_ms=0, kind="recall", text="Na reunião C: ...",
+                          dedupe_key="recall:old", origin="rule", created_at=T0, source_kind="decision",
+                          source_session_id=env.a.id, quote="Entrega da proposta ao cliente no dia 15")
+    assert await store.add_advisor_comment(vote, source_text=svc.NOTES_A)
+    assert await store.set_advisor_relevance(old.id, vote.id, answer)
+    return env, old, svc
+
+
+async def test_a42_no_blocks_the_record_in_a_later_recording(tmp_path) -> None:
+    env, _old, svc = await _voted_env(tmp_path)
+    assert await svc._fire(env, 15) is None
+    for _ in range(3):
+        env.clock.t += 10
+        assert await env.service.tick() is None
+    assert await env.store.list_advisor_history(env.b.id) == [] and env.service._llm.calls == []
+
+
+async def test_a42_yes_keeps_it(tmp_path) -> None:
+    env, _old, svc = await _voted_env(tmp_path, answer=True)
+    comment = await svc._fire(env, 15)
+    assert comment is not None and comment.kind == "recall"
+
+
+async def test_b38_a48_reset_during_recording(tmp_path) -> None:
+    env, _old, svc = await _voted_env(tmp_path)
+    assert await svc._fire(env, 15) is None
+    reads = env.store.feedback_reads
+    assert await env.store.clear_advisor_feedback() == 1
+    env.service.feedback_changed()  # a rota chama antes de responder
+    env.clock.t += 10
+    comment = await env.service.tick()
+    assert env.store.feedback_reads == reads + 1
+    assert env.service._learned == rules.learned([]) and comment is not None and comment.kind == "recall"
+
+
+@pytest.mark.parametrize("deleted", ["answered_in", "cited"])
+async def test_a50_deleting_a_meeting_removes_its_effect(tmp_path, deleted) -> None:
+    env, old, svc = await _voted_env(tmp_path)
+    await svc._fire(env, 15)
+    assert env.service._learned.blocked
+    await env.store.delete_session(old.id if deleted == "answered_in" else env.a.id)
+    env.service.feedback_changed()
+    env.clock.t += 10
+    await env.service.tick()
+    assert await env.store.list_advisor_feedback() == [] and env.service._learned == rules.learned([])
+
+
+async def test_v2_pace_reaches_pick(tmp_path, monkeypatch) -> None:
+    from tests import test_advisor_service as svc
+
+    env = await svc._setup(tmp_path)
+    seen = []
+    real = rules.pick
+
+    def spy(*args, **kw):
+        seen.append(kw.get("pace"))
+        return real(*args, **kw)
+
+    monkeypatch.setattr(rules, "pick", spy)
+    env.service._feedback_stale = False
+    env.service._learned = rules.Learned(pace={"question": 2})
+    await svc._fire(env, 45)
+    assert seen and all(p == {"question": 2} for p in seen)

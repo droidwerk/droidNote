@@ -615,3 +615,25 @@ def test_b4_comment_out_has_relevant() -> None:
                          origin="rule", created_at=datetime.now(tz=UTC), relevant=False)
     assert advisor_module.comment_out(row)["relevant"] is False
     assert advisor_module.comment_out(replace(row, relevant=None))["relevant"] is None
+
+
+# ================================================ advisor 2.6.1 V2 (ai.md A-28)
+
+
+async def test_a28_stored_advisor_max_is_ignored(tmp_path) -> None:
+    lines = ((ASK, 5000, 10000, "pt"), ("Quem valida o schema do pedido antes da entrega?", 12000, 16000, "pt"))
+    env = await _setup_recall(tmp_path, lines=lines)
+    await env.store.set_setting("advisor_max", "3")
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "outside"]')
+    task = TaskItem(id="T1", text="Enviar o contrato assinado ao jurídico", created_at=datetime.now(tz=UTC))
+    await env.store.save_task(task)
+    env.service._brief = FakeBrief([task])
+    kinds = []
+    for _ in range(50):  # um tique a cada 35 s: espaço mínimo, intervalo entre avisos e tarefa aos 15 min
+        comment = await env.service.tick()
+        if comment is not None:
+            kinds.append(comment.kind)
+            if comment.kind == "task":  # o fim marcado chega depois: o aviso de tempo é o quarto
+                env.capture.planned_end = datetime.now(tz=UTC) + timedelta(minutes=5)
+        env.clock.t += 35
+    assert sorted(kinds) == ["question", "recall", "task", "time"]
