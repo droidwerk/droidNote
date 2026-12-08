@@ -90,8 +90,15 @@ async def test_c27_check_route(client: AsyncClient, live) -> None:
 
 
 async def test_c27_check_not_recording(client: AsyncClient, app) -> None:
-    await app.state.container.store.set_setting("advisor_mode", "ask")
-    assert (await client.post("/capture/advisor/check", headers=auth())).status_code == 409
+    container = app.state.container
+    await container.store.set_setting("advisor_mode", "ask")
+    await container.store.set_setting("asr_api_key", "sk-test-invented")
+    await container.store.set_setting("openai_disclaimer_accepted", "1")
+    container.advisor = AdvisorService(container.store, container.bus, container.capture, FakeBrief(),
+                                       ui_language=lambda: "pt", llm=FakeLlm(provider="openai"))
+    response = await client.post("/capture/advisor/check", headers=auth())
+    assert response.status_code == 409
+    assert response.json() == {"detail": "advisor_unavailable", "reason": "not_recording"}  # B-14
 
 
 # --------------------------------------------------------------- C25 (erro)
@@ -502,3 +509,21 @@ async def test_b2_reset_route(client: AsyncClient, app) -> None:
     assert await store.get_setting("advisor_usage") == '{"day": "2026-12-08", "n": 4}'
     assert await store.get_setting("advisor_web_usage") == '{"day": "2026-12-08", "day_n": 2}'
     assert (await client.post("/advisor/feedback/forget", headers=auth())).status_code == 404
+
+
+async def test_b2_check_unavailable_reason(client: AsyncClient, live) -> None:
+    """B-14 (A-3): 409 com `reason`, nesta ordem: disponibilidade, gravação, modo."""
+    store = live.container.store
+    await store.set_setting("advisor_mode", "ask")
+    live.container.advisor = AdvisorService(store, live.container.bus, live.container.capture, FakeBrief(),
+                                            ui_language=lambda: "pt")  # motor neste_pc
+    response = await client.post("/capture/advisor/check", headers=auth())
+    assert response.status_code == 409
+    assert response.json() == {"detail": "advisor_unavailable", "reason": "needs_openai"}
+
+    live.container.advisor = AdvisorService(store, live.container.bus, live.container.capture, FakeBrief(),
+                                            ui_language=lambda: "pt", llm=FakeLlm(provider="openai"))
+    await store.set_setting("advisor_mode", "off")
+    response = await client.post("/capture/advisor/check", headers=auth())
+    assert response.status_code == 409
+    assert response.json() == {"detail": "advisor_unavailable", "reason": "off"}

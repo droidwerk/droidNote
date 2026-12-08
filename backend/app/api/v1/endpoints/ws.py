@@ -6,6 +6,7 @@ from app.api.v1.deps import get_container
 from app.application.advisor import comment_out
 from app.application.setup import advisor_mode
 from app.core.config import get_settings
+from app.schemas.api import AdvisorStatusOut
 
 from fastapi import APIRouter
 
@@ -22,6 +23,9 @@ async def hello_payload(container) -> dict:
         # Pedidos não têm teto: a lista é cortada aqui (os 20 mais novos, em ordem de at_ms).
         rows = (await container.store.list_advisor_comments(state.session_id))[-HELLO_COMMENTS_MAX:]
         advisor = {"mode": mode, "session_id": state.session_id, "comments": [comment_out(c) for c in rows]}
+    # Sempre presente (B2.7): o schema fecha o que faltar e derruba chave estranha.
+    raw = await container.advisor.status() if container.advisor is not None else {}
+    advisor["status"] = AdvisorStatusOut.model_validate(raw).model_dump()
     return {
         "type": "hello",
         "recording": state.recording,

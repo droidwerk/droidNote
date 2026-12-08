@@ -561,6 +561,23 @@ class AdvisorFeedbackResetOut(BaseModel):
     cleared: int
 
 
+class AdvisorLastOut(BaseModel):
+    kind: Literal["outside", "recall", "fact", "suggestion"]
+    code: str  # str: um código novo não quebra cliente antigo; a tela não mostra o que não conhece
+    at_ms: int
+
+
+class AdvisorStatusOut(BaseModel):
+    """Status do Conselheiro no hello e no evento: só códigos e números. Chave ausente = lado fechado;
+    chave fora do schema cai."""
+
+    available: Literal["ok", "needs_openai", "needs_key", "needs_notice"] = "needs_openai"
+    web: Literal["on", "off"] = "off"
+    last: AdvisorLastOut | None = None
+    counts: dict[str, int] = Field(default_factory=dict)  # check, suggest, outside, web_session, web_day, day
+    caps: dict[str, int] = Field(default_factory=dict)  # mesmas seis chaves
+
+
 class AdvisorCheckOut(BaseModel):
     comments: list[AdvisorCommentOut] = Field(default_factory=list)
 

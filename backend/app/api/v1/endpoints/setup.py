@@ -126,6 +126,9 @@ async def put_settings(payload: SettingsIn, request: Request) -> SettingsOut:
     if payload.advisor_mode is not None and payload.advisor_mode != mode_before:
         # As duas janelas (principal e cápsula) seguem o modo sem recarregar.
         await container.bus.publish({"type": "advisor", "mode": payload.advisor_mode})
+    if container.advisor is not None:
+        # Motor, chave, aviso ou pesquisa mudaram: evento de status só se difere do último enviado (B-17).
+        await container.advisor.publish_status()
     return await container.setup.settings_out()
 
 
