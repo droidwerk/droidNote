@@ -6,6 +6,7 @@ from starlette.background import BackgroundTask
 
 from app.api.v1.deps import get_container
 from app.application.setup import advisor_mode
+from app.core.logging import get_logger
 from app.core.security import verify_token
 from app.schemas.api import (
     AdvisorFeedbackResetOut,
@@ -21,6 +22,8 @@ from app.schemas.api import (
     TestKeyIn,
     TestKeyOut,
 )
+
+log = get_logger("setup.api")
 
 router = APIRouter(prefix="/setup", tags=["setup"], dependencies=[Depends(verify_token)])
 
@@ -137,6 +140,7 @@ async def reset_advisor_feedback(request: Request) -> AdvisorFeedbackResetOut:
     """Apaga só as respostas Sim/Não; os comentários ficam. Não mexe nos tetos de custo (advisor_usage)."""
     container = get_container(request.app)
     cleared = await container.store.clear_advisor_feedback()
+    log.info("advisor feedback cleared n=%d", cleared)  # só a contagem
     if container.advisor is not None:
         container.advisor.feedback_changed()  # antes da resposta: o próximo tique já lê vazio (legal L-7)
     await container.bus.publish({"type": "advisor", "feedback_reset": True})

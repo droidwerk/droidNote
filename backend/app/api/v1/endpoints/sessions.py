@@ -821,6 +821,7 @@ async def export_session(
     keep = {item.id for item in exportable(await container.store.list_advisor_comments(session_id))}
     detail.advisor_comments = [item for item in detail.advisor_comments if item.id in keep]
     return JSONResponse(
-        content=json.loads(detail.model_dump_json()),
+        # O voto (relevant) é da tela, nunca do arquivo exportado.
+        content=json.loads(detail.model_dump_json(exclude={"advisor_comments": {"__all__": {"relevant"}}})),
         headers={"Content-Disposition": f'attachment; filename="{filename_base}.json"'},
     )
