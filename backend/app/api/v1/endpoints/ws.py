@@ -24,7 +24,9 @@ async def hello_payload(container) -> dict:
         rows = (await container.store.list_advisor_comments(state.session_id))[-HELLO_COMMENTS_MAX:]
         advisor = {"mode": mode, "session_id": state.session_id, "comments": [comment_out(c) for c in rows]}
     # Sempre presente (B2.7): o schema fecha o que faltar e derruba chave estranha.
-    raw = await container.advisor.status() if container.advisor is not None else {}
+    # getattr: contêiner falso de teste antigo não tem o atributo.
+    service = getattr(container, "advisor", None)
+    raw = await service.status() if service is not None else {}
     advisor["status"] = AdvisorStatusOut.model_validate(raw).model_dump()
     return {
         "type": "hello",
