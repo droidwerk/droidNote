@@ -26,6 +26,8 @@ from app.application.prompts import (
     advisor_check_prompt,
     advisor_outside_prompt,
     advisor_style,
+    advisor_suggest_prompt,
+    advisor_suggest_system,
 )
 from app.application.setup import advisor_available, advisor_kinds, advisor_mode
 from app.application.setup import advisor_style as stored_style
@@ -41,7 +43,9 @@ OUTSIDE_COLD_BUDGET_S = 60.0  # só a primeira chamada local da gravação: o mo
 MODEL_CALLS_MAX = 5  # por gravação, todos os caminhos juntos
 FAILS_MAX = 3  # falhas seguidas (erro ou tempo), qualquer caminho, desligam a resposta de fora na gravação
 CHECK_CALLS_MAX = 20  # advisor 2.6.1 S4: checagens de relevância (recall e fact) por gravação
-SUGGEST_CALLS_MAX = 12  # advisor 2.6.1 S3: sugestões de contexto por gravação
+SUGGEST_MAX_TOKENS = 160
+SUGGEST_BUDGET_S = 12.0  # lido na hora da chamada (os testes trocam)
+SUGGEST_WINDOW_MS = 240_000  # últimos 4 minutos de transcrição
 CHECK_MAX_TOKENS = 40
 RECALL_PER_SOURCE_MAX = 2  # comentários por gravação que citam a mesma outra conversa
 CHECK_BUDGET_S = 8.0  # lido na hora da chamada (os testes trocam)
@@ -209,7 +213,7 @@ class AdvisorService:
             },
             "caps": {
                 "check": CHECK_CALLS_MAX,
-                "suggest": SUGGEST_CALLS_MAX,
+                "suggest": rules.SUGGEST_CALLS_MAX,
                 "outside": MODEL_CALLS_MAX,
                 "web_session": advisor_web.WEB_SESSION_MAX,
                 "web_day": advisor_web.WEB_DAY_MAX,
@@ -421,6 +425,76 @@ class AdvisorService:
         if comment is not None:
             self._per_source[record.session_id] = self._per_source.get(record.session_id, 0) + 1
         return comment
+
+    async def _suggest(
+        self, session_id: str, inp: rules.RuleInput, *, picked: bool = False
+    ) -> tuple[rules.Suggestion | None, TranscriptSegment | None, str]:
+        """S3: a chamada da sugestão. Devolve a sugestão checada e o segmento base, ou None e o código; "" quando
+        não era hora (sem nota). Falha fechada; a mensagem de uma exceção nunca é lida."""
+        segments = list(inp.segments)
+        words = sum(rules._word_count(s.text) for s in segments)
+        due = rules.suggest_due(
+            now_ms=inp.now_ms, words=words, calls=self._suggest_calls, last_try_ms=self._suggest_tried_ms,
+            last_try_words=self._suggest_tried_words, last_shown_ms=self._suggest_shown_ms, picked=picked,
+        )
+        if not due:
+            return None, None, ""
+        locale = self._ui_language()
+        if self._capture.asr_busy():
+            code = "skipped:asr_busy"
+        elif getattr(self._chat, "active", 0):
+            code = "skipped:chat_active"
+        elif rules.record_lang(None, self._lang) is None or rules._lang(locale) not in rules.MODEL_LANGS:
+            code = "skipped:lang"
+        elif self._fails >= FAILS_MAX:
+            code = "capped:fails"
+        else:
+            return await self._suggest_call(session_id, inp, segments, words, locale)
+        self._note("suggestion", code, inp.now_ms)
+        return None, None, code
+
+    async def _suggest_call(self, session_id, inp, segments, words, locale):
+        window = [s for s in segments if inp.now_ms - s.end_ms <= SUGGEST_WINDOW_MS]
+        session = await self._store.get_session(session_id)
+        shown = [c.text for c in await self._store.list_advisor_comments(session_id) if c.kind == "suggestion"]
+        prompt, sent = advisor_suggest_prompt(window, title=session.title if session else "", shown=shown,
+                                              names=inp.names, locale=locale, lang=inp.lang)
+        if not sent:
+            code = "gate:person"  # nada da janela pode sair
+        elif not await self._spend_day():
+            code = "capped:day"
+        else:
+            code = ""
+        if code:
+            self._note("suggestion", code, inp.now_ms)
+            return None, None, code
+        _instructions, tone, _length = await stored_style(self._store)
+        self._suggest_calls += 1
+        self._suggest_tried_ms, self._suggest_tried_words = inp.now_ms, words  # antes do await
+        start = self._clock()
+        got = None
+        try:
+            raw = await asyncio.wait_for(
+                self._llm.generate_json(prompt, system=advisor_suggest_system(locale, tone),
+                                        max_tokens=SUGGEST_MAX_TOKENS),
+                SUGGEST_BUDGET_S,
+            )
+            got, code = rules.read_suggestion(raw, [text for _, text in sent], shown[-3:], locale, inp.names)
+        except TimeoutError:
+            self._fails += 1
+            code = "timeout"
+        except Exception:  # a mensagem pode repetir a conversa: só o código
+            self._fails += 1
+            code = "error"
+        else:
+            self._fails = 0
+        code = code or "suggest:ok"
+        ms = int((self._clock() - start) * 1000)
+        log.info("advisor call session=%s kind=suggestion path=suggest outcome=%s ms=%d", session_id, code, ms)
+        self._note("suggestion", code, inp.now_ms)
+        if got is None:
+            return None, None, code
+        return got, window[sent[got.line][0]], code
 
     def _forget(self, candidate: rules.Candidate) -> None:
         """Insert recusado: a fonte mudou ou saiu. A fala volta a ser buscada no próximo tique."""
