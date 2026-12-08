@@ -5,6 +5,7 @@ import type { Brief, ChatFocus, NoteTemplate, Person, SessionBulkAction, Session
 import { UserNotes } from "../features/notes/UserNotes";
 import { AdvisorList } from "../features/advisor/AdvisorList";
 import { AdvisorReader } from "../features/advisor/AdvisorReader";
+import { withRelevant } from "../features/advisor/advisorRules";
 import { BriefCard } from "../features/brief/BriefCard";
 import { MindMapPanel } from "../features/mindmap/MindMapPanel";
 import { MemoryPanel } from "../features/memory/MemoryPanel";
@@ -294,6 +295,23 @@ export function SessionPage({
         setDetail((current) =>
           current ? { ...current, advisor_comments: (current.advisor_comments ?? []).filter((item) => item.id !== commentId) } : current,
         );
+      };
+  // "Comentário relevante?": a tela muda já; se a rota falhar, volta ao valor de antes e o leitor avisa.
+  const setRelevant = trashedAt
+    ? undefined
+    : async (commentId: string, relevant: boolean | null) => {
+        const before = advisorComments.find((item) => item.id === commentId)?.relevant ?? null;
+        const apply = (value: boolean | null) =>
+          setDetail((current) =>
+            current ? { ...current, advisor_comments: withRelevant(current.advisor_comments ?? [], commentId, value) } : current,
+          );
+        apply(relevant);
+        try {
+          await api.setAdvisorRelevant(sessionId, commentId, relevant);
+        } catch (err) {
+          apply(before);
+          throw err;
+        }
       };
 
   const filtered = query.trim()
@@ -662,7 +680,14 @@ export function SessionPage({
             </div>
           ) : side === "advisor" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>
-              <AdvisorReader comments={advisorComments} onSeek={cite} onOpenSession={onOpenSession} onDelete={deleteAdvisor} />
+              <AdvisorReader
+                comments={advisorComments}
+                onSeek={cite}
+                onOpenSession={onOpenSession}
+                onDelete={deleteAdvisor}
+                onRelevant={setRelevant}
+                onEmpty={() => document.getElementById(tabId("side", "doc"))?.focus()}
+              />
             </div>
           ) : side === "doc" ? (
             <div className="side-body" {...tabPanelProps("side", side)}>

@@ -1065,6 +1065,42 @@ span.advisor-time {
   display: none;
 }
 
+.advisor-reader-foot {
+  display: grid;
+  gap: var(--s-2);
+}
+
+/* "Comentário relevante?" à direita da fileira; o estado nunca é só cor: pressionado e ícone. */
+.advisor-yesno {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.advisor-yesno .advisor-btn {
+  gap: var(--s-1);
+}
+
+.advisor-yesno .advisor-btn[aria-pressed="true"] {
+  border-color: var(--ok);
+}
+
+.advisor-no-line {
+  flex: 1;
+  min-width: 20ch;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12.5px;
+}
+
+.advisor-menu button {
+  min-height: 36px;
+}
+
 @container (max-width: 719px) {
   .advisor-split {
     grid-template-columns: minmax(0, 1fr);
