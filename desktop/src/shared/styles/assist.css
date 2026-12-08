@@ -1117,6 +1117,11 @@ span.advisor-time {
   font-size: 12.5px;
 }
 
+/* No estado "Não" a linha fica com o espaço livre; Desfazer e "Mais" só ocupam o que precisam. */
+.advisor-no-line + .advisor-reader-end {
+  flex: 0 0 auto;
+}
+
 /* Mais alto que o menu da conversa (30px): alvo de 36px. */
 .session-row-menu.advisor-menu button {
   min-height: 36px;
