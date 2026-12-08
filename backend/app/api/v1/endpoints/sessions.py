@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
@@ -645,13 +645,11 @@ async def set_advisor_relevant(
         await container.sessions.get(session_id)
     except KeyError:
         raise _missing(request) from None
-    if not any(item.id == comment_id for item in await container.store.list_advisor_comments(session_id)):
+    found = next((item for item in await container.store.list_advisor_comments(session_id) if item.id == comment_id),
+                 None)
+    if found is None or not await container.store.set_advisor_relevance(session_id, comment_id, payload.relevant):
         raise _missing(request)
-    await container.store.set_advisor_relevance(session_id, comment_id, payload.relevant)
-    comment = next((item for item in await container.store.list_advisor_comments(session_id) if item.id == comment_id),
-                   None)
-    if comment is None:  # apagado entre as duas leituras
-        raise _missing(request)
+    comment = replace(found, relevant=payload.relevant)
     if container.advisor is not None:
         container.advisor.feedback_changed()
     out = comment_out(comment)
