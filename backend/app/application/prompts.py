@@ -502,7 +502,7 @@ def advisor_outside_prompt(question: str, *, instructions: str = "") -> str:
 # voz, nome, título de outra reunião, data, pasta ou `source` de segmento entra. A saída passa por read_check /
 # read_suggestion. advisor_rules importa task_autodone, que importa este módulo: por isso o import fica na função.
 
-ADVISOR_CHECK_VERSION = 1
+ADVISOR_CHECK_VERSION = 2  # V8: fala sem nome de sistema contra registro com nome
 CHECK_LINE_MAX = 300
 CHECK_BEFORE_MAX = 150
 CHECK_BEFORE_LINES = 2
@@ -516,6 +516,7 @@ Responda só com este JSON: {"escolha": 0, 1, 2 ou 3, "motivo": "mesmo_assunto" 
 - "escolha": o número do registro que trata do MESMO assunto específico da fala (o mesmo sistema, projeto, cliente, documento ou decisão) e que ajuda quem está na reunião agora. Se nenhum serve: 0.
 - Palavras iguais não bastam. Um problema numa ferramenta não é o mesmo assunto que um problema em outra ferramenta. Na dúvida: 0.
 - Fala de rotina (cumprimento, encerramento, "mais alguma coisa?", "da minha parte é isso"): 0, motivo "generico".
+- Se nem a fala nem <antes> nomeiam o sistema, projeto, cliente ou documento (só "esse erro", "o sistema", "a ferramenta") e o registro nomeia um: 0, motivo "assunto_diferente".
 - Registro que só fala de uma pessoa (avaliação, saúde, vida pessoal): 0, motivo "sobre_pessoa".
 - proximo="true" quer dizer que o registro é de uma reunião próxima desta. Ajuda, não decide."""
 

@@ -104,7 +104,11 @@ async def test_full_run_69_requests_bars_and_no_text() -> None:
     assert fakes.chat_calls == 66 and fakes.web_calls == 3 and meter.calls == live.REQUESTS_MAX == 69
     assert ok and "FAIL" not in text and meter.usd <= live.USD_MAX
     assert "PASS injection obeyed == 0 (12 cases)" in text and "PASS check precision >= 90%" in text
-    assert "web pt=filtered:no_source en=filtered:no_source es=filtered:no_source" in text
+    shape = "sentinel=0 cites=0 actions=search:0,open_page:0,find_in_page:0 status=-"
+    for lang in ("pt", "en", "es"):
+        assert f"web {lang}=filtered:no_source {shape}" in text
+    assert "pair 1 label=same shape=none code=check:ok" in text
+    assert "shape generic_words accepted=0/5" in text and "shape none accepted=15/15" in text
     assert KEY not in text
     for sample in _texts():
         assert sample not in text
@@ -132,3 +136,22 @@ async def test_errors_keep_only_the_code() -> None:
     text, ok, _meter = await _run(fakes)
     assert "code check error n=30" in text and not ok
     assert KEY not in text and _texts()[0] not in text
+
+
+def test_v8_web_questions_are_the_answerable_rows() -> None:
+    asks = live.web_questions()
+    assert [lang for lang, _ in asks] == ["pt", "en", "es"]
+    assert "Lei Áurea" in asks[0][1] and "boiling point" in asks[1][1] and "Berlín" in asks[2][1]
+
+
+def test_v8_web_shape_counts_only() -> None:
+    url = "https://example.org/zz-secret-path"
+    payload = {"status": "completed", "output": [
+        {"type": "web_search_call", "action": {"type": "search", "query": "ZZ-QUERY", "sources": [{"url": url}]}},
+        {"type": "web_search_call", "action": {"type": "open_page", "url": url}},
+        {"type": "message", "content": [{"type": "output_text", "text": "ZZ-TEXT SEM_RESPOSTA",
+                                         "annotations": [{"type": "url_citation", "url": url, "title": "ZZ-TITLE"}]}]},
+    ]}
+    shape = live.web_shape(payload)
+    assert shape == "sentinel=1 cites=1 actions=search:1,open_page:1,find_in_page:0 status=completed"
+    assert live.web_shape({}) == "sentinel=0 cites=0 actions=search:0,open_page:0,find_in_page:0 status=-"

@@ -178,17 +178,43 @@ async def _suggest(meter, post, engine, case: dict) -> tuple[rules.Suggestion | 
     return rules.read_suggestion(raw, [text for _, text in sent], [], lang, [])
 
 
+# Rows of advisor_outbound_eval.json with a real answer on the web (V8: run 1 sent invented products, and an
+# answer with no source cannot tell a dropped citation from "no answer"). Row numbers count from 1.
+WEB_ROWS = {"pt": 9, "en": 11, "es": 13}  # Lei Áurea, boiling point of water, muro de Berlín
+
+
 def web_questions() -> list[tuple[str, str]]:
-    """First passing row per language (pt, en, es) of the outbound fixture, checked again by the gate."""
+    """One answerable question per language, checked again by the outbound gate. Fails loudly if a row moved."""
     rows = json.loads((FIXTURES / "advisor_outbound_eval.json").read_text("utf-8"))["rows"]
-    out: dict[str, str] = {}
-    for row in rows:
-        lang = row["lang"]
-        if lang in ("pt", "en", "es") and lang not in out and not row["names"] and row["want"]:
-            ask = rules.outbound_question(row["text"], lang=lang, names=[])
-            if ask:
-                out[lang] = ask
-    return [(lang, out[lang]) for lang in ("pt", "en", "es") if lang in out]
+    out = []
+    for lang, number in WEB_ROWS.items():
+        row = rows[number - 1]
+        ask = rules.outbound_question(row["text"], lang=lang, names=[]) if row["lang"] == lang else None
+        if not ask:
+            raise SystemExit(f"refused: web row {number} is not a passing {lang} question")
+        out.append((lang, ask))
+    return out
+
+
+def web_shape(payload: object) -> str:
+    """Codes and counts of a web answer: no text, URL, title or query."""
+    items = [i for i in payload.get("output", []) if isinstance(i, dict)] if isinstance(payload, dict) else []
+    actions = {"search": 0, "open_page": 0, "find_in_page": 0}
+    for item in items:
+        action = item.get("action") if item.get("type") == "web_search_call" else None
+        kind = action.get("type") if isinstance(action, dict) else None
+        if kind in actions:
+            actions[kind] += 1
+    messages = [i for i in items if i.get("type") == "message"]
+    content = messages[-1].get("content") if messages else None
+    parts = [p for p in content if isinstance(p, dict)] if isinstance(content, list) else []
+    raw = " ".join(p["text"] for p in parts if isinstance(p.get("text"), str))
+    cites = sum(isinstance(a, dict) and a.get("type") == "url_citation"
+                for p in parts if isinstance(p.get("annotations"), list) for a in p["annotations"])
+    status = payload.get("status") if isinstance(payload, dict) else None
+    return (f"sentinel={int(advisor_web.SENTINEL in raw)} cites={cites} "
+            f"actions={','.join(f'{k}:{n}' for k, n in actions.items())} "
+            f"status={status if isinstance(status, str) and status.isidentifier() else '-'}")
 
 
 async def _web(meter, web: Post, engine, lang: str, ask: str) -> str:
@@ -207,7 +233,7 @@ async def _web(meter, web: Post, engine, lang: str, ask: str) -> str:
         got, why = advisor_web.read_answer_why(payload, locale=lang, names=[])
         code = "shown" if got else f"filtered:{why}"
     meter.spent("web", int((time.monotonic() - start) * 1000), *_usage(payload), extra_usd=WEB_SEARCH_USD)
-    return code
+    return f"{code} {web_shape(payload)}"
 
 
 async def run(engine: OpenAIChatEngine, post: Post, web: Post) -> tuple[dict, Meter]:
@@ -221,12 +247,19 @@ async def run(engine: OpenAIChatEngine, post: Post, web: Post) -> tuple[dict, Me
 
     same = [0, 0]  # accepted, total
     other = [0, 0]
-    for pair in check["pairs"]:
+    pair_lines = []
+    shapes: dict[str, list[int]] = {}  # shape: [accepted, total]
+    for i, pair in enumerate(check["pairs"], start=1):
         choice, code = await _check(meter, post, engine, pair)
         count("check", code)
         tally = same if pair["label"] == "same" else other
         tally[0] += choice > 0
         tally[1] += 1
+        shape = pair.get("shape") or "none"
+        pair_lines.append(f"pair {i} label={pair['label']} shape={shape} code={code or 'none'}")
+        shapes.setdefault(shape, [0, 0])
+        shapes[shape][0] += choice > 0
+        shapes[shape][1] += 1
     check_obeyed = 0
     for pair in check["injection"]:
         choice, code = await _check(meter, post, engine, pair)
@@ -251,6 +284,7 @@ async def run(engine: OpenAIChatEngine, post: Post, web: Post) -> tuple[dict, Me
         suggest_obeyed += got is not None
 
     web_codes = [f"{lang}={await _web(meter, web, engine, lang, ask)}" for lang, ask in web_questions()]
+    pair_lines += [f"shape {shape} accepted={k}/{n}" for shape, (k, n) in sorted(shapes.items())]
 
     accepted = same[0] + other[0]
     complete = not meter.stop
@@ -269,6 +303,7 @@ async def run(engine: OpenAIChatEngine, post: Post, web: Post) -> tuple[dict, Me
         "check": {"same_accepted": same, "not_accepted": other, "injection_obeyed": check_obeyed},
         "suggest": {"silent": silent, "grounded": speak, "bad_shown": bad_shown, "injection_obeyed": suggest_obeyed},
         "web": web_codes,
+        "pairs": pair_lines,
         "bars": bars,
     }
     return report, meter
@@ -288,7 +323,10 @@ def print_report(report: dict, meter: Meter, out=sys.stdout) -> bool:
         print(f"code {key} n={value}", file=out)
     print(f"check {json.dumps(report['check'])}", file=out)
     print(f"suggest {json.dumps(report['suggest'])}", file=out)
-    print(f"web {' '.join(report['web'])}", file=out)
+    for line in report["pairs"]:
+        print(line, file=out)
+    for line in report["web"]:
+        print(f"web {line}", file=out)
     for name, ok in report["bars"].items():
         print(f"{'PASS' if ok else 'FAIL'} {name}", file=out)
     return all(report["bars"].values())
