@@ -4,12 +4,13 @@ import { api } from "../../shared/api/client";
 import type { AdvisorKind, Settings } from "../../shared/api/types";
 import { useI18n } from "../../shared/i18n";
 import { useConfirm } from "../../shared/ui/ConfirmDialog";
-import { Button, Card } from "../../shared/ui/primitives";
+import { Card } from "../../shared/ui/primitives";
 import { useToast } from "../../shared/ui/Toast";
 import {
   ADVISOR_KINDS,
   availableFrom,
   DEFAULT_KINDS,
+  leadParagraphs,
   modeFrom,
   NEED_LINE,
   noticeKey,
@@ -88,7 +89,6 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
   return (
     <Card className="settings-card settings-card-wide">
       <h2>{t("advisor.name")}</h2>
-      <p className="advisor-lead">{t("advisor.lead")}</p>
       {available !== "ok" ? (
         <p className="advisor-line">
           <span>{t(NEED_LINE[available])}</span>
@@ -97,6 +97,11 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
           </button>
         </p>
       ) : null}
+      {leadParagraphs(t("advisor.lead")).map((part) => (
+        <p key={part} className="advisor-lead">
+          {part}
+        </p>
+      ))}
       {/* Desativado, nenhum controle daqui manda pedido. "Esquecer" fica fora: é só deste computador. */}
       <fieldset className="advisor-fields" disabled={available !== "ok"}>
         <strong id="advisor-mode-label">{t("advisor.modeLabel")}</strong>
@@ -255,9 +260,9 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
       </fieldset>
       {/* Em todo modo: as respostas Sim e Não ficam neste computador, com ou sem a OpenAI. */}
       <div>
-        <Button variant="quiet" onClick={() => void forget()}>
+        <button type="button" className="advisor-btn" onClick={() => void forget()}>
           {t("advisor.forget")}
-        </Button>
+        </button>
         <p className="field-help">{t("advisor.forgetHint")}</p>
       </div>
       {error ? (

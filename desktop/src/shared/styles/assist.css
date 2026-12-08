@@ -649,6 +649,17 @@
   background: var(--surface-3);
 }
 
+/* Sem moldura: "Mais" não pode parecer uma terceira resposta ao "Comentário relevante?". */
+.advisor-btn.is-quiet {
+  gap: var(--s-1);
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.advisor-btn.is-quiet:hover {
+  color: var(--text);
+}
+
 .advisor-btn.is-primary {
   border-color: var(--accent-fill);
   background: var(--accent-fill);
@@ -1071,10 +1082,14 @@ span.advisor-time {
 .advisor-reader-end {
   display: flex;
   flex: 1 1 auto;
-  flex-wrap: wrap;
   justify-content: flex-end;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--s-2);
+}
+
+.advisor-reader-end .advisor-more {
+  flex: none;
+  margin-left: var(--s-4);
 }
 
 .advisor-yesno {

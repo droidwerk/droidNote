@@ -1285,6 +1285,7 @@ export const ru: Messages = {
     forgetBody: "Ответы Да и Нет всех комментариев удаляются с этого компьютера. Комментарии остаются во встречах. Отменить нельзя.",
     forgetConfirm: "Забыть",
     forgetDone: "Готово. Ответы Да и Нет удалены с этого компьютера.",
+    sourceWebOpenShort: "Открыть источник",
   },
   consent: {
     advisorAdded: "DroidNote добавляет к вашему уведомлению: «{line}»",

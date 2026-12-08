@@ -1285,6 +1285,7 @@ export const fr: Messages = {
     forgetBody: "Les réponses Oui et Non de tous les commentaires sont supprimées de cet ordinateur. Les commentaires restent dans les réunions. Impossible d’annuler.",
     forgetConfirm: "Oublier",
     forgetDone: "C’est fait. Les réponses Oui et Non ont été supprimées de cet ordinateur.",
+    sourceWebOpenShort: "Ouvrir la source",
   },
   consent: {
     advisorAdded: "DroidNote ajoute à votre avis : « {line} »",

@@ -1285,6 +1285,7 @@ export const es: Messages = {
     forgetBody: "Las respuestas Sí y No de todos los comentarios se borran de este equipo. Los comentarios siguen en las reuniones. No se puede deshacer.",
     forgetConfirm: "Olvidar",
     forgetDone: "Listo. Las respuestas Sí y No se borraron de este equipo.",
+    sourceWebOpenShort: "Abrir la fuente",
   },
   consent: {
     advisorAdded: "DroidNote agrega a tu aviso: “{line}”",

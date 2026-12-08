@@ -70,7 +70,7 @@ function MoreMenu({ items }: { items: { id: string; label: string; danger?: bool
       <button
         ref={trigger}
         type="button"
-        className="advisor-btn"
+        className="advisor-btn is-quiet advisor-more"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => (open ? close(false) : setOpen(true))}
@@ -81,6 +81,7 @@ function MoreMenu({ items }: { items: { id: string; label: string; danger?: bool
         }}
       >
         {t("advisor.more")}
+        <Icon name="expand" size={14} />
       </button>
       {open
         ? createPortal(
@@ -247,8 +248,13 @@ export function AdvisorReader({
   let primaryButton = null;
   if (primary === "sourceWeb" && link) {
     primaryButton = (
-      <button type="button" className="advisor-btn is-primary" onClick={() => void openExternal(link.href).catch(() => undefined)}>
-        {t("advisor.sourceWebOpen", { host: link.host })}
+      <button
+        type="button"
+        className="advisor-btn is-primary"
+        aria-label={t("advisor.sourceWebOpen", { host: link.host })}
+        onClick={() => void openExternal(link.href).catch(() => undefined)}
+      >
+        {t("advisor.sourceWebOpenShort")}
       </button>
     );
   } else if (primary === "goTo" && onSeek) {
@@ -332,7 +338,7 @@ export function AdvisorReader({
           <div className="advisor-reader-foot">
             <div className="advisor-reader-acts">
               {no ? <p className="advisor-no-line">{t("advisor.relevantNoLine")}</p> : primaryButton}
-              {/* Um bloco: quando a fileira quebra, Sim/Não e "Mais" descem juntos e "Mais" fica na borda direita. */}
+              {/* Um bloco: quando a fileira quebra, Sim/Não e "Mais" descem juntos; "Mais" fica na linha do "Não", na borda direita. */}
               <div className="advisor-reader-end">
                 {no ? (
                   <button type="button" className="advisor-btn" data-act="undo" onClick={() => void answer(null, "undo", "no")}>

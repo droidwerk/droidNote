@@ -1285,6 +1285,7 @@ export const de: Messages = {
     forgetBody: "Die Antworten Ja und Nein aller Kommentare werden von diesem Computer gelöscht. Die Kommentare bleiben in den Besprechungen. Das lässt sich nicht rückgängig machen.",
     forgetConfirm: "Vergessen",
     forgetDone: "Fertig. Die Antworten Ja und Nein wurden von diesem Computer gelöscht.",
+    sourceWebOpenShort: "Quelle öffnen",
   },
   consent: {
     advisorAdded: "DroidNote ergänzt deinen Hinweis um: „{line}“",

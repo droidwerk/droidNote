@@ -1285,6 +1285,7 @@ export const it: Messages = {
     forgetBody: "Le risposte Sì e No di tutti i commenti vengono eliminate da questo computer. I commenti restano nelle riunioni. Non si può annullare.",
     forgetConfirm: "Dimentica",
     forgetDone: "Fatto. Le risposte Sì e No sono state eliminate da questo computer.",
+    sourceWebOpenShort: "Apri la fonte",
   },
   consent: {
     advisorAdded: "DroidNote aggiunge al tuo avviso: “{line}”",

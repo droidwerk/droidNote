@@ -1285,6 +1285,7 @@ export const en: Messages = {
     forgetBody: "The Yes and No answers of all comments are deleted from this computer. The comments stay in the meetings. This cannot be undone.",
     forgetConfirm: "Forget",
     forgetDone: "Done. The Yes and No answers were deleted from this computer.",
+    sourceWebOpenShort: "Open the source",
   },
   consent: {
     advisorAdded: "DroidNote adds to your notice: “{line}”",

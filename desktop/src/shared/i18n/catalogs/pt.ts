@@ -1287,6 +1287,7 @@ export const pt = {
     forgetBody: "As respostas Sim e Não de todos os comentários são apagadas deste computador. Os comentários continuam nas reuniões. Não dá para desfazer.",
     forgetConfirm: "Esquecer",
     forgetDone: "Pronto. As respostas Sim e Não foram apagadas deste computador.",
+    sourceWebOpenShort: "Abrir a fonte",
   },
   consent: {
     advisorAdded: "O DroidNote acrescenta ao seu aviso: “{line}”",

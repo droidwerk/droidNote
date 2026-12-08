@@ -268,8 +268,16 @@ export function sourceTitle(source: AdvisorSource | null | undefined, day: (iso:
   return source.started_at ? sourceLabel(title, day(source.started_at)) : title;
 }
 
+/** "título · data"; "· data" não quebra de linha (espaços duros), o título quebra normal. */
 export function sourceLabel(title: string, dateText: string): string {
-  return title.includes(dateText) ? title : `${title} · ${dateText}`;
+  return title.includes(dateText) ? title : `${title}\u00a0·\u00a0${dateText.replace(/ /g, "\u00a0")}`;
+}
+
+/** Texto de apresentação das Preferências em parágrafos, nas frases: o que faz, o que vai à OpenAI, o limite.
+ *  Texto jurídico: nenhuma palavra muda, só onde quebra. */
+export function leadParagraphs(text: string): string[] {
+  const s = text.split(/(?<=[.!?])\s+/);
+  return [s.slice(0, 2), s.slice(2, 5), s.slice(5)].map((part) => part.join(" ")).filter(Boolean);
 }
 
 /** Na bolha, trecho de outra reunião vira um aviso fixo (decisão do CEO de 2026-12-04): o texto só no painel. */

@@ -26,6 +26,7 @@ import {
   settingsTabFrom,
   shownMode,
   sourceLabel,
+  leadParagraphs,
   sourceLink,
   statusFrom,
   unseenCount,
@@ -172,7 +173,8 @@ const web = { ...recall, id: "w1", kind: "outside", text: "Resposta", source: { 
 
 test("C61 (e) sourceLabel: título com a data fica sozinho", () => {
   assert.equal(sourceLabel("Reunião 27/11/2026 14:00", "27/11/2026"), "Reunião 27/11/2026 14:00");
-  assert.equal(sourceLabel("Kickoff", "27/11/2026"), "Kickoff · 27/11/2026");
+  assert.equal(sourceLabel("Kickoff", "27/11/2026"), "Kickoff\u00a0·\u00a027/11/2026");
+  assert.equal(sourceLabel("Kickoff", "27 de nov."), "Kickoff\u00a0·\u00a027\u00a0de\u00a0nov.");
 });
 
 test("C61 (e) capsuleText: outra reunião vira o aviso fixo, também curta", () => {
@@ -507,6 +509,15 @@ test("F-45 / F-43 chaves novas nos 7 catálogos (22 why, 7 novidades, kind_sugge
 
 test("F-45 chaves removidas fora dos 7 catálogos", () => {
   for (const lang of LANGS) for (const key of REMOVED) assert.equal(CATALOGS[lang].advisor[key], undefined, `${lang} ${key}`);
+});
+
+test("FE-6d lead em 3 parágrafos, as mesmas palavras, nos 7 catálogos", () => {
+  for (const lang of LANGS) {
+    const lead = CATALOGS[lang].advisor.lead;
+    const parts = leadParagraphs(lead);
+    assert.equal(parts.length, 3, lang);
+    assert.equal(parts.join(" "), lead, lang);
+  }
 });
 
 test("F-46 textos pt iguais às tabelas da spec", () => {
