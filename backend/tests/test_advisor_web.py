@@ -142,8 +142,9 @@ def test_c65_address_is_rebuilt() -> None:
 def test_c65_long_text_cut_or_dropped() -> None:
     first = "O limite é de dez itens por pasta no plano gratuito."
     long_tail = " E " + "muito " * 60
+    assert len(first + long_tail) > web.ANSWER_MAX == 320
     assert _read(_payload(first + long_tail)).text == first
-    assert _read(_payload("palavra " * 40)) is None
+    assert _read(_payload("palavra " * 50)) is None  # 400 caracteres sem fim de frase: recusa, não corta
 
 
 # ------------------------------------------------------------------------- C64 (corpo)

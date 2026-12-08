@@ -209,7 +209,7 @@ REJECTED = {
     "unicode domain": _plain("acesse exämple.com agora mesmo"),
     "cyrillic domain": _plain("acesse пример.рф agora mesmo"),
     "phone": _plain("ligue 0800 123 4567 para saber"),
-    "300 no sentence end": _plain("palavra " * 37 + "fim"),
+    "400 no sentence end": _plain("palavra " * 50 + "fim"),  # acima de ANSWER_MAX (320, advisor 2.6.1 S7)
 }
 
 

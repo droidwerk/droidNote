@@ -209,8 +209,8 @@ def test_c19_render_every_language(locale) -> None:
 
 
 def test_c19_clip_and_braces_and_no_names() -> None:
-    long = Candidate("question", "question:a", {"quote": "palavra " * 50})
-    assert len(render(long, "pt")) <= rules.TEXT_MAX
+    long = Candidate("question", "question:a", {"quote": "palavra " * 120})
+    assert len(render(long, "pt")) <= rules.TEXT_MAX == 800
     assert render(Candidate("question", "question:a", {"quote": "valor {x} aqui?"}), "pt")
     # Falantes com nome ("Marina Prado" é a pessoa p1): o texto não cita ninguém.
     question = [TranscriptSegment(id="q", session_id="S", start_ms=0, end_ms=5000, speaker_id="p1",
@@ -270,3 +270,18 @@ def test_s5_outside_rule() -> None:
 )
 def test_a1_availability(provider, has_key, accepted, code) -> None:
     assert rules.availability(provider=provider, has_key=has_key, accepted=accepted) == code
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1, S7 (A-52, A-53)
+
+
+def test_a52_a53_answer_whole_or_refused() -> None:
+    words = ("A documentação informa que o limite permanece em cem requisições simultâneas por minuto por projeto, "
+             "ampliável mediante solicitação formal ao suporte especializado.")
+    assert len(words.split()) == 22 and 160 <= len(words) <= rules.ANSWER_MAX
+    raw = json.dumps({"geral": True, "sei": True, "resposta": words})
+    assert rules.safe_answer_why(raw, locale="pt", names=()) == (words, "")
+    endless = " ".join(["palavra"] * 113)[:900]
+    assert len(endless) == 900
+    raw = json.dumps({"geral": True, "sei": True, "resposta": endless})
+    assert rules.safe_answer_why(raw, locale="pt", names=()) == (None, "clean")

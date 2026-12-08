@@ -19,7 +19,7 @@ from app.application.task_autodone import _STOPWORDS, _same, _words
 from app.application.tasks import task_key
 from app.core.i18n import ui_message
 from app.core.textclean import clean_line
-from app.domain.models import ADVISOR_KINDS, AdvisorComment, TaskItem, TranscriptSegment
+from app.domain.models import ADVISOR_KINDS, ADVISOR_TEXT_MAX, AdvisorComment, TaskItem, TranscriptSegment
 
 KINDS = ADVISOR_KINDS
 ANSWER_KINDS = ("recall", "fact", "outside")
@@ -38,8 +38,8 @@ KIND_COOLDOWN_MS = {"time": 0, "question": 300_000, "task": 600_000, "talk_time"
                     "recall": 60_000, "fact": 120_000, "outside": 120_000}
 KIND_MAX = {"time": 1, "task": 2, "talk_time": 2, "fact": 3}  # question, recall: só o teto total
 ASKED_MAX = 3
-TEXT_MAX = 200
-QUOTE_MAX = 140
+TEXT_MAX = ADVISOR_TEXT_MAX  # 800: abertura do modelo (~58) + citação inteira (advisor 2.6.1 S7)
+QUOTE_MAX = 600  # uma linha de ata ou fala inteira; acima disso _one_line corta no fim de frase
 TAG_WORDS = {"né", "certo", "tá", "ok", "sabe", "entendeu", "right", "verdad", "vero", "oder", "non", "да"}
 
 # S4: lembrança (recall) e fato diferente do registro (fact), sem modelo.
@@ -373,7 +373,7 @@ MODEL_LANGS = ("pt", "en", "es")  # as línguas de _INSIDE e _JUDGEMENT
 LOCAL_ANSWER = True  # portão G2 passou em 2026-12-04 (qwen2.5:3b); False: o motor local fica no modelo fixo
 OUTBOUND_MAX = 200
 OUTBOUND_DIGITS_MAX = 8
-ANSWER_MAX = 140
+ANSWER_MAX = 320  # resposta de 22 palavras inteira (S7)
 
 _INSIDE = {
     "pt": [

@@ -223,16 +223,44 @@ def test_recall_inflection_still_matches() -> None:
 
 def test_quote_never_cut_mid_sentence() -> None:
     quote = rules._one_line(GATEWAY)
-    assert quote == GATEWAY.split(";")[0] and len(quote) <= rules.QUOTE_MAX
-    words = " ".join(["palavra"] * 40)
+    assert quote == GATEWAY and len(quote) <= rules.QUOTE_MAX  # 2.6.1 S7: a linha inteira, sem "…"
+    long_gateway = GATEWAY + " " + "Outra frase longa do registro sobre custos e chamadas repetidas. " * 7
+    assert rules._one_line(long_gateway).endswith("repetidas.")  # acima de 600: corta no fim de frase
+    words = " ".join(["palavra"] * 100)
     cut = rules._one_line(words)
     assert cut.endswith("palavra…") and len(cut) <= rules.QUOTE_MAX
-    long_end = "Fim. " + "x" * 200
+    long_end = "Fim. " + "palavra " * 100
     assert rules._one_line(long_end).endswith("…")  # fim de frase cedo demais: corta na palavra
     assert rules._one_line("  curta   linha. ") == "curta linha."
     found = _found("recall", _inp([_seg("Vamos criar um AI gateway para centralizar as APIs?")], 25,
                                   records={"q1": BUSINESS}))
     assert found and found[0].params["quote"] == quote
+
+
+# Advisor 2.6.1 S7: texto inteiro (A-51, A-53 parte pura).
+LONG_RECORD = ("Ferramenta de relatórios: o erro de exportação volta a ser tratado na sprint seguinte, com prioridade "
+               "alta e dono definido pela equipe de dados, depois da revisão do contrato de suporte do fornecedor, "
+               "da conferência dos arquivos gerados na última semana, das planilhas antigas, da nova rotina de testes automáticos para cada exportação e da conversa "
+               "com o time financeiro sobre o fechamento mensal dos números consolidados do trimestre corrente")
+
+
+def test_a51_recall_keeps_whole_quote() -> None:
+    assert 440 <= len(LONG_RECORD) <= 460
+    record = Record("decision", "A", None, LONG_RECORD, T0, raw=LONG_RECORD)
+    found = _found("recall", _inp([_seg("O erro de exportação da ferramenta de relatórios volta na sprint?")], 25,
+                                  records={"q1": [record]}))
+    assert found
+    quote, text = found[0].params["quote"], render(found[0], "pt")
+    assert quote == LONG_RECORD and "…" not in quote and "…" not in text
+    assert text.rstrip("”").endswith("corrente") and len(text) <= rules.TEXT_MAX
+
+
+def test_a53_long_record_cut_at_sentence_end() -> None:
+    sentence = "O erro de exportação volta a ser tratado na sprint seguinte pela equipe de dados. "
+    record = (sentence * 9)[:700]
+    assert len(record) == 700
+    quote = rules._one_line(record)
+    assert len(quote) <= 600 and quote.endswith("dados.") and "…" not in quote
 
 
 def test_fact_for_skips_spoken_records() -> None:
@@ -315,6 +343,7 @@ def test_fact_money_pair_fires() -> None:
 
 
 def test_fact_quote_fits_text_max() -> None:
+    assert (rules.QUOTE_MAX, rules.TEXT_MAX, rules.ANSWER_MAX) == (600, 800, 320)
     for lang in UI_LANGUAGES:
         for key in ("advisor_fact_record", "advisor_recall_decision", "advisor_recall_minutes",
                     "advisor_recall_task", "advisor_recall_segment"):

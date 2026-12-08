@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
-from app.application.advisor_rules import TEXT_MAX, clean_plain, cut_sentence
+from app.application.advisor_rules import ANSWER_MAX, clean_plain, cut_sentence
 from app.application.prompts import ADVISOR_WEB_SYSTEM
 
 WEB_BUDGET_S = 20.0
@@ -114,7 +114,7 @@ def read_answer_why(payload: object, *, locale: str, names: Sequence[str]) -> tu
     if SENTINEL in part["text"]:
         return None, "sentinel"
     text = clean_plain(_MD_LINK.sub(" ", part["text"]), locale=locale, names=names)
-    text = cut_sentence(text, TEXT_MAX) if text else None
+    text = cut_sentence(text, ANSWER_MAX) if text else None  # 2.6.1 S7: um limite para as duas respostas
     return (WebAnswer(text, url), "") if text else (None, "clean")
 
 
