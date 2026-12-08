@@ -762,6 +762,10 @@ export const fr: Messages = {
       "Si vous activez l’API OpenAI, ceci quitte cet ordinateur et part vers OpenAI, hors du Brésil : l’audio de la transcription, même si le WAV n’est pas enregistré ; des extraits de transcriptions et de comptes rendus de cette réunion et d’autres, avec les noms des personnes qui parlent, le titre et la date ; les tâches ouvertes, avec le nom du responsable ; vos notes et ce que vous écrivez dans le Chat ; des extraits des documents que vous avez joints ; le titre et les thèmes de la carte mentale, quand vous demandez de la réorganiser ; et des noms de votre liste de personnes, quand l’app utilise le texte pour savoir qui a parlé. Avec le Conseiller activé, ceci part aussi, pendant la réunion : les dernières minutes du texte de la conversation, sans dire qui a parlé ; le titre de la réunion ; jusqu’à 3 suggestions qu’il a déjà montrées dans cette réunion ; quelques lignes de réunions précédentes ; et les questions auxquelles il répond ou qu’il recherche, avec vos instructions au Conseiller quand il répond sans recherche. Dans le Conseiller, les noms de votre liste de personnes sont remplacés par [nom] ou bloquent l’envoi ; un nom absent de la liste peut partir avec. Les autres réunions et les réunions précédentes comprennent aussi celles enregistrées avec des modèles locaux. DroidNote n’est pas le fournisseur du modèle. La politique de confidentialité et les conditions d’OpenAI s’appliquent. Supprimer quelque chose dans DroidNote ne supprime pas ce qui a déjà été envoyé.",
     createKey: "Comment créer la clé",
     openaiPrivacy: "Confidentialité OpenAI",
+    moreTitle: "Page complète et contact",
+    fullPage: "Page de confidentialité complète",
+    contact: "Questions : Issues du dépôt",
+    contactNote: "La page Issues est publique. N’y collez ni contenu de réunion, ni votre clé, ni données d’autres personnes.",
     thirdTitle: "Capture et tiers",
     thirdBody:
       "L’app écoute le microphone et, si c’est activé, l’audio système. Elle n’avertit pas les autres participants de l’appel. N’enregistrez d’autres personnes qu’avec le consentement approprié.",

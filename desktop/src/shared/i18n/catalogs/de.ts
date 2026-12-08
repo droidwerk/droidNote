@@ -762,6 +762,10 @@ export const de: Messages = {
       "Wenn Sie die OpenAI API einschalten, verlässt Folgendes diesen Computer und geht an OpenAI, außerhalb Brasiliens: das Audio der Transkription, auch wenn die WAV nicht gespeichert wird; Ausschnitte aus Transkripten und Protokollen dieser und anderer Besprechungen, mit den Namen der Sprechenden, Titel und Datum; offene Aufgaben, mit dem Namen der verantwortlichen Person; Ihre Notizen und was Sie im Chat schreiben; Ausschnitte aus den Dokumenten, die Sie angehängt haben; Titel und Themen der Mindmap, wenn Sie sie neu ordnen lassen; und Namen aus Ihrer Personenliste, wenn die App am Text erkennen will, wer gesprochen hat. Mit eingeschaltetem Berater geht während der Besprechung außerdem Folgendes an OpenAI: die letzten Minuten des Gesprächstexts, ohne Angabe, wer gesprochen hat; der Titel der Besprechung; bis zu 3 Vorschläge, die er in dieser Besprechung schon gezeigt hat; einige Zeilen früherer Besprechungen; und die Fragen, die er beantwortet oder sucht, mit Ihren Anweisungen an den Berater, wenn er ohne Suche antwortet. Beim Berater werden Namen aus Ihrer Personenliste durch [Name] ersetzt oder verhindern das Senden; ein Name, der nicht in der Liste steht, kann mitgehen. Andere und frühere Besprechungen umfassen auch die mit lokalen Modellen aufgenommenen. DroidNote ist nicht der Anbieter des Modells. Es gelten die Datenschutzrichtlinie und die Bedingungen von OpenAI. Löschen in DroidNote löscht nicht, was schon gesendet wurde.",
     createKey: "Schlüssel erstellen",
     openaiPrivacy: "OpenAI-Datenschutz",
+    moreTitle: "Vollständige Seite und Kontakt",
+    fullPage: "Vollständige Datenschutzseite",
+    contact: "Fragen: Issues im Repository",
+    contactNote: "Die Issues-Seite ist öffentlich. Füge dort keine Besprechungsinhalte, deinen Schlüssel oder Daten anderer Personen ein.",
     thirdTitle: "Aufnahme und Dritte",
     thirdBody:
       "Die App hört das Mikrofon und, falls aktiviert, Systemaudio. Sie benachrichtigt andere Gesprächsteilnehmer nicht. Nehmen Sie andere Personen nur mit angemessener Einwilligung auf.",

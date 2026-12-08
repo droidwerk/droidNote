@@ -762,6 +762,10 @@ export const en: Messages = {
       "If you turn on the OpenAI API, these leave this computer and go to OpenAI, outside Brazil: the transcription audio, even if the WAV is not saved; excerpts of transcripts and minutes of this and other meetings, with speaker names, title and date; open tasks, with the owner's name; the notes you type and what you write in Chat; excerpts of the documents you attached; the mind map title and topics, when you ask to reorganize it; and names from your people list, when the app uses the text to find out who spoke. With the Advisor on, these also go, during the meeting: the last minutes of the conversation text, without saying who spoke; the meeting title; up to 3 suggestions it already showed in this meeting; a few lines of earlier meetings; and the questions it answers or searches, with your Advisor instructions when it answers without searching. In the Advisor, names from your people list are replaced by [name] or stop the sending; a name that is not in the list may go along. Other meetings and earlier meetings also include those recorded with local models. DroidNote is not the model provider. OpenAI's privacy policy and terms apply. Deleting something in DroidNote does not delete what was already sent.",
     createKey: "How to create the key",
     openaiPrivacy: "OpenAI privacy",
+    moreTitle: "Full page and contact",
+    fullPage: "Full privacy page",
+    contact: "Questions: repository Issues",
+    contactNote: "The Issues page is public. Do not paste meeting content, your key or other people's data there.",
     thirdTitle: "Capture and third parties",
     thirdBody:
       "The app listens to the microphone and, if enabled, system audio. It does not notify other call participants. Record other people only with appropriate consent.",

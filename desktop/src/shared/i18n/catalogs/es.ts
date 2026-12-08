@@ -762,6 +762,10 @@ export const es: Messages = {
       "Si activas la API OpenAI, salen de este ordenador y van a OpenAI, fuera de Brasil: el audio de la transcripción, aunque no se guarde el WAV; fragmentos de transcripciones y actas de esta y de otras reuniones, con los nombres de quien habla, el título y la fecha; las tareas abiertas, con el nombre del responsable; tus notas y lo que escribes en el Chat; fragmentos de los documentos que adjuntaste; el título y los temas del mapa mental, cuando pides reorganizarlo; y nombres de tu lista de personas, cuando la app usa el texto para saber quién habló. Con el Consejero activado, también van, durante la reunión: los últimos minutos del texto de la conversación, sin decir quién habló; el título de la reunión; hasta 3 sugerencias que ya mostró en esta reunión; algunas líneas de reuniones anteriores; y las preguntas que responde o busca, con tus instrucciones del Consejero cuando responde sin buscar. En el Consejero, los nombres de tu lista de personas se cambian por [nombre] o bloquean el envío; un nombre que no está en la lista puede ir junto. Las otras reuniones y las anteriores incluyen también las grabadas con modelos locales. DroidNote no es el proveedor del modelo. Se aplican la política de privacidad y los términos de OpenAI. Borrar algo en DroidNote no borra lo que ya se envió.",
     createKey: "Cómo crear la clave",
     openaiPrivacy: "Privacidad de OpenAI",
+    moreTitle: "Página completa y contacto",
+    fullPage: "Página de privacidad completa",
+    contact: "Dudas: Issues del repositorio",
+    contactNote: "La página de Issues es pública. No pegues en ella contenido de reuniones, tu clave ni datos de otras personas.",
     thirdTitle: "Captura y terceros",
     thirdBody:
       "La app escucha el micrófono y, si está activado, el audio del sistema. No avisa a los demás participantes de la llamada. Graba a otras personas solo con el consentimiento adecuado.",
