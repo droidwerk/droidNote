@@ -413,7 +413,7 @@ async def test_c55_kinds_off_modes_busy_and_failure(tmp_path) -> None:
     await _fire(env, 15)
     assert env.recall.calls == []
     env = await _setup_recall(tmp_path / "fail", fail=True)
-    await env.store.set_setting("advisor_kinds_off", '["outside"]')  # 2.6.1 S5.5: a resposta de fora sai aos 15 s
+    await env.store.set_setting("advisor_kinds_off", '["question", "outside"]')  # 2.6.1 S5.5: a de fora sai aos 15 s
     assert await _fire(env, 15) is None
     assert len(env.recall.calls) == 1 and await env.store.list_advisor_history(env.b.id) == []
 

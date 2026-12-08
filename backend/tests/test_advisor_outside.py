@@ -363,7 +363,7 @@ async def test_c63_answered_while_writing(tmp_path) -> None:
 
     async def answer() -> None:
         await env.store.add_segment(TranscriptSegment(
-            id=new_id(), session_id=env.session.id, start_ms=50_000, end_ms=54_000,
+            id=new_id(), session_id=env.session.id, start_ms=25_000, end_ms=29_000,  # 2.6.1 S5.5: até 20 s depois
             text="Permite sim, até dois gigas no plano pago", speaker_cluster="v2", source="loopback"))
 
     env.llm.on_call = answer
