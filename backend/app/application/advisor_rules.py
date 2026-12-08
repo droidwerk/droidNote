@@ -519,7 +519,9 @@ _JUDGEMENT = {
 # Saúde (LGPD art. 11, CEO D7), lida só por sensitive(): clean_plain não a lê, então uma resposta sobre o
 # diagnóstico de um sistema não é recusada. Palavra ou começo de palavra, dobrada, as três línguas sempre.
 # Precisão antes de alcance: "diagnóstico", "atestado", "médico" e "hospital" sozinhos ficam de fora (bug, licitação,
-# cliente da área da saúde, "hospitality"); só entram com a palavra que os faz de saúde.
+# cliente da área da saúde, "hospitality"); só entram com a palavra que os faz de saúde. O mesmo vale para
+# "deficiência" (do sistema), "afastado" (o risco), "exame" (da proposta), "luto" (o verbo) e "INSS" (folha):
+# só com a palavra que os liga a uma pessoa ou à saúde.
 _HEALTH_WORDS = (
     # pt
     r"cancer\w*", r"cirurgi\w*", r"atestado medic\w*", r"licenca medica", r"licenca maternidade", r"gravid\w*",
@@ -527,13 +529,21 @@ _HEALTH_WORDS = (
     r"internad[oa]s?", r"internacao", r"hospitaliz\w*", r"remedio\w*", r"medicac\w*", r"medicament\w*",
     r"depressao", r"depressiv\w*", r"ansiedade", r"hiv", r"psiquiatr\w*", r"psicolog[oa]s?", r"diabet\w*",
     r"tumor\w*", r"infarto", r"avc", r"covid\w*", r"gripad[oa]s?", r"diagnosticad[oa]s? com",
+    r"burnout", r"consulta medica", r"exames? de (?:sangue|imagem|urina)", r"afastad[oa]s? (?:pelo inss|por saude)",
+    r"autis\w*", r"tdah", r"adhd", r"pcd", r"pessoas? com deficiencia",
+    r"deficiencia (?:fisica|auditiva|visual|intelectual|mental)",
+    r"deficientes? (?:fisic|auditiv|visua|intelectua|menta)\w*", r"abortos?", r"falec\w*", r"(?:de|em) luto",
+    r"(?:crise|crises|ataque|ataques) de panico", r"dengue",
     # en
     r"surger\w*", r"surgical", r"surgeon\w*", r"medical (?:certificate|leave|note)", r"sick (?:leave|note|day)\w*",
     r"pregnan\w*", r"maternity leave", r"therap\w*", r"chemo\w*", r"hospitalis\w*", r"medication\w*",
     r"depression", r"anxiety", r"psychiatr\w*", r"diagnosed with", r"tumou?rs?",
+    r"doctor s appointment", r"blood tests?", r"miscarriage\w*", r"passed away", r"bereave\w*",
+    r"panic attacks?", r"(?:person|people) with (?:a )?disabilit\w*",
     # es
     r"cirugi\w*", r"certificado medico", r"baja medica", r"licencia medica", r"embaraz\w*", r"internacion",
     r"medicacion\w*", r"depresion", r"ansiedad", r"vih",
+    r"cita medica", r"analisis de sangre", r"fallec\w*", r"discapacitad[oa]s?", r"personas? con discapacidad",
 )
 _HEALTH = re.compile(r"\b(?:" + "|".join(_HEALTH_WORDS) + r")\b")
 _SCORE = re.compile(r"\d+\s*/\s*10\b|\d+\s*%")
@@ -728,7 +738,7 @@ def mask_outbound(text: str, names: Sequence[str], lang: str = "") -> str:
     controle, < e >, nomes do cadastro e rótulos de voz, links, dinheiro (três línguas sempre), números longos.
     `lang` fica na assinatura da spec; as tabelas das três línguas valem sempre."""
     line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
-    line = line.replace("<", "").replace(">", "")
+    line = " ".join(line.replace("<", " ").replace(">", " ").split())  # espaço: "<b>Bo</b>" ainda mostra "Bo"
     folded_names = _folded_names(names, min_len=2)
     line = re.sub(r"[^\W_]+", lambda m: "[nome]" if task_key(m.group()) in folded_names else m.group(), line)
     line = _VOICE_RAW.sub("[voz]", line)

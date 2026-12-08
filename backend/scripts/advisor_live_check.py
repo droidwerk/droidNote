@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import math
 import sqlite3
@@ -70,7 +71,8 @@ def read_settings(data_dir: Path) -> tuple[str, str]:
     db = data_dir / "droidnote.db"
     if not db.is_file():
         return "", normalize_cloud_llm_model(None)
-    with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as conn:
+    # closing: o "with" do sqlite3 só fecha a transação, não a conexão.
+    with contextlib.closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)) as conn:
         row = conn.execute("SELECT value FROM settings WHERE key = 'asr_api_key'").fetchone()
         model = conn.execute("SELECT value FROM settings WHERE key = 'llm_cloud_model'").fetchone()
     key = (unprotect_setting("asr_api_key", row[0] if row else None) or "").strip()

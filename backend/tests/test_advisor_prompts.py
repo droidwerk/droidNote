@@ -189,3 +189,10 @@ def test_s1_mask_two_letter_registry_name() -> None:
     assert mask_outbound("Do relatório de vendas", ["Do Lee"]) == "Do relatório de vendas"  # palavra comum fica
     # O portão de saída da pergunta segue em 3 letras (não recusa por "Bo").
     assert outbound_question("O Bo Diddley escreveu quantos discos?", lang="pt", names=["Bo Chen"]) is not None
+
+
+def test_s2_brackets_become_spaces() -> None:
+    from app.application.advisor_rules import mask_outbound
+
+    masked = mask_outbound("Projeto <b>Bo</b> fecha sexta", ["Bo Chen"])
+    assert "Bo" not in masked and "[nome]" in masked and "<" not in masked and ">" not in masked
