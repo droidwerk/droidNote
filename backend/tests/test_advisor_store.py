@@ -549,3 +549,119 @@ async def test_b1_suggestion_kind_and_text_ceiling(tmp_path) -> None:
     assert (row.kind, row.worded, row.seek_ms, row.source_kind, row.relevant) == ("suggestion", True, 42_000, None, None)
     with pytest.raises(ValueError):
         await store.add_advisor_comment(_comment(s.id, "mood:1", kind="mood"))
+
+
+# ============================================================ advisor 2.6.1 B2 store (backend.md B-2, B-12, B-18)
+
+
+async def test_b1_upgrade_old_row_takes_a_vote(tmp_path) -> None:
+    """Última linha de B-2: a linha antiga aceita resposta."""
+    store, written = await _store_260(tmp_path)
+    await store.initialize()
+    session_id = written[0][1]
+    assert await store.set_advisor_relevance(session_id, "r1", False) is True
+    assert {c.id: c for c in await store.list_advisor_history(session_id)}["r1"].relevant is False
+
+
+async def test_b2_set_and_clear_relevance(tmp_path) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    c = _comment(a.id, "time:10", kind="time")
+    await store.add_advisor_comment(c)
+    for value in (False, True, None):
+        assert await store.set_advisor_relevance(a.id, c.id, value) is True
+        assert (await store.list_advisor_comments(a.id))[0].relevant is value
+    assert await store.set_advisor_relevance(b.id, c.id, True) is False  # comentário de outra sessão
+    assert await store.set_advisor_relevance(a.id, "nada", True) is False
+    assert (await store.list_advisor_comments(a.id))[0].relevant is None
+
+
+async def _answered(store: SqliteStore, session_id: str, key: str, relevant: bool | None, minutes: int,
+                    **source) -> AdvisorComment:
+    c = replace(_comment(session_id, key), created_at=datetime(2026, 12, 1, tzinfo=UTC) + timedelta(minutes=minutes),
+                **source)
+    assert await store.add_advisor_comment(c, source_text=source.get("quote") and NOTES)
+    if relevant is not None:
+        assert await store.set_advisor_relevance(session_id, c.id, relevant)
+    return c
+
+
+async def test_b2_clear_feedback(tmp_path) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await _answered(store, a.id, "question:1", True, 1)
+    await _answered(store, a.id, "question:2", False, 2)
+    await _answered(store, b.id, "question:3", True, 3)
+    await _answered(store, b.id, "question:4", None, 4)
+    assert await store.clear_advisor_feedback() == 3
+    assert await store.list_advisor_feedback() == []
+    assert await _count(store) == 4  # os comentários ficam
+    assert await store.clear_advisor_feedback() == 0
+
+
+async def test_b2_list_feedback_order_limit_trash(tmp_path) -> None:
+    store = await _store(tmp_path)
+    own, other, src = await _session(store, "Own"), await _session(store, "Other"), await _session(store, "Src")
+    await _minutes(store, src.id)
+    old = await _answered(store, own.id, "question:1", True, 1)
+    await _answered(store, own.id, "question:2", None, 2)  # sem resposta: nunca volta
+    mid = await _answered(store, other.id, "question:3", False, 3)
+    cited = await _answered(store, own.id, "recall:4", False, 4, source_kind="decision", source_session_id=src.id,
+                            quote="Entrega da proposta no dia 15")
+    ids = lambda rows: [c.id for c in rows]  # noqa: E731
+    assert ids(await store.list_advisor_feedback()) == [cited.id, mid.id, old.id]
+    assert ids(await store.list_advisor_feedback(limit=2)) == [cited.id, mid.id]
+    assert (await store.list_advisor_feedback())[0].relevant is False
+
+    await store.set_session_deleted(other.id, datetime.now(tz=UTC))  # própria reunião na lixeira
+    assert ids(await store.list_advisor_feedback()) == [cited.id, old.id]
+    await store.set_session_deleted(other.id, None)
+    assert ids(await store.list_advisor_feedback()) == [cited.id, mid.id, old.id]
+
+    await store.set_session_deleted(src.id, datetime.now(tz=UTC))  # reunião citada na lixeira
+    assert ids(await store.list_advisor_feedback()) == [mid.id, old.id]
+    await store.set_session_deleted(src.id, None)
+    assert ids(await store.list_advisor_feedback()) == [cited.id, mid.id, old.id]
+
+
+async def test_b2_participant_ids_by_session(tmp_path, monkeypatch) -> None:
+    import inspect
+
+    store = await _store(tmp_path)
+    a, b, voiced = await _session(store, "A"), await _session(store, "B"), await _session(store, "Voz")
+    await store.set_session_participants(a.id, ["p1", "p2"])
+    await store.set_session_participants(b.id, ["p2"])
+    # Fala com rótulo de voz e sem linha em session_participants: não vira chave.
+    await _segment(store, voiced.id, "Bom dia a todos")
+
+    statements: list[str] = []
+    real = aiosqlite.Connection.execute
+
+    async def spy(self, sql, *args, **kwargs):
+        if "session_participants" in sql:
+            statements.append(sql)
+        return await real(self, sql, *args, **kwargs)
+
+    monkeypatch.setattr(aiosqlite.Connection, "execute", spy)
+    assert await store.participant_ids_by_session([a.id, b.id, "zz", voiced.id]) == {
+        a.id: {"p1", "p2"}, b.id: {"p2"}}
+    assert len(statements) == 1
+    assert await store.participant_ids_by_session(["x' OR '1'='1"]) == {}
+    assert await store.participant_ids_by_session([]) == {}
+
+    ids = [f"s{i}" for i in range(1200)]
+    with sqlite3.connect(store._path) as db:
+        db.executemany("INSERT INTO session_participants (session_id, person_id) VALUES (?, ?)",
+                       [(sid, f"p{i % 5}") for i, sid in enumerate(ids) if i % 7 == 0])
+        single = {}
+        for sid in ids:
+            found = {row[0] for row in db.execute(
+                "SELECT person_id FROM session_participants WHERE session_id = ?", (sid,))}
+            if found:
+                single[sid] = found
+    statements.clear()
+    assert await store.participant_ids_by_session(ids) == single
+    assert len(statements) == 3
+
+    body = inspect.getsource(SqliteStore.participant_ids_by_session)
+    assert not any(word in body for word in ("people", "speaker", "voice"))
