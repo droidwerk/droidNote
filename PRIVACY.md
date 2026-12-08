@@ -27,7 +27,7 @@ DroidNote runs on your computer. This page says what stays on it, what leaves, w
 **Advisor.** It is off by default and works only with the OpenAI engine. With it on, during the meeting, these also go to OpenAI:
 
 - the last minutes of the conversation text (up to 4), without saying who spoke, the meeting title and up to 3 suggestions it already showed in this meeting;
-- up to 3 lines of earlier meetings on the same subject, also of meetings recorded with local models;
+- up to 3 lines of earlier meetings that may be on the same subject, also of meetings recorded with local models;
 - questions left unanswered in the conversation, whole, with the text of your Advisor instructions.
 
 In the first two items, names from your people list are replaced by [name]. A question that names someone from the list is not sent. A name that is not in the list may go along. Lines with words about health, religion, politics, trade unions or sex life are stopped by a word list. The list does not catch everything.

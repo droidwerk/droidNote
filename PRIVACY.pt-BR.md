@@ -27,7 +27,7 @@ O DroidNote roda no seu computador. Esta página diz o que fica nele, o que sai,
 **Conselheiro.** Vem desligado e só funciona com o motor OpenAI. Com ele ligado, durante a reunião, também vão para a OpenAI:
 
 - os últimos minutos do texto da conversa (até 4), sem dizer quem falou, o título da reunião e até 3 sugestões que ele já mostrou nesta reunião;
-- até 3 linhas de reuniões anteriores sobre o mesmo assunto, inclusive de reuniões gravadas com modelos locais;
+- até 3 linhas de reuniões anteriores que podem ser do mesmo assunto, inclusive de reuniões gravadas com modelos locais;
 - perguntas que ficaram sem resposta na conversa, inteiras, com o texto das suas instruções do Conselheiro.
 
 Nos dois primeiros itens, nomes do seu cadastro de pessoas são trocados por [nome]. Uma pergunta que cita alguém do cadastro não é enviada. Um nome que não está no cadastro pode ir junto. Linhas com palavras de saúde, religião, política, sindicato ou vida sexual são barradas por uma lista de palavras. A lista não pega tudo.
