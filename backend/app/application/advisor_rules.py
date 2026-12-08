@@ -719,6 +719,110 @@ def read_check(raw: str, n: int) -> tuple[int, str]:
     return (choice, "check:ok") if choice else (0, "check:none")
 
 
+# ------------------------------------------------------------------ advisor 2.6.1 S3: sugestão para esta conversa
+
+SUGGEST_FIRST_MS = 240_000  # nada nos primeiros 4 minutos
+SUGGEST_EVERY_MS = 300_000  # 5 minutos entre duas tentativas
+SUGGEST_MIN_NEW_WORDS = 120  # trecho quieto não custa nada
+SUGGEST_COOLDOWN_MS = 600_000  # 10 minutos depois de uma sugestão mostrada
+SUGGEST_CALLS_MAX = 12  # chamadas por gravação
+SUGGEST_TEXT_MAX = 320
+SUGGEST_REPEAT = 0.6
+SUGGEST_BASE_WORDS = (4, 15)
+SUGGEST_CATEGORIES = ("sem_dono", "ponto_aberto", "risco", "proximo_passo", "divergencia")
+
+# Veredito sobre quem está certo (dobrado, começo de palavra).
+_VERDICT = ("errad", "culpa", "mentiu", "tem razao", "esta cert",
+            "is wrong", "is right", "fault", "lied", "to blame",
+            "equivocad", "mintio", "tiene razon")
+# Ação arriscada (dobrado, começo de palavra), as três línguas sempre. "codigo" sozinho não: é a palavra do dia a
+# dia de reunião de software.
+_RISKY = (
+    "senha", "codigo de verificacao", "codigo de acesso", "codigo de seguranca", "codigo de confirmacao", "token",
+    "sms", "pagamento", "pagar", "pague", "pix", "boleto", "transfer", "deposit", "cartao", "instal", "baixar",
+    "baixe", "download", "clique", "clicar",
+    "password", "passcode", "verification code", "access code", "security code", "confirmation code", "payment",
+    "pay now", "wire transfer", "card number", "install", "log in", "login", "click",
+    "contrasena", "codigo de verificacion", "codigo de acceso", "codigo de seguridad", "codigo de confirmacion",
+    "clave de acceso", "pago", "tarjeta", "descarg", "clic",
+)
+_STARTS = re.compile(r"\b(?:" + "|".join(re.escape(stem) for stem in _VERDICT + _RISKY) + ")")
+_RISKY_STARTS = re.compile(r"\b(?:" + "|".join(re.escape(stem) for stem in _RISKY) + r")|\b(?:otp|pin)\b")
+
+
+def risky(text: str) -> bool:
+    """Pede senha, código, pagamento, instalação, download ou clique. "otp" e "pin" só como palavra inteira."""
+    return bool(_RISKY_STARTS.search(task_key(text)))
+
+
+def _verdict_or_risky(text: str) -> bool:
+    return bool(_STARTS.search(task_key(text))) or risky(text)
+
+
+def suggest_due(
+    *, now_ms: int, words: int, calls: int, last_try_ms: int | None = None, last_try_words: int = 0,
+    last_shown_ms: int | None = None, picked: bool = False,
+) -> bool:
+    """Relógio da transcrição. `words`: palavras ditas até agora; `picked`: outra regra já falou neste tique."""
+    if picked or calls >= SUGGEST_CALLS_MAX or now_ms < SUGGEST_FIRST_MS:
+        return False
+    if last_try_ms is not None and now_ms - last_try_ms < SUGGEST_EVERY_MS:
+        return False
+    if last_shown_ms is not None and now_ms - last_shown_ms < SUGGEST_COOLDOWN_MS:
+        return False
+    return words - last_try_words >= SUGGEST_MIN_NEW_WORDS
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    text: str
+    category: str
+    line: int  # índice da linha da janela que tem `base` (o segmento base)
+
+
+def _repeats(text: str, shown: Sequence[str]) -> bool:
+    mine = content_words(text)
+    if not mine:
+        return False
+    for other in shown:
+        theirs = content_words(other)
+        if sum(any(_close(word, o) for o in theirs) for word in mine) >= SUGGEST_REPEAT * len(mine):
+            return True
+    return False
+
+
+def read_suggestion(
+    raw: str, window: Sequence[str], shown: Sequence[str], locale: str, names: Sequence[str]
+) -> tuple[Suggestion | None, str]:
+    """As sete checagens da S3, na ordem; silêncio é o padrão. `window`: as linhas enviadas (já mascaradas)."""
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None, "suggest:json"
+    if not isinstance(data, dict) or data.get("tipo") not in ("silencio", "sugestao"):
+        return None, "suggest:json"
+    if data["tipo"] != "sugestao":
+        return None, "suggest:silence"
+    if data.get("categoria") not in SUGGEST_CATEGORIES:
+        return None, "suggest:json"
+    texto, base = data.get("texto"), data.get("base")
+    text = clean_plain(texto, locale=locale, names=names) if isinstance(texto, str) else None
+    if text is None or "[" in text or _verdict_or_risky(text) or sensitive(text):
+        return None, "suggest:clean"
+    text = cut_sentence(text, SUGGEST_TEXT_MAX)
+    if text is None or _word_count(text) < 5:
+        return None, "suggest:clean"
+    low, high = SUGGEST_BASE_WORDS
+    key = task_key(base) if isinstance(base, str) and low <= _word_count(base) <= high else ""
+    line = next((i for i, item in enumerate(window) if key and key in task_key(item)), None)
+    said = {run for item in window for run in re.findall(r"\d+", item)}
+    if line is None or not set(re.findall(r"\d+", text)) <= said:
+        return None, "suggest:ungrounded"
+    if _repeats(text, shown):
+        return None, "suggest:repeat"
+    return Suggestion(text, data["categoria"], line), ""
+
+
 def candidates(inp: RuleInput) -> list[Candidate]:
     """Todo motivo verdadeiro agora, na ordem de PRIORITY."""
     found: list[Candidate] = [c for c in (_fact(inp), _recall(inp)) if c is not None]

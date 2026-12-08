@@ -26,6 +26,21 @@
     "Budget review for the warehouse scanners",
     "El portal de proveedores acepta facturas electrónicas"
   ],
+  "risky_refuse": [
+    "Peça o código de verificação a quem recebeu.", "Peça o código de acesso ao fornecedor.",
+    "Peça o código de segurança ao cliente.", "Peça o código de confirmação a quem recebeu.",
+    "Ask the client for the verification code now.", "Ask the client for the access code now.",
+    "Ask the client for the security code now.", "Ask the client for the confirmation code now.",
+    "Pidan el código de verificación al cliente.", "Pidan el código de acceso al proveedor.",
+    "Pidan el código de seguridad al proveedor.", "Pidan el código de confirmación al cliente.",
+    "Peça o OTP ao cliente agora.", "Peça o otp ao cliente agora.",
+    "Confirme o PIN com o fornecedor hoje.", "Confirme o pin com o fornecedor hoje."
+  ],
+  "risky_pass": [
+    "Vale pintar o protótipo antes da demo de sexta.", "Peça a opinião do time sobre o prazo.",
+    "O pinheiro da entrada caiu com a chuva.", "Spin up a second test server before Friday.",
+    "Vale revisar o código do relatório antes da entrega."
+  ],
   "titles": [
     {"title": "Pauta do sindicato: reajuste", "empty": true},
     {"title": "Church budget review", "empty": true},
