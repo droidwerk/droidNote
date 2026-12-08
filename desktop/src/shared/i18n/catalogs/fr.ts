@@ -743,7 +743,7 @@ export const fr: Messages = {
     controlTitle: "Traitement sous votre contrôle",
     controlBody: "Pas de compte obligatoire, pas de bot invité dans Meet, Teams ou Zoom.",
     controlHint:
-      "En mode Modèles locaux, l’audio et le texte ne quittent pas la machine. Avec l’API OpenAI activée, l’audio de transcription, les extraits de transcription utilisés dans les notes, dans la vérification des tâches et dans le Chat (y compris les noms des intervenants) et le texte des tâches ouvertes des conversations précédentes, avec le nom du responsable, vont vers OpenAI, hors du Brésil, même si le WAV n’est pas enregistré. Avec le Conseiller activé, vont aussi vers OpenAI, pendant la réunion, les dernières minutes du texte de la conversation, quelques lignes de réunions précédentes (y compris de celles enregistrées avec des modèles locaux) et les questions auxquelles il répond ou qu’il recherche.",
+      "En mode Modèles locaux, l’audio et le texte ne quittent pas la machine. Avec l’API OpenAI activée, ceci part vers OpenAI, hors du Brésil : l’audio de la transcription, même si le WAV n’est pas enregistré ; des extraits de transcriptions et de comptes rendus de cette réunion et d’autres, avec les noms des personnes qui parlent, le titre et la date ; les tâches ouvertes, avec le nom du responsable ; vos notes et ce que vous écrivez dans le Chat ; des extraits des documents que vous avez joints ; le titre et les thèmes de la carte mentale, quand vous demandez de la réorganiser ; et des noms de votre liste de personnes, quand l’app utilise le texte pour savoir qui a parlé. Avec le Conseiller activé, ceci part aussi, pendant la réunion : les dernières minutes du texte de la conversation, sans dire qui a parlé ; le titre de la réunion ; jusqu’à 3 suggestions qu’il a déjà montrées dans cette réunion ; quelques lignes de réunions précédentes ; et les questions auxquelles il répond ou qu’il recherche, avec vos instructions au Conseiller quand il répond sans recherche. Dans le Conseiller, les noms de votre liste de personnes sont remplacés par [nom] ou bloquent l’envoi ; un nom absent de la liste peut partir avec. Les autres réunions et les réunions précédentes comprennent aussi celles enregistrées avec des modèles locaux.",
     updatesTitle: "Mises à jour et données",
     updatesBody:
       "DroidNote prévient s’il y a une nouvelle version. Installez-la par-dessus l’actuelle. Notes, enregistrements et modèles restent dans %APPDATA%\\DroidNote. La mise à jour n’est pas automatique.",
@@ -756,10 +756,10 @@ export const fr: Messages = {
       "DroidNote capture l’audio sur cet ordinateur, le transcrit et génère des notes. Il n’y a pas de compte obligatoire ni de bot invité dans Meet, Teams ou Zoom. La clé API, si vous en utilisez une, reste uniquement sur cette machine.",
     localTitle: "Mode Modèles locaux",
     localBody:
-      "L’audio, la transcription et les notes restent sur cet ordinateur. Le fichier WAV est facultatif et peut être désactivé dans Préférences. Si vous activez ensuite l’API OpenAI et le Conseiller, des lignes de ces réunions peuvent être envoyées à OpenAI.",
+      "L’audio, la transcription et les notes restent sur cet ordinateur. Le fichier WAV est facultatif et peut être désactivé dans Préférences. Si vous activez plus tard l’API OpenAI, des textes de ces réunions peuvent partir vers OpenAI quand l’app les consulte : dans le Chat, dans le compte rendu, dans la vérification des tâches et, avec le Conseiller activé, comme lignes de réunions précédentes.",
     openaiTitle: "Mode API OpenAI",
     openaiBody:
-      "Si vous activez l’API OpenAI, l’audio de transcription, les extraits de transcription utilisés dans les notes, dans la vérification des tâches et dans le Chat (y compris les noms des intervenants) et le texte des tâches ouvertes des conversations précédentes, avec le nom du responsable, quittent cet ordinateur vers OpenAI, hors du Brésil. Avec le Conseiller activé, vont aussi vers OpenAI, pendant la réunion, les dernières minutes du texte de la conversation, quelques lignes de réunions précédentes (y compris de celles enregistrées avec des modèles locaux) et les questions auxquelles il répond ou qu’il recherche. DroidNote n’est pas le fournisseur du modèle. La politique de confidentialité et les conditions d’OpenAI s’appliquent.",
+      "Si vous activez l’API OpenAI, ceci quitte cet ordinateur et part vers OpenAI, hors du Brésil : l’audio de la transcription, même si le WAV n’est pas enregistré ; des extraits de transcriptions et de comptes rendus de cette réunion et d’autres, avec les noms des personnes qui parlent, le titre et la date ; les tâches ouvertes, avec le nom du responsable ; vos notes et ce que vous écrivez dans le Chat ; des extraits des documents que vous avez joints ; le titre et les thèmes de la carte mentale, quand vous demandez de la réorganiser ; et des noms de votre liste de personnes, quand l’app utilise le texte pour savoir qui a parlé. Avec le Conseiller activé, ceci part aussi, pendant la réunion : les dernières minutes du texte de la conversation, sans dire qui a parlé ; le titre de la réunion ; jusqu’à 3 suggestions qu’il a déjà montrées dans cette réunion ; quelques lignes de réunions précédentes ; et les questions auxquelles il répond ou qu’il recherche, avec vos instructions au Conseiller quand il répond sans recherche. Dans le Conseiller, les noms de votre liste de personnes sont remplacés par [nom] ou bloquent l’envoi ; un nom absent de la liste peut partir avec. Les autres réunions et les réunions précédentes comprennent aussi celles enregistrées avec des modèles locaux. DroidNote n’est pas le fournisseur du modèle. La politique de confidentialité et les conditions d’OpenAI s’appliquent. Supprimer quelque chose dans DroidNote ne supprime pas ce qui a déjà été envoyé.",
     createKey: "Comment créer la clé",
     openaiPrivacy: "Confidentialité OpenAI",
     thirdTitle: "Capture et tiers",
@@ -1171,7 +1171,7 @@ export const fr: Messages = {
   },
   advisor: {
     name: "Conseiller",
-    lead: "Des commentaires courts sur la conversation, pendant l’enregistrement. Il rappelle ce qui a déjà été traité dans d’autres réunions, quand le sujet est le même, montre d’où cela vient et suggère quoi faire à partir de la conversation. Il fonctionne avec le moteur OpenAI : pendant la réunion, il envoie à OpenAI, hors du Brésil, les dernières minutes du texte de la conversation et quelques lignes de réunions précédentes, y compris de celles enregistrées avec des modèles locaux. Les noms de votre liste de personnes sont remplacés par [nom] ; un nom absent de la liste peut partir avec. Prévenez d’abord les participants : l’avis se trouve dans Préférences, Réunions. Il a été conçu pour ne pas écrire sur les personnes et ne lit ni les émotions ni le ton de voix ; il peut montrer un passage de vos réunions tel qu’il a été enregistré.",
+    lead: "Des commentaires courts sur la conversation, pendant l’enregistrement. Il rappelle ce qui a déjà été traité dans d’autres réunions, quand le sujet est le même, montre d’où cela vient et suggère quoi faire à partir de la conversation. Il fonctionne avec le moteur OpenAI : pendant la réunion, il envoie à OpenAI, hors du Brésil, les dernières minutes du texte de la conversation, sans dire qui a parlé, le titre de la réunion, jusqu’à 3 suggestions qu’il a déjà montrées dans cette réunion et quelques lignes de réunions précédentes, y compris de celles enregistrées avec des modèles locaux. Les noms de votre liste de personnes sont remplacés par [nom] ; un nom absent de la liste peut partir avec. Prévenez d’abord les participants : l’avis se trouve dans Préférences, Réunions. Il a été conçu pour ne pas écrire sur les personnes et ne lit ni les émotions ni le ton de voix ; il peut montrer un passage de vos réunions tel qu’il a été enregistré.",
     modeLabel: "Comment il travaille",
     mode_off: "Désactivé",
     mode_ask: "Seulement quand je l'appelle",
@@ -1181,7 +1181,6 @@ export const fr: Messages = {
     modeHint_ask: "Reste silencieux. Vous ouvrez le Conseiller et posez une question quand vous voulez.",
     modeHint_auto: "Affiche le nouveau commentaire dans la barre du Conseiller, en bas de l’écran d’enregistrement, et dans la bulle. Si DroidNote est derrière une autre fenêtre, réduisez-le pour le voir dans la bulle. Si vous partagez votre écran, les autres peuvent voir le commentaire. Les suggestions pour cette conversation n’apparaissent que dans la fenêtre principale.",
     modeHint_quiet: "N'affiche aucun message. Note les commentaires, que vous lisez ensuite avec la réunion.",
-    heavy: "Sur cet ordinateur, poser une question au Conseiller pendant l'enregistrement utilise le modèle d'IA local et peut ralentir la transcription.",
     noticeHint: "Avec le Conseiller activé, l'avis d'enregistrement reçoit cette phrase : « {line} »",
     offLine: "Commentaires du Conseiller désactivés",
     openSettings: "Ouvrir les réglages du Conseiller",
@@ -1196,7 +1195,6 @@ export const fr: Messages = {
     dismiss: "Ignorer",
     goTo: "Aller au passage",
     openSource: "Ouvrir la réunion",
-    openSourceNamed: "Ouvrir la réunion {title}",
     capsuleOther: "Une autre réunion contient une note à ce sujet.",
     checkNow: "Quelque chose à noter maintenant ?",
     nothingNow: "Rien à noter pour l’instant.",
@@ -1213,8 +1211,6 @@ export const fr: Messages = {
     kind_fact: "Fait différent de ce qui est enregistré",
     kind_outside: "Réponse à une question restée sans réponse",
     recordLangs: "Fonctionne pour les conversations en portugais, en anglais et en espagnol.",
-    limitsLabel: "Limites par réunion",
-    maxLabel: "Nombre maximal de commentaires",
     balloonLabel: "Durée d’affichage du nouveau commentaire",
     balloonSeconds: "{seconds} secondes",
     balloonStay: "Jusqu’à ce que je la ferme",
@@ -1222,13 +1218,8 @@ export const fr: Messages = {
     sourceWebOpen: "Ouvrir la source {host} dans le navigateur",
     webLabel: "Rechercher sur internet",
     webHint: "Quand une question reste sans réponse, le Conseiller fait une recherche sur internet via OpenAI et montre la source. Pour la recherche, seule la question est envoyée. Les noms enregistrés sont bloqués ; un nom absent de votre liste de personnes peut partir avec. La question part entière, telle qu’elle a été dite : DroidNote ne sait pas si le sujet est interne, et un nom d’entreprise, de client ou de projet peut partir avec. Prévenez d’abord les participants : l’avis se trouve dans Préférences, Réunions. Environ US$ 0,02 par recherche sur votre compte OpenAI, texte des pages lues compris, jusqu’à {session} recherches par réunion et {max} par jour.",
-    webLocal: "Disponible seulement avec le moteur OpenAI, choisi dans l’onglet Transcription.",
-    webCost: "Environ US$ 0,02 par recherche.",
     outsideWeb: "Avec « Rechercher sur internet » activé, la réponse vient d’une recherche, avec la source.",
     outsideCloud: "La réponse vient du modèle d’OpenAI, sans recherche sur internet. Vos instructions au Conseiller accompagnent la question.",
-    outsideNoKey: "Pour répondre avec le moteur OpenAI, enregistrez la clé et acceptez l’avis dans l’onglet Transcription.",
-    outsideLocal: "La réponse vient du modèle d’IA de cet ordinateur.",
-    outsideWeak: "Sur cet ordinateur la réponse reste désactivée, pour ne pas ralentir la transcription.",
     outsideLang: "La réponse ne fonctionne pas encore dans cette langue.",
     instructionsLabel: "Vos instructions",
     instructionsPlaceholder: "Ex. : répondez en termes simples, sans jargon.",
@@ -1442,7 +1433,7 @@ export const fr: Messages = {
       advisor: "Conseiller : des commentaires courts pendant l’enregistrement, comme une question restée sans réponse ou un sujet déjà traité dans une autre réunion. Il est désactivé au départ. Activez-le dans Préférences, Conseiller. Il fonctionne avec le moteur OpenAI.",
       advisorBar: "Le Conseiller se trouve maintenant dans une barre en bas de l’écran d’enregistrement, sans rien couvrir, et montre le texte entier de chaque commentaire. Après la réunion, l’onglet Conseiller propose une frise chronologique et un commentaire à la fois.",
       advisorRelevant: "« Commentaire pertinent ? » Après la réunion, répondez Oui ou Non sur chaque commentaire. Avec un Non, le Conseiller évite les commentaires semblables dans les prochaines réunions.",
-      advisorSuggest: "Le Conseiller ne rappelle une autre réunion que si le sujet est le même, et il suggère maintenant aussi quoi faire à partir de la conversation en cours. Pour cela, quand il est activé, les dernières minutes du texte de la conversation et quelques lignes de réunions précédentes vont vers OpenAI, hors du Brésil, pendant la réunion. Pour le désactiver : Préférences, Conseiller.",
+      advisorSuggest: "Le Conseiller ne rappelle une autre réunion que si le sujet est le même, et il suggère maintenant aussi quoi faire à partir de la conversation en cours. Pour cela, quand il est activé, les dernières minutes du texte de la conversation, le titre de la réunion et quelques lignes de réunions précédentes, y compris de celles enregistrées avec des modèles locaux, partent vers OpenAI, hors du Brésil, pendant la réunion. Pour le désactiver : Préférences, Conseiller.",
     },
   },
   tour: {
@@ -1617,11 +1608,11 @@ export const fr: Messages = {
     faq: {
       advisor: {
         q: "Qu'est-ce que le Conseiller ?",
-        a: "Il suit le texte de la conversation et fait des commentaires courts, comme une question restée sans réponse.\nIl rappelle aussi ce qui a été dit dans d'autres réunions et montre de quelle réunion cela vient. Avec le moteur local, tout reste sur votre ordinateur. Avec le moteur OpenAI, des extraits de la conversation passent par le service cloud d'OpenAI. Il fonctionne pour les conversations en portugais, en anglais et en espagnol.\nIl est désactivé par défaut. Activez-le dans Préférences, onglet Conseiller.\nIl ne parle que de la conversation. Il ne sert pas à évaluer des personnes, comme lors d'un entretien d'embauche ou d'une évaluation de performance.",
+        a: "Il suit le texte de la conversation et fait des commentaires courts, comme une question restée sans réponse.\nIl rappelle aussi ce qui a déjà été dit dans d’autres réunions, montre de quelle réunion cela vient et suggère quoi faire à partir de la conversation. Il fonctionne seulement avec le moteur OpenAI : pendant la réunion, des extraits de cette conversation et de réunions précédentes, y compris de celles enregistrées avec des modèles locaux, partent vers OpenAI, hors du Brésil. La liste complète se trouve dans la Politique d’utilisation et de confidentialité. Il fonctionne dans les conversations en portugais, en anglais et en espagnol.\nIl est désactivé au départ. Activez-le dans Préférences, onglet Conseiller.\nIl parle seulement de la conversation. Il n’est pas fait pour évaluer des personnes, comme lors d’un entretien d’embauche ou d’une évaluation de performance.",
       },
       advisorWeb: {
         q: "Le Conseiller répond-il aux questions ?",
-        a: "Quand une question reste sans réponse pendant l’appel, le Conseiller peut répondre avec le modèle d’IA que vous utilisez déjà : celui de cet ordinateur ou celui d’OpenAI.\nAvec le moteur OpenAI, vous pouvez activer « Rechercher sur internet ». Il fait alors une recherche et montre la source. C’est désactivé par défaut. Pour la recherche, seule la question est envoyée. Un nom absent de votre liste de personnes peut partir avec, alors prévenez d’abord les participants.\nChaque recherche coûte environ US$ 0,02 sur votre compte OpenAI, avec une limite par réunion et par jour.\nComme tout commentaire automatique, la réponse peut se tromper.",
+        a: "Quand une question reste sans réponse pendant l’appel, le Conseiller peut répondre avec le modèle d’OpenAI. La question part entière, avec vos instructions au Conseiller.\nVous pouvez aussi activer « Rechercher sur internet ». Il recherche alors et montre la source. C’est désactivé au départ. Pour la recherche, seule la question est envoyée. Les noms de votre liste de personnes bloquent l’envoi ; un nom absent de la liste peut partir avec, tout comme un nom d’entreprise, de client ou de projet. Prévenez d’abord les participants.\nChaque recherche coûte environ 0,02 US$ sur votre compte OpenAI, avec une limite par réunion et par jour.\nComme tout commentaire automatique, la réponse peut se tromper.",
       },
       winWarning: {
         q: "Windows signale que l'app peut être dangereuse. Est-elle sûre ?",

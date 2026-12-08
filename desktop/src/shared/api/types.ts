@@ -366,11 +366,8 @@ export interface Settings {
   advisor_mode?: "off" | "ask" | "auto" | "quiet";
   /** Pode comentar? Lido por availableFrom: ausente ou desconhecido vale "needs_openai". */
   advisor_available?: AdvisorAvailable;
-  /** Modelo local ao lado da transcrição pesa neste PC (só leitura). */
-  advisor_heavy?: boolean;
   /** Tipos de comentário ligados; ausente vale task, time e question. */
   advisor_kinds?: AdvisorKind[];
-  advisor_max?: 3 | 6 | 10;
   /** Segundos do balão; 0 = até fechar. */
   advisor_balloon_s?: 0 | 10 | 15 | 30;
   /** "Pesquisar na internet": só vale com o motor da OpenAI. */

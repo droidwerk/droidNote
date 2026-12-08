@@ -2,9 +2,10 @@
 import type { AdvisorAvailable, AdvisorComment, AdvisorKind, AdvisorSource, AdvisorStatus } from "../../shared/api/types";
 import type { TranslateFn } from "../../shared/i18n/I18nProvider";
 import type { MessagePath } from "../../shared/i18n/types";
+import type { IconName } from "../../shared/ui/Icon";
 
 export type AdvisorMode = "off" | "ask" | "auto" | "quiet";
-export type NoticeKey = "consent.advisor" | "consent.advisorCloud" | "consent.advisorCloudWeb";
+export type NoticeKey = "consent.advisorCloud" | "consent.advisorCloudWeb";
 
 const MODES: readonly AdvisorMode[] = ["off", "ask", "auto", "quiet"];
 
@@ -49,30 +50,13 @@ export function noticeKey(mode: AdvisorMode, available: unknown, web = false): N
 /** Línguas em que o modelo responde (MODEL_LANGS do backend). */
 const MODEL_LANGS: readonly string[] = ["pt", "en", "es"];
 
-export type OutsideNote =
-  | "advisor.outsideLang"
-  | "advisor.outsideNoKey"
-  | "advisor.outsideWeb"
-  | "advisor.outsideCloud"
-  | "advisor.outsideLocal"
-  | "advisor.outsideWeak";
+export type OutsideNote = "advisor.outsideLang" | "advisor.outsideWeb" | "advisor.outsideCloud";
 
 /** Gêmea de outside_path: uma linha sob o tipo "resposta de fora" dizendo de onde a resposta vem.
- *  `cloudOk` = chave guardada e aviso da OpenAI aceito. */
-export function outsideNote(input: { provider: string | null | undefined; cloudOk: boolean; web: boolean; heavy: boolean; lang: string }): OutsideNote {
+ *  Só roda com a OpenAI (disponibilidade "ok"): fora da língua, pela pesquisa ou pelo modelo. */
+export function outsideNote(input: { web: boolean; lang: string }): OutsideNote {
   if (!MODEL_LANGS.includes(input.lang)) return "advisor.outsideLang";
-  if (input.provider === "openai") {
-    if (!input.cloudOk) return "advisor.outsideNoKey";
-    return input.web ? "advisor.outsideWeb" : "advisor.outsideCloud";
-  }
-  return input.heavy ? "advisor.outsideWeak" : "advisor.outsideLocal";
-}
-
-/** "Pesquisar na internet": só com o motor da OpenAI, chave guardada e aviso aceito (`cloudOk`).
- *  Fora disso fica visível, desativado, com o motivo. */
-export function webSwitch(provider: string | null | undefined, cloudOk: boolean): "local" | "noKey" | "ready" {
-  if (provider !== "openai") return "local";
-  return cloudOk ? "ready" : "noKey";
+  return input.web ? "advisor.outsideWeb" : "advisor.outsideCloud";
 }
 
 /** Antes da S2 "Comenta sozinho" e "Só anota" ainda não fazem nada: aparecem como "Só quando eu chamar". */
@@ -105,7 +89,7 @@ export const DEFAULT_KINDS: readonly AdvisorKind[] = ["task", "time", "question"
 export const ANSWER_KINDS: readonly string[] = ["recall", "fact", "outside", "suggestion"];
 
 /** Ícone (nome de Icon.tsx) e cor (token) de cada tipo; tipo desconhecido = o da pergunta, cor neutra. */
-const KIND_META: Record<AdvisorKind, { icon: string; color: string }> = {
+const KIND_META: Record<AdvisorKind, { icon: IconName; color: string }> = {
   task: { icon: "tasks", color: "--ok" },
   time: { icon: "clock", color: "--accent-text" },
   question: { icon: "help", color: "--warn" },
@@ -116,7 +100,7 @@ const KIND_META: Record<AdvisorKind, { icon: string; color: string }> = {
   suggestion: { icon: "spark", color: "--accent-text" },
 };
 
-export function kindMeta(kind: string): { icon: string; color: string } {
+export function kindMeta(kind: string): { icon: IconName; color: string } {
   return Object.prototype.hasOwnProperty.call(KIND_META, kind) ? KIND_META[kind as AdvisorKind] : { icon: "help", color: "--text-soft" };
 }
 
@@ -284,16 +268,6 @@ export function sourceLabel(title: string, dateText: string): string {
 /** Na bolha, trecho de outra reunião vira um aviso fixo (decisão do CEO de 2026-12-04): o texto só no painel. */
 export function capsuleText(comment: AdvisorComment, t: TranslateFn): string {
   return comment.source?.session_id ? t("advisor.capsuleOther") : comment.text;
-}
-
-export type BalloonAction = "goTo" | "openSource" | "sourceWeb" | "dismiss";
-
-/** Uma ação de fonte, nunca uma fileira: com fonte, "Ir para o trecho" fica só na lista. */
-export function balloonActions(comment: AdvisorComment, where: "main" | "capsule"): BalloonAction[] {
-  const source = comment.source;
-  if (source?.kind === "web") return ["sourceWeb", "dismiss"];
-  if (source?.session_id) return where === "main" ? ["openSource", "dismiss"] : ["dismiss"];
-  return where === "main" && comment.seek_ms !== null ? ["goTo", "dismiss"] : ["dismiss"];
 }
 
 /** Comentário vindo do WS: só a forma do backend; o resto é ignorado. */

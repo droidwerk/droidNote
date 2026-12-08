@@ -743,7 +743,7 @@ export const en: Messages = {
     controlTitle: "Processing under your control",
     controlBody: "No required account, no guest bot in Meet, Teams or Zoom.",
     controlHint:
-      "In Local models mode, audio and text never leave the machine. With the OpenAI API on, the transcription audio, transcript excerpts used in notes, in the task check and in Chat (including speaker names), and the text of open tasks from earlier conversations, with the owner's name, go to OpenAI, outside Brazil, even if the WAV is not saved. With the Advisor on, these also go to OpenAI, during the meeting: the last minutes of the conversation text, a few lines of earlier meetings (also of those recorded with local models) and the questions it answers or searches.",
+      "In Local models mode, audio and text never leave the machine. With the OpenAI API on, these go to OpenAI, outside Brazil: the transcription audio, even if the WAV is not saved; excerpts of transcripts and minutes of this and other meetings, with speaker names, title and date; open tasks, with the owner's name; the notes you type and what you write in Chat; excerpts of the documents you attached; the mind map title and topics, when you ask to reorganize it; and names from your people list, when the app uses the text to find out who spoke. With the Advisor on, these also go, during the meeting: the last minutes of the conversation text, without saying who spoke; the meeting title; up to 3 suggestions it already showed in this meeting; a few lines of earlier meetings; and the questions it answers or searches, with your Advisor instructions when it answers without searching. In the Advisor, names from your people list are replaced by [name] or stop the sending; a name that is not in the list may go along. Other meetings and earlier meetings also include those recorded with local models.",
     updatesTitle: "Updates and data",
     updatesBody:
       "DroidNote tells you when a new version is out. Install over the current one. Notes, recordings and models stay in %APPDATA%\\DroidNote. Updates are not automatic.",
@@ -756,10 +756,10 @@ export const en: Messages = {
       "DroidNote captures audio on this computer, transcribes it and generates notes. There is no required account and no guest bot in Meet, Teams or Zoom. The API key, if you use one, stays only on this machine.",
     localTitle: "Local models mode",
     localBody:
-      "Audio, transcript and notes stay on this computer. The WAV file is optional and can be turned off in Preferences. If you later turn on the OpenAI API and the Advisor, lines of these meetings may be sent to OpenAI.",
+      "Audio, transcript and notes stay on this computer. The WAV file is optional and can be turned off in Preferences. If you later turn on the OpenAI API, text of these meetings may go to OpenAI when the app looks it up: in Chat, in the minutes, in the task check and, with the Advisor on, as lines of earlier meetings.",
     openaiTitle: "OpenAI API mode",
     openaiBody:
-      "If you turn on the OpenAI API, the transcription audio, transcript excerpts used in notes, in the task check and in Chat (including speaker names), and the text of open tasks from earlier conversations, with the owner's name, leave this computer and go to OpenAI, outside Brazil. With the Advisor on, these also go to OpenAI, during the meeting: the last minutes of the conversation text, a few lines of earlier meetings (also of those recorded with local models) and the questions it answers or searches. DroidNote is not the model provider. OpenAI's privacy policy and terms apply.",
+      "If you turn on the OpenAI API, these leave this computer and go to OpenAI, outside Brazil: the transcription audio, even if the WAV is not saved; excerpts of transcripts and minutes of this and other meetings, with speaker names, title and date; open tasks, with the owner's name; the notes you type and what you write in Chat; excerpts of the documents you attached; the mind map title and topics, when you ask to reorganize it; and names from your people list, when the app uses the text to find out who spoke. With the Advisor on, these also go, during the meeting: the last minutes of the conversation text, without saying who spoke; the meeting title; up to 3 suggestions it already showed in this meeting; a few lines of earlier meetings; and the questions it answers or searches, with your Advisor instructions when it answers without searching. In the Advisor, names from your people list are replaced by [name] or stop the sending; a name that is not in the list may go along. Other meetings and earlier meetings also include those recorded with local models. DroidNote is not the model provider. OpenAI's privacy policy and terms apply. Deleting something in DroidNote does not delete what was already sent.",
     createKey: "How to create the key",
     openaiPrivacy: "OpenAI privacy",
     thirdTitle: "Capture and third parties",
@@ -1171,7 +1171,7 @@ export const en: Messages = {
   },
   advisor: {
     name: "Advisor",
-    lead: "Short comments about the conversation, during the recording. It recalls what was already covered in other meetings, when the subject is the same, shows where it came from and suggests what to do based on the conversation. It works with the OpenAI engine: during the meeting, it sends to OpenAI, outside Brazil, the last minutes of the conversation text and a few lines of earlier meetings, also of those recorded with local models. Names from your people list are replaced by [name]; a name that is not in the list may go along. Warn the participants first: the notice is in Preferences, Meetings. It was made not to write about people and it does not read emotion or tone of voice; it can show a passage of your meetings as it was recorded.",
+    lead: "Short comments about the conversation, during the recording. It recalls what was already covered in other meetings, when the subject is the same, shows where it came from and suggests what to do based on the conversation. It works with the OpenAI engine: during the meeting, it sends to OpenAI, outside Brazil, the last minutes of the conversation text, without saying who spoke, the meeting title, up to 3 suggestions it already showed in this meeting and a few lines of earlier meetings, also of those recorded with local models. Names from your people list are replaced by [name]; a name that is not in the list may go along. Warn the participants first: the notice is in Preferences, Meetings. It was made not to write about people and it does not read emotion or tone of voice; it can show a passage of your meetings as it was recorded.",
     modeLabel: "How it works",
     mode_off: "Off",
     mode_ask: "Only when I call it",
@@ -1181,7 +1181,6 @@ export const en: Messages = {
     modeHint_ask: "Stays quiet. You open the Advisor and ask whenever you want.",
     modeHint_auto: "Shows the new comment in the Advisor bar, at the bottom of the recording screen, and in the bubble. If DroidNote is behind another window, minimize it to see it in the bubble. If you are sharing your screen, others can see the comment. Suggestions for this conversation appear only in the main window.",
     modeHint_quiet: "Shows no balloon. Notes the comments and you read them later, with the meeting.",
-    heavy: "On this computer, asking the Advisor during the recording uses the local AI model and may slow the transcription down.",
     noticeHint: "With the Advisor on, the recording notice gains this sentence: “{line}”",
     offLine: "Advisor comments off",
     openSettings: "Open Advisor settings",
@@ -1196,7 +1195,6 @@ export const en: Messages = {
     dismiss: "Dismiss",
     goTo: "Go to this moment",
     openSource: "Open meeting",
-    openSourceNamed: "Open meeting {title}",
     capsuleOther: "There is a record from another meeting about this.",
     checkNow: "Anything worth noting now?",
     nothingNow: "Nothing to note now.",
@@ -1213,8 +1211,6 @@ export const en: Messages = {
     kind_fact: "Fact differs from what is recorded",
     kind_outside: "Answer to a doubt nobody answered",
     recordLangs: "Works in conversations in Portuguese, English and Spanish.",
-    limitsLabel: "Limits per meeting",
-    maxLabel: "Maximum comments",
     balloonLabel: "Time the new comment stays on screen",
     balloonSeconds: "{seconds} seconds",
     balloonStay: "Until I close it",
@@ -1222,13 +1218,8 @@ export const en: Messages = {
     sourceWebOpen: "Open the source {host} in the browser",
     webLabel: "Search the internet",
     webHint: "When a doubt is left unanswered, the Advisor searches the internet through OpenAI and shows the source. Only the question is sent for the search. Registered names are blocked; a name that is not in your people list may go along. The question goes whole, as it was said: DroidNote does not know whether the subject is internal, and a company, client or project name may go along. Warn the participants first: the notice is in Preferences, Meetings. It costs about US$ 0.02 per search on your OpenAI account, page text read included, up to {session} searches per meeting and {max} per day.",
-    webLocal: "Available only with the OpenAI engine, chosen in the Transcription tab.",
-    webCost: "It costs about US$ 0.02 per search.",
     outsideWeb: "With “Search the internet” on, the answer comes from a search, with the source.",
     outsideCloud: "The answer comes from the OpenAI model, without an internet search. Your Advisor instructions go with the question.",
-    outsideNoKey: "To answer with the OpenAI engine, add the key and accept the notice in the Transcription tab.",
-    outsideLocal: "The answer comes from the AI model on this computer.",
-    outsideWeak: "On this computer the answer stays off, so transcription is not slowed down.",
     outsideLang: "The answer does not work in this language yet.",
     instructionsLabel: "Your instructions",
     instructionsPlaceholder: "E.g.: answer in plain terms, no jargon.",
@@ -1442,7 +1433,7 @@ export const en: Messages = {
       advisor: "Advisor: short comments during the recording, such as a question left unanswered or a subject already covered in another meeting. It comes off. Turn it on in Preferences, Advisor. It works with the OpenAI engine.",
       advisorBar: "The Advisor now sits in a bar at the bottom of the recording screen, covering nothing, and shows the whole text of each comment. After the meeting, the Advisor tab has a timeline and one comment at a time.",
       advisorRelevant: "\"Relevant comment?\" After the meeting, answer Yes or No on each comment. With a No, the Advisor avoids similar comments in the next meetings.",
-      advisorSuggest: "The Advisor recalls another meeting only when the subject is the same, and now it also suggests what to do based on the conversation in progress. For this, with it on, the last minutes of the conversation text and a few lines of earlier meetings go to OpenAI, outside Brazil, during the meeting. To turn it off: Preferences, Advisor.",
+      advisorSuggest: "The Advisor recalls another meeting only when the subject is the same, and now it also suggests what to do based on the conversation in progress. For this, with it on, the last minutes of the conversation text, the meeting title and a few lines of earlier meetings, also of those recorded with local models, go to OpenAI, outside Brazil, during the meeting. To turn it off: Preferences, Advisor.",
     },
   },
   tour: {
@@ -1617,11 +1608,11 @@ export const en: Messages = {
     faq: {
       advisor: {
         q: "What is the Advisor?",
-        a: "It follows the text of the conversation and makes short comments, such as a question left unanswered.\nIt also recalls what was said in other meetings and shows which meeting it came from. With the local engine, everything stays on your computer. With the OpenAI engine, parts of the conversation go through OpenAI's cloud service. It works in conversations in Portuguese, English and Spanish.\nIt is off by default. Turn it on in Preferences, in the Advisor tab.\nIt only talks about the conversation. It is not meant to assess people, as in a job interview or a performance review.",
+        a: "It follows the conversation text and makes short comments, such as a question left unanswered.\nIt also recalls what was already said in other meetings, shows which meeting it came from and suggests what to do based on the conversation. It works only with the OpenAI engine: during the meeting, excerpts of this conversation and of earlier meetings, also of those recorded with local models, go to OpenAI, outside Brazil. The full list is in the Usage and privacy policy. It works in conversations in Portuguese, English and Spanish.\nIt is off by default. Turn it on in Preferences, Advisor tab.\nIt talks only about the conversation. It is not meant to evaluate people, as in a job interview or a performance review.",
       },
       advisorWeb: {
         q: "Does the Advisor answer doubts?",
-        a: "When a doubt is left unanswered in the call, the Advisor can answer with the AI model you already use: the one on this computer or OpenAI's.\nWith the OpenAI engine you can turn on “Search the internet”. Then it searches and shows the source. It is off by default. Only the question is sent for the search. A name that is not in your people list may go along, so warn the participants first.\nEach search costs about US$ 0.02 on your OpenAI account, with a limit per meeting and per day.\nLike every automatic comment, the answer can be wrong.",
+        a: "When a question goes unanswered in the call, the Advisor can answer with the OpenAI model. The question goes whole, with your Advisor instructions.\nYou can also turn on “Search the internet”. Then it searches and shows the source. It is off by default. For the search, only the question is sent. Names from your people list stop the sending; a name that is not in the list may go along, and so may a company, client or project name. Warn the participants first.\nEach search costs about US$ 0.02 on your OpenAI account, with a limit per meeting and per day.\nLike every automatic comment, the answer can be wrong.",
       },
       winWarning: {
         q: "Windows warned that the app may be unsafe. Is it safe?",

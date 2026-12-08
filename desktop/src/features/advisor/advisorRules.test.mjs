@@ -9,7 +9,6 @@ import {
   DEFAULT_KINDS,
   NEED_LINE,
   availableFrom,
-  balloonActions,
   balloonFor,
   capsuleComments,
   capsuleText,
@@ -30,7 +29,6 @@ import {
   sourceLink,
   statusFrom,
   unseenCount,
-  webSwitch,
   whyLine,
   withRelevant,
 } from "./advisorRules.ts";
@@ -186,16 +184,6 @@ test("C61 (e) capsuleText: outra reunião vira o aviso fixo, também curta", () 
   assert.equal(capsuleText({ ...plain, source: undefined }, t), plain.text);
 });
 
-test("C61 (e) balloonActions: uma ação de fonte, nunca Ir para o trecho com fonte", () => {
-  assert.deepEqual(balloonActions(plain, "main"), ["goTo", "dismiss"]);
-  assert.deepEqual(balloonActions({ ...plain, seek_ms: null }, "main"), ["dismiss"]);
-  assert.deepEqual(balloonActions(plain, "capsule"), ["dismiss"]);
-  assert.deepEqual(balloonActions(recall, "main"), ["openSource", "dismiss"]);
-  assert.deepEqual(balloonActions(recall, "capsule"), ["dismiss"]);
-  assert.deepEqual(balloonActions(web, "main"), ["sourceWeb", "dismiss"]);
-  assert.deepEqual(balloonActions(web, "capsule"), ["sourceWeb", "dismiss"]);
-});
-
 test("S4 commentFrom guarda a fonte e descarta forma estranha", () => {
   assert.deepEqual(commentFrom(recall).source, recall.source);
   const base = { ...recall };
@@ -337,23 +325,13 @@ test("F-69 capsuleComments: sem sugestão, na mesma ordem", () => {
   assert.equal(capsuleComments(plainList), plainList);
 });
 
-test("C61 (a) outsideNote: as seis linhas da tabela de outside_path", () => {
-  const base = { provider: "openai", cloudOk: true, web: false, heavy: false, lang: "pt" };
-  assert.equal(outsideNote({ ...base, lang: "de" }), "advisor.outsideLang");
-  assert.equal(outsideNote({ ...base, cloudOk: false, web: true }), "advisor.outsideNoKey");
-  assert.equal(outsideNote({ ...base, web: true, heavy: true }), "advisor.outsideWeb");
-  assert.equal(outsideNote({ ...base, heavy: true }), "advisor.outsideCloud");
-  assert.equal(outsideNote({ ...base, provider: "neste_pc", cloudOk: false, web: true }), "advisor.outsideLocal");
-  assert.equal(outsideNote({ ...base, provider: "neste_pc", heavy: true }), "advisor.outsideWeak");
-  assert.equal(outsideNote({ ...base, lang: "en" }), "advisor.outsideCloud");
-  assert.equal(outsideNote({ ...base, lang: "es", provider: "neste_pc" }), "advisor.outsideLocal");
-});
-
-test("C61 (b) webSwitch: local, OpenAI sem chave ou aviso, pronto", () => {
-  assert.equal(webSwitch("neste_pc", true), "local");
-  assert.equal(webSwitch("openai", true), "ready");
-  assert.equal(webSwitch("openai", false), "noKey");
-  assert.equal(webSwitch(undefined, false), "local");
+test("C61 (a) outsideNote: só as três linhas da OpenAI (língua, pesquisa, modelo)", () => {
+  assert.equal(outsideNote({ web: false, lang: "de" }), "advisor.outsideLang");
+  assert.equal(outsideNote({ web: true, lang: "de" }), "advisor.outsideLang");
+  assert.equal(outsideNote({ web: true, lang: "pt" }), "advisor.outsideWeb");
+  assert.equal(outsideNote({ web: false, lang: "pt" }), "advisor.outsideCloud");
+  assert.equal(outsideNote({ web: false, lang: "en" }), "advisor.outsideCloud");
+  assert.equal(outsideNote({ web: true, lang: "es" }), "advisor.outsideWeb");
 });
 
 test("F-3 commentActions: no máximo uma ação principal; o resto em Mais", () => {
@@ -406,11 +384,8 @@ test("sourceLink: casos fora do fixture, mais estritos que o URL do navegador", 
   });
 });
 
-test("polish: lista vazia devolve o foco ao pai; anel do switch aria-disabled sem opacidade", () => {
+test("polish: anel do switch aria-disabled sem opacidade", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  assert.match(read("./AdvisorList.tsx"), /if \(!next\) \{\s*if \(onEmpty\) onEmpty\(\);/);
-  assert.match(read("./AdvisorStrip.tsx"), /onEmpty=\{\(\) => askButton\.current\?\.focus\(\)\}/);
-  assert.match(read("../../pages/SessionPage.tsx"), /onEmpty=\{\(\) => document\.getElementById\(tabId\("side", "doc"\)\)\?\.focus\(\)\}/);
   assert.match(read("../../shared/styles/tokens.css"), /input\[aria-disabled="true"\]:focus-visible \+ \.check-box \{\s*opacity: 1;/);
 });
 
@@ -487,13 +462,13 @@ const PT = {
   "consent.advisorCloudWeb":
     "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, trechos do texto desta conversa e de reuniões anteriores são enviados à OpenAI, fora do Brasil, durante a reunião. Perguntas feitas na conversa podem ser pesquisadas na internet.",
   "advisor.lead":
-    "Comentários curtos sobre a conversa, durante a gravação. Ele lembra o que já foi tratado em outras reuniões, quando o assunto é o mesmo, mostra de onde veio e sugere o que fazer a partir da conversa. Funciona com o motor OpenAI: durante a reunião, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa e algumas linhas de reuniões anteriores, também das gravadas com modelos locais. Nomes do seu cadastro de pessoas são trocados por [nome]; um nome que não está no cadastro pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
+    "Comentários curtos sobre a conversa, durante a gravação. Ele lembra o que já foi tratado em outras reuniões, quando o assunto é o mesmo, mostra de onde veio e sugere o que fazer a partir da conversa. Funciona com o motor OpenAI: durante a reunião, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa, sem dizer quem falou, o título da reunião, até 3 sugestões que ele já mostrou nesta reunião e algumas linhas de reuniões anteriores, também das gravadas com modelos locais. Nomes do seu cadastro de pessoas são trocados por [nome]; um nome que não está no cadastro pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
   "about.controlHint":
-    "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, o áudio da transcrição, trechos da transcrição usados nas notas, na conferência de tarefas e no Chat (incluindo os nomes de quem fala) e o texto das tarefas abertas de conversas anteriores, com o nome do responsável, vão para a OpenAI, fora do Brasil, mesmo sem salvar o WAV. Com o Conselheiro ligado, também vão para a OpenAI, durante a reunião, os últimos minutos do texto da conversa, algumas linhas de reuniões anteriores (inclusive das gravadas com modelos locais) e as perguntas que ele responde ou pesquisa.",
+    "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa, sem dizer quem falou; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por [nome] ou barram o envio; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais.",
   "privacy.openaiBody":
-    "Se você ligar a API OpenAI, o áudio da transcrição, trechos da transcrição usados nas notas, na conferência de tarefas e no Chat (incluindo os nomes de quem fala) e o texto das tarefas abertas de conversas anteriores, com o nome do responsável, saem deste computador e vão para a OpenAI, fora do Brasil. Com o Conselheiro ligado, também vão para a OpenAI, durante a reunião, os últimos minutos do texto da conversa, algumas linhas de reuniões anteriores (inclusive das gravadas com modelos locais) e as perguntas que ele responde ou pesquisa. O DroidNote não é o provedor do modelo. Vale a política de privacidade e os termos da OpenAI.",
+    "Se você ligar a API OpenAI, saem deste computador e vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa, sem dizer quem falou; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por [nome] ou barram o envio; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais. O DroidNote não é o provedor do modelo. Vale a política de privacidade e os termos da OpenAI. Apagar algo no DroidNote não apaga o que já foi enviado.",
   "privacy.localBody":
-    "Áudio, transcrição e notas permanecem neste computador. O arquivo WAV é opcional e pode ser desligado em Preferências. Se depois você ligar a API OpenAI e o Conselheiro, linhas dessas reuniões podem ser enviadas à OpenAI.",
+    "Áudio, transcrição e notas permanecem neste computador. O arquivo WAV é opcional e pode ser desligado em Preferências. Se depois você ligar a API OpenAI, textos dessas reuniões podem ir para a OpenAI quando o app os consulta: no Chat, na ata, na conferência de tarefas e, com o Conselheiro ligado, como linhas de reuniões anteriores.",
   "advisor.webHint":
     "Quando uma dúvida fica sem resposta, o Conselheiro pesquisa na internet pela OpenAI e mostra a fonte. Para a pesquisa, só a pergunta é enviada. Nomes cadastrados são barrados; um nome que não está no seu cadastro de pessoas pode ir junto. A pergunta vai inteira, como foi dita: o DroidNote não sabe se o assunto é interno, e nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Custa cerca de US$ 0,02 por pesquisa na sua conta da OpenAI, já contando o texto das páginas lidas, até {session} pesquisas por reunião e {max} por dia.",
   "whatsNew.items.today":
@@ -509,7 +484,11 @@ const PT = {
   "whatsNew.items.advisorRelevant":
     "\"Comentário relevante?\" Depois da reunião, responda Sim ou Não em cada comentário. Com um Não, o Conselheiro evita comentários parecidos nas próximas reuniões.",
   "whatsNew.items.advisorSuggest":
-    "O Conselheiro só lembra de outra reunião quando o assunto é o mesmo, e agora também sugere o que fazer a partir da conversa em andamento. Para isso, com ele ligado, os últimos minutos do texto da conversa e algumas linhas de reuniões anteriores vão para a OpenAI, fora do Brasil, durante a reunião. Para desligar: Preferências, Conselheiro.",
+    "O Conselheiro só lembra de outra reunião quando o assunto é o mesmo, e agora também sugere o que fazer a partir da conversa em andamento. Para isso, com ele ligado, os últimos minutos do texto da conversa, o título da reunião e algumas linhas de reuniões anteriores, inclusive das gravadas com modelos locais, vão para a OpenAI, fora do Brasil, durante a reunião. Para desligar: Preferências, Conselheiro.",
+  "help.faq.advisor.a":
+    "Ele acompanha o texto da conversa e faz comentários curtos, como uma pergunta que ficou sem resposta.\nEle também lembra o que já foi dito em outras reuniões, mostra de qual reunião veio e sugere o que fazer a partir da conversa. Funciona só com o motor da OpenAI: durante a reunião, trechos desta conversa e de reuniões anteriores, inclusive das gravadas com modelos locais, vão para a OpenAI, fora do Brasil. A lista completa está na Política de uso e privacidade. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
+  "help.faq.advisorWeb.a":
+    "Quando uma dúvida fica sem resposta na chamada, o Conselheiro pode responder com o modelo da OpenAI. A pergunta vai inteira, com as suas instruções do Conselheiro.\nVocê também pode ligar “Pesquisar na internet”. Aí ele pesquisa e mostra a fonte. Vem desligado. Para a pesquisa, só a pergunta é enviada. Nomes do seu cadastro de pessoas barram o envio; um nome que não está no cadastro pode ir junto, e nome de empresa, cliente ou projeto também. Avise os participantes antes.\nCada pesquisa custa cerca de US$ 0,02 na sua conta da OpenAI, com limite por reunião e por dia.\nComo todo comentário automático, a resposta pode errar.",
 };
 const NEW_KEYS = Object.keys(PT).filter(
   (k) => !["advisor.modeHint_auto", "advisor.balloonLabel", "advisor.outsideCloud", "advisor.webHint", "advisor.lead"].includes(k) && !/^(consent|about|privacy)\./.test(k),
@@ -525,8 +504,7 @@ test("F-45 / F-43 chaves novas nos 7 catálogos (21 why, 7 novidades, kind_sugge
   }
 });
 
-// As 8 chaves saem com o último uso (AdvisorSettings, advisorRules, AdvisorList): fatias FE-3a, FE-4, FE-7.
-test("F-45 chaves removidas fora dos 7 catálogos", { todo: "sai quando FE-7 remove o último uso" }, () => {
+test("F-45 chaves removidas fora dos 7 catálogos", () => {
   for (const lang of LANGS) for (const key of REMOVED) assert.equal(CATALOGS[lang].advisor[key], undefined, `${lang} ${key}`);
 });
 

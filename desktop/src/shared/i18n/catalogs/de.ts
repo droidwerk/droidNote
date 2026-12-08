@@ -743,7 +743,7 @@ export const de: Messages = {
     controlTitle: "Verarbeitung unter Ihrer Kontrolle",
     controlBody: "Kein Pflichtkonto, kein Gast-Bot in Meet, Teams oder Zoom.",
     controlHint:
-      "Im Modus Lokale Modelle verlassen Audio und Text den Rechner nicht. Mit aktiver OpenAI API gehen Transkriptions-Audio, Transkriptauszüge für Notizen, Aufgabenabgleich und Chat (einschließlich der Namen der Sprechenden) sowie der Text offener Aufgaben aus früheren Gesprächen mit dem Namen der zuständigen Person an OpenAI, außerhalb Brasiliens, auch wenn das WAV nicht gespeichert wird. Mit eingeschaltetem Berater gehen während der Besprechung außerdem an OpenAI: die letzten Minuten des Gesprächstexts, einige Zeilen früherer Besprechungen (auch von solchen, die mit lokalen Modellen aufgenommen wurden) und die Fragen, die er beantwortet oder sucht.",
+      "Im Modus Lokale Modelle verlassen Audio und Text den Computer nicht. Mit eingeschalteter OpenAI API geht Folgendes an OpenAI, außerhalb Brasiliens: das Audio der Transkription, auch wenn die WAV nicht gespeichert wird; Ausschnitte aus Transkripten und Protokollen dieser und anderer Besprechungen, mit den Namen der Sprechenden, Titel und Datum; offene Aufgaben, mit dem Namen der verantwortlichen Person; Ihre Notizen und was Sie im Chat schreiben; Ausschnitte aus den Dokumenten, die Sie angehängt haben; Titel und Themen der Mindmap, wenn Sie sie neu ordnen lassen; und Namen aus Ihrer Personenliste, wenn die App am Text erkennen will, wer gesprochen hat. Mit eingeschaltetem Berater geht während der Besprechung außerdem Folgendes an OpenAI: die letzten Minuten des Gesprächstexts, ohne Angabe, wer gesprochen hat; der Titel der Besprechung; bis zu 3 Vorschläge, die er in dieser Besprechung schon gezeigt hat; einige Zeilen früherer Besprechungen; und die Fragen, die er beantwortet oder sucht, mit Ihren Anweisungen an den Berater, wenn er ohne Suche antwortet. Beim Berater werden Namen aus Ihrer Personenliste durch [Name] ersetzt oder verhindern das Senden; ein Name, der nicht in der Liste steht, kann mitgehen. Andere und frühere Besprechungen umfassen auch die mit lokalen Modellen aufgenommenen.",
     updatesTitle: "Updates und Daten",
     updatesBody:
       "DroidNote weist auf eine neue Version hin. Installieren Sie sie über die aktuelle. Notizen, Aufnahmen und Modelle bleiben in %APPDATA%\\DroidNote. Die Aktualisierung ist nicht automatisch.",
@@ -756,10 +756,10 @@ export const de: Messages = {
       "DroidNote nimmt Audio auf diesem Computer auf, transkribiert es und erzeugt Notizen. Es gibt kein Pflichtkonto und keinen Gast-Bot in Meet, Teams oder Zoom. Der API-Schlüssel bleibt, wenn Sie einen verwenden, nur auf diesem Rechner.",
     localTitle: "Modus Lokale Modelle",
     localBody:
-      "Audio, Transkript und Notizen bleiben auf diesem Computer. Die WAV-Datei ist optional und kann unter Einstellungen ausgeschaltet werden. Wenn Sie später die OpenAI API und den Berater einschalten, können Zeilen dieser Besprechungen an OpenAI gesendet werden.",
+      "Audio, Transkript und Notizen bleiben auf diesem Computer. Die WAV-Datei ist optional und kann in den Einstellungen ausgeschaltet werden. Wenn Sie später die OpenAI API einschalten, können Texte dieser Besprechungen an OpenAI gehen, wenn die App sie heranzieht: im Chat, im Protokoll, bei der Aufgabenprüfung und, mit eingeschaltetem Berater, als Zeilen früherer Besprechungen.",
     openaiTitle: "Modus OpenAI API",
     openaiBody:
-      "Wenn Sie die OpenAI API einschalten, verlassen Transkriptions-Audio, Transkriptauszüge für Notizen, Aufgabenabgleich und Chat (einschließlich der Namen der Sprechenden) sowie der Text offener Aufgaben aus früheren Gesprächen mit dem Namen der zuständigen Person diesen Computer und gehen an OpenAI, außerhalb Brasiliens. Mit eingeschaltetem Berater gehen während der Besprechung außerdem an OpenAI: die letzten Minuten des Gesprächstexts, einige Zeilen früherer Besprechungen (auch von solchen, die mit lokalen Modellen aufgenommen wurden) und die Fragen, die er beantwortet oder sucht. DroidNote ist nicht der Modellanbieter. Es gelten Datenschutzrichtlinie und Bedingungen von OpenAI.",
+      "Wenn Sie die OpenAI API einschalten, verlässt Folgendes diesen Computer und geht an OpenAI, außerhalb Brasiliens: das Audio der Transkription, auch wenn die WAV nicht gespeichert wird; Ausschnitte aus Transkripten und Protokollen dieser und anderer Besprechungen, mit den Namen der Sprechenden, Titel und Datum; offene Aufgaben, mit dem Namen der verantwortlichen Person; Ihre Notizen und was Sie im Chat schreiben; Ausschnitte aus den Dokumenten, die Sie angehängt haben; Titel und Themen der Mindmap, wenn Sie sie neu ordnen lassen; und Namen aus Ihrer Personenliste, wenn die App am Text erkennen will, wer gesprochen hat. Mit eingeschaltetem Berater geht während der Besprechung außerdem Folgendes an OpenAI: die letzten Minuten des Gesprächstexts, ohne Angabe, wer gesprochen hat; der Titel der Besprechung; bis zu 3 Vorschläge, die er in dieser Besprechung schon gezeigt hat; einige Zeilen früherer Besprechungen; und die Fragen, die er beantwortet oder sucht, mit Ihren Anweisungen an den Berater, wenn er ohne Suche antwortet. Beim Berater werden Namen aus Ihrer Personenliste durch [Name] ersetzt oder verhindern das Senden; ein Name, der nicht in der Liste steht, kann mitgehen. Andere und frühere Besprechungen umfassen auch die mit lokalen Modellen aufgenommenen. DroidNote ist nicht der Anbieter des Modells. Es gelten die Datenschutzrichtlinie und die Bedingungen von OpenAI. Löschen in DroidNote löscht nicht, was schon gesendet wurde.",
     createKey: "Schlüssel erstellen",
     openaiPrivacy: "OpenAI-Datenschutz",
     thirdTitle: "Aufnahme und Dritte",
@@ -1171,7 +1171,7 @@ export const de: Messages = {
   },
   advisor: {
     name: "Berater",
-    lead: "Kurze Kommentare zum Gespräch während der Aufnahme. Er erinnert an das, was in anderen Besprechungen schon behandelt wurde, wenn das Thema dasselbe ist, zeigt, woher es kommt, und schlägt vor, was aus dem Gespräch heraus zu tun ist. Er arbeitet mit der OpenAI-Engine: Während der Besprechung sendet er die letzten Minuten des Gesprächstexts und einige Zeilen früherer Besprechungen an OpenAI, außerhalb Brasiliens, auch von solchen, die mit lokalen Modellen aufgenommen wurden. Namen aus Ihrer Personenliste werden durch [Name] ersetzt; ein Name, der nicht in der Liste steht, kann mitgehen. Informieren Sie vorher die Teilnehmenden: der Hinweis steht unter Einstellungen, Meetings. Er wurde so gebaut, dass er nicht über Personen schreibt, und er erkennt weder Emotionen noch Tonfall; er kann eine Stelle Ihrer Besprechungen so zeigen, wie sie gespeichert ist.",
+    lead: "Kurze Kommentare zum Gespräch während der Aufnahme. Er erinnert an das, was in anderen Besprechungen schon behandelt wurde, wenn das Thema dasselbe ist, zeigt, woher es kommt, und schlägt vor, was aus dem Gespräch heraus zu tun ist. Er arbeitet mit der OpenAI-Engine: Während der Besprechung sendet er an OpenAI, außerhalb Brasiliens, die letzten Minuten des Gesprächstexts, ohne Angabe, wer gesprochen hat, den Titel der Besprechung, bis zu 3 Vorschläge, die er in dieser Besprechung schon gezeigt hat, und einige Zeilen früherer Besprechungen, auch von solchen, die mit lokalen Modellen aufgenommen wurden. Namen aus Ihrer Personenliste werden durch [Name] ersetzt; ein Name, der nicht in der Liste steht, kann mitgehen. Informieren Sie vorher die Teilnehmenden: der Hinweis steht unter Einstellungen, Meetings. Er wurde so gebaut, dass er nicht über Personen schreibt, und er erkennt weder Emotionen noch Tonfall; er kann eine Stelle Ihrer Besprechungen so zeigen, wie sie gespeichert ist.",
     modeLabel: "So arbeitet er",
     mode_off: "Aus",
     mode_ask: "Nur wenn ich ihn rufe",
@@ -1181,7 +1181,6 @@ export const de: Messages = {
     modeHint_ask: "Bleibt still. Du öffnest den Berater und fragst, wann du willst.",
     modeHint_auto: "Zeigt den neuen Kommentar in der Berater-Leiste unten im Aufnahmebildschirm und in der Blase. Liegt DroidNote hinter einem anderen Fenster, minimiere es, um ihn in der Blase zu sehen. Wenn du deinen Bildschirm teilst, können andere den Kommentar sehen. Vorschläge für dieses Gespräch erscheinen nur im Hauptfenster.",
     modeHint_quiet: "Zeigt keinen Hinweis. Notiert die Kommentare, und du liest sie später beim Meeting.",
-    heavy: "Auf diesem Computer nutzt eine Frage an den Berater während der Aufnahme das lokale KI-Modell und kann die Transkription verlangsamen.",
     noticeHint: "Mit eingeschaltetem Berater bekommt der Aufnahmehinweis diesen Satz: „{line}“",
     offLine: "Kommentare des Beraters aus",
     openSettings: "Berater-Einstellungen öffnen",
@@ -1196,7 +1195,6 @@ export const de: Messages = {
     dismiss: "Schließen",
     goTo: "Zur Stelle springen",
     openSource: "Besprechung öffnen",
-    openSourceNamed: "Besprechung {title} öffnen",
     capsuleOther: "Dazu gibt es einen Eintrag aus einer anderen Besprechung.",
     checkNow: "Was ist jetzt erwähnenswert?",
     nothingNow: "Gerade nichts zu bemerken.",
@@ -1213,8 +1211,6 @@ export const de: Messages = {
     kind_fact: "Angabe weicht vom Gespeicherten ab",
     kind_outside: "Antwort auf eine offene Frage",
     recordLangs: "Funktioniert bei Gesprächen auf Portugiesisch, Englisch und Spanisch.",
-    limitsLabel: "Grenzen pro Besprechung",
-    maxLabel: "Höchstzahl an Kommentaren",
     balloonLabel: "Wie lange der neue Kommentar zu sehen ist",
     balloonSeconds: "{seconds} Sekunden",
     balloonStay: "Bis ich sie schließe",
@@ -1222,13 +1218,8 @@ export const de: Messages = {
     sourceWebOpen: "Quelle {host} im Browser öffnen",
     webLabel: "Im Internet suchen",
     webHint: "Bleibt eine Frage offen, sucht der Berater über OpenAI im Internet und zeigt die Quelle. Für die Suche wird nur die Frage gesendet. Gespeicherte Namen werden blockiert; ein Name, der nicht in Ihrer Personenliste steht, kann mitgehen. Die Frage geht vollständig, so wie sie gesagt wurde: DroidNote weiß nicht, ob das Thema intern ist, und ein Firmen-, Kunden- oder Projektname kann mitgehen. Informieren Sie vorher die Teilnehmenden: der Hinweis steht unter Einstellungen, Meetings. Etwa US$ 0,02 pro Suche auf Ihrem OpenAI-Konto, gelesener Seitentext inklusive, bis zu {session} Suchen pro Meeting und {max} pro Tag.",
-    webLocal: "Nur mit der OpenAI-Engine verfügbar, gewählt im Tab Transkription.",
-    webCost: "Etwa US$ 0,02 pro Suche.",
     outsideWeb: "Mit „Im Internet suchen“ kommt die Antwort aus einer Suche, mit Quelle.",
     outsideCloud: "Die Antwort kommt vom OpenAI-Modell, ohne Internetsuche. Ihre Anweisungen an den Berater gehen mit der Frage mit.",
-    outsideNoKey: "Um mit der OpenAI-Engine zu antworten, hinterlegen Sie den Schlüssel und bestätigen Sie den Hinweis im Tab Transkription.",
-    outsideLocal: "Die Antwort kommt vom KI-Modell auf diesem Computer.",
-    outsideWeak: "Auf diesem Computer bleibt die Antwort aus, damit die Transkription nicht langsamer wird.",
     outsideLang: "Die Antwort funktioniert in dieser Sprache noch nicht.",
     instructionsLabel: "Ihre Anweisungen",
     instructionsPlaceholder: "Z. B.: in einfachen Worten antworten, ohne Fachjargon.",
@@ -1442,7 +1433,7 @@ export const de: Messages = {
       advisor: "Berater: kurze Kommentare während der Aufnahme, etwa eine unbeantwortete Frage oder ein Thema, das schon in einer anderen Besprechung behandelt wurde. Er ist ausgeschaltet. Schalten Sie ihn unter Einstellungen, Berater ein. Er arbeitet mit der OpenAI-Engine.",
       advisorBar: "Der Berater sitzt jetzt in einer Leiste unten im Aufnahmebildschirm, verdeckt nichts und zeigt den ganzen Text jedes Kommentars. Nach der Besprechung bietet der Tab Berater eine Zeitleiste und einen Kommentar nach dem anderen.",
       advisorRelevant: "\"Kommentar relevant?\" Beantworten Sie nach der Besprechung jeden Kommentar mit Ja oder Nein. Mit einem Nein vermeidet der Berater ähnliche Kommentare in den nächsten Besprechungen.",
-      advisorSuggest: "Der Berater erinnert nur dann an eine andere Besprechung, wenn das Thema dasselbe ist, und schlägt jetzt auch vor, was aus dem laufenden Gespräch heraus zu tun ist. Dafür gehen, wenn er eingeschaltet ist, die letzten Minuten des Gesprächstexts und einige Zeilen früherer Besprechungen während der Besprechung an OpenAI, außerhalb Brasiliens. Zum Ausschalten: Einstellungen, Berater.",
+      advisorSuggest: "Der Berater erinnert nur dann an eine andere Besprechung, wenn das Thema dasselbe ist, und schlägt jetzt auch vor, was aus dem laufenden Gespräch heraus zu tun ist. Dafür gehen, wenn er eingeschaltet ist, die letzten Minuten des Gesprächstexts, der Titel der Besprechung und einige Zeilen früherer Besprechungen, auch von mit lokalen Modellen aufgenommenen, während der Besprechung an OpenAI, außerhalb Brasiliens. Zum Ausschalten: Einstellungen, Berater.",
     },
   },
   tour: {
@@ -1617,11 +1608,11 @@ export const de: Messages = {
     faq: {
       advisor: {
         q: "Was ist der Berater?",
-        a: "Er verfolgt den Text des Gesprächs und macht kurze Kommentare, etwa zu einer Frage, die unbeantwortet blieb.\nEr erinnert auch an das, was in anderen Besprechungen gesagt wurde, und zeigt, aus welcher Besprechung es kommt. Mit der lokalen Engine bleibt alles auf deinem Computer. Mit der OpenAI-Engine laufen Teile des Gesprächs über den Cloud-Dienst von OpenAI. Er funktioniert bei Gesprächen auf Portugiesisch, Englisch und Spanisch.\nEr ist standardmäßig aus. Schalte ihn in den Einstellungen ein, im Tab Berater.\nEr spricht nur über das Gespräch. Er ist nicht dazu da, Personen zu bewerten, etwa im Vorstellungsgespräch oder in einer Leistungsbeurteilung.",
+        a: "Er verfolgt den Gesprächstext und macht kurze Kommentare, etwa zu einer Frage, die unbeantwortet blieb.\nEr erinnert auch an das, was in anderen Besprechungen schon gesagt wurde, zeigt, aus welcher Besprechung es kommt, und schlägt vor, was aus dem Gespräch heraus zu tun ist. Er arbeitet nur mit der OpenAI-Engine: Während der Besprechung gehen Ausschnitte dieses Gesprächs und früherer Besprechungen, auch von mit lokalen Modellen aufgenommenen, an OpenAI, außerhalb Brasiliens. Die vollständige Liste steht in der Nutzungs- und Datenschutzrichtlinie. Er funktioniert in Gesprächen auf Portugiesisch, Englisch und Spanisch.\nEr ist anfangs ausgeschaltet. Schalten Sie ihn in den Einstellungen ein, Reiter Berater.\nEr spricht nur über das Gespräch. Er ist nicht dafür gedacht, Personen zu bewerten, etwa in einem Vorstellungsgespräch oder einer Leistungsbeurteilung.",
       },
       advisorWeb: {
         q: "Beantwortet der Berater Fragen?",
-        a: "Bleibt im Gespräch eine Frage offen, kann der Berater mit dem KI-Modell antworten, das Sie schon nutzen: dem auf diesem Computer oder dem von OpenAI.\nMit der OpenAI-Engine können Sie „Im Internet suchen“ einschalten. Dann sucht er und zeigt die Quelle. Standardmäßig aus. Für die Suche wird nur die Frage gesendet. Ein Name, der nicht in Ihrer Personenliste steht, kann mitgehen; informieren Sie also vorher die Teilnehmenden.\nJede Suche kostet etwa US$ 0,02 auf Ihrem OpenAI-Konto, mit einer Grenze pro Meeting und pro Tag.\nWie jeder automatische Kommentar kann die Antwort falsch sein.",
+        a: "Wenn eine Frage im Call unbeantwortet bleibt, kann der Berater mit dem Modell von OpenAI antworten. Die Frage wird vollständig gesendet, zusammen mit Ihren Anweisungen an den Berater.\nSie können auch „Im Internet suchen“ einschalten. Dann sucht er und zeigt die Quelle. Das ist anfangs ausgeschaltet. Für die Suche wird nur die Frage gesendet. Namen aus Ihrer Personenliste verhindern das Senden; ein Name, der nicht in der Liste steht, kann mitgehen, ebenso der Name einer Firma, eines Kunden oder eines Projekts. Informieren Sie vorher die Teilnehmenden.\nJede Suche kostet etwa 0,02 US$ in Ihrem OpenAI-Konto, mit einem Limit pro Besprechung und pro Tag.\nWie jeder automatische Kommentar kann die Antwort falsch sein.",
       },
       winWarning: {
         q: "Windows warnt, die App könnte gefährlich sein. Ist sie sicher?",

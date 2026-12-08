@@ -745,7 +745,7 @@ export const pt = {
     controlTitle: "Processamento sob seu controle",
     controlBody: "Sem conta obrigatória, sem bot convidado no Meet, Teams ou Zoom.",
     controlHint:
-      "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, o áudio da transcrição, trechos da transcrição usados nas notas, na conferência de tarefas e no Chat (incluindo os nomes de quem fala) e o texto das tarefas abertas de conversas anteriores, com o nome do responsável, vão para a OpenAI, fora do Brasil, mesmo sem salvar o WAV. Com o Conselheiro ligado, também vão para a OpenAI, durante a reunião, os últimos minutos do texto da conversa, algumas linhas de reuniões anteriores (inclusive das gravadas com modelos locais) e as perguntas que ele responde ou pesquisa.",
+      "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa, sem dizer quem falou; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por [nome] ou barram o envio; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais.",
     updatesTitle: "Atualizações e dados",
     updatesBody:
       "Se houver uma versão nova, o DroidNote avisa. Instale por cima da atual. Notas, gravações e modelos ficam em %APPDATA%\\DroidNote. A atualização não é automática.",
@@ -758,10 +758,10 @@ export const pt = {
       "O DroidNote grava o áudio neste computador, transcreve e gera notas. Não há conta obrigatória nem bot convidado em Meet, Teams ou Zoom. A chave da API, se você usar uma, fica só nesta máquina.",
     localTitle: "Modo Modelos locais",
     localBody:
-      "Áudio, transcrição e notas permanecem neste computador. O arquivo WAV é opcional e pode ser desligado em Preferências. Se depois você ligar a API OpenAI e o Conselheiro, linhas dessas reuniões podem ser enviadas à OpenAI.",
+      "Áudio, transcrição e notas permanecem neste computador. O arquivo WAV é opcional e pode ser desligado em Preferências. Se depois você ligar a API OpenAI, textos dessas reuniões podem ir para a OpenAI quando o app os consulta: no Chat, na ata, na conferência de tarefas e, com o Conselheiro ligado, como linhas de reuniões anteriores.",
     openaiTitle: "Modo API OpenAI",
     openaiBody:
-      "Se você ligar a API OpenAI, o áudio da transcrição, trechos da transcrição usados nas notas, na conferência de tarefas e no Chat (incluindo os nomes de quem fala) e o texto das tarefas abertas de conversas anteriores, com o nome do responsável, saem deste computador e vão para a OpenAI, fora do Brasil. Com o Conselheiro ligado, também vão para a OpenAI, durante a reunião, os últimos minutos do texto da conversa, algumas linhas de reuniões anteriores (inclusive das gravadas com modelos locais) e as perguntas que ele responde ou pesquisa. O DroidNote não é o provedor do modelo. Vale a política de privacidade e os termos da OpenAI.",
+      "Se você ligar a API OpenAI, saem deste computador e vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa, sem dizer quem falou; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por [nome] ou barram o envio; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais. O DroidNote não é o provedor do modelo. Vale a política de privacidade e os termos da OpenAI. Apagar algo no DroidNote não apaga o que já foi enviado.",
     createKey: "Como criar a chave",
     openaiPrivacy: "Privacidade da OpenAI",
     thirdTitle: "Gravação e terceiros",
@@ -1173,7 +1173,7 @@ export const pt = {
   },
   advisor: {
     name: "Conselheiro",
-    lead: "Comentários curtos sobre a conversa, durante a gravação. Ele lembra o que já foi tratado em outras reuniões, quando o assunto é o mesmo, mostra de onde veio e sugere o que fazer a partir da conversa. Funciona com o motor OpenAI: durante a reunião, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa e algumas linhas de reuniões anteriores, também das gravadas com modelos locais. Nomes do seu cadastro de pessoas são trocados por [nome]; um nome que não está no cadastro pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
+    lead: "Comentários curtos sobre a conversa, durante a gravação. Ele lembra o que já foi tratado em outras reuniões, quando o assunto é o mesmo, mostra de onde veio e sugere o que fazer a partir da conversa. Funciona com o motor OpenAI: durante a reunião, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa, sem dizer quem falou, o título da reunião, até 3 sugestões que ele já mostrou nesta reunião e algumas linhas de reuniões anteriores, também das gravadas com modelos locais. Nomes do seu cadastro de pessoas são trocados por [nome]; um nome que não está no cadastro pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
     modeLabel: "Como ele trabalha",
     mode_off: "Desligado",
     mode_ask: "Só quando eu chamar",
@@ -1183,7 +1183,6 @@ export const pt = {
     modeHint_ask: "Fica quieto. Você abre o Conselheiro e pergunta quando quiser.",
     modeHint_auto: "Mostra o comentário novo na barra do Conselheiro, embaixo da tela da gravação, e na bolha. Se o DroidNote estiver atrás de outra janela, minimize para ver na bolha. Se você estiver compartilhando a tela, os outros podem ver o comentário. Sugestões para esta conversa aparecem só na janela principal.",
     modeHint_quiet: "Não mostra balão. Anota os comentários e você lê depois, junto da reunião.",
-    heavy: "Neste computador, perguntar ao Conselheiro durante a gravação usa o modelo de IA local e pode deixar a transcrição mais lenta.",
     noticeHint: "Com o Conselheiro ligado, o aviso de gravação ganha esta frase: “{line}”",
     offLine: "Comentários do Conselheiro desligados",
     openSettings: "Abrir ajustes do Conselheiro",
@@ -1198,7 +1197,6 @@ export const pt = {
     dismiss: "Dispensar",
     goTo: "Ir para o trecho",
     openSource: "Abrir reunião",
-    openSourceNamed: "Abrir reunião {title}",
     capsuleOther: "Há um registro de outra reunião sobre isso.",
     checkNow: "O que vale notar agora?",
     nothingNow: "Nada a notar agora.",
@@ -1215,8 +1213,6 @@ export const pt = {
     kind_fact: "Fato diferente do que está registrado",
     kind_outside: "Resposta para dúvida que ninguém respondeu",
     recordLangs: "Funciona em conversas em português, inglês e espanhol.",
-    limitsLabel: "Limites por reunião",
-    maxLabel: "Máximo de comentários",
     balloonLabel: "Tempo do comentário novo na tela",
     balloonSeconds: "{seconds} segundos",
     balloonStay: "Até eu fechar",
@@ -1224,13 +1220,8 @@ export const pt = {
     sourceWebOpen: "Abrir a fonte {host} no navegador",
     webLabel: "Pesquisar na internet",
     webHint: "Quando uma dúvida fica sem resposta, o Conselheiro pesquisa na internet pela OpenAI e mostra a fonte. Para a pesquisa, só a pergunta é enviada. Nomes cadastrados são barrados; um nome que não está no seu cadastro de pessoas pode ir junto. A pergunta vai inteira, como foi dita: o DroidNote não sabe se o assunto é interno, e nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Custa cerca de US$ 0,02 por pesquisa na sua conta da OpenAI, já contando o texto das páginas lidas, até {session} pesquisas por reunião e {max} por dia.",
-    webLocal: "Disponível só com o motor da OpenAI, escolhido na aba Transcrição.",
-    webCost: "Custa cerca de US$ 0,02 por pesquisa.",
     outsideWeb: "Com “Pesquisar na internet” ligado, a resposta vem de uma pesquisa, com a fonte.",
     outsideCloud: "A resposta vem do modelo da OpenAI, sem pesquisa na internet. Suas instruções do Conselheiro vão junto com a pergunta.",
-    outsideNoKey: "Para responder com o motor da OpenAI, cadastre a chave e aceite o aviso na aba Transcrição.",
-    outsideLocal: "A resposta vem do modelo de IA deste computador.",
-    outsideWeak: "Neste computador a resposta fica desligada, para não atrasar a transcrição.",
     outsideLang: "A resposta ainda não funciona neste idioma.",
     instructionsLabel: "Suas instruções",
     instructionsPlaceholder: "Ex.: responda com termos simples, sem jargão.",
@@ -1444,7 +1435,7 @@ export const pt = {
       advisor: "Conselheiro: comentários curtos durante a gravação, como uma pergunta que ficou sem resposta ou um assunto já tratado em outra reunião. Vem desligado. Ligue em Preferências, Conselheiro. Funciona com o motor OpenAI.",
       advisorBar: "O Conselheiro agora fica numa barra embaixo da tela da gravação, sem cobrir nada, e mostra o texto inteiro de cada comentário. Depois da reunião, a aba Conselheiro traz uma linha do tempo e um comentário por vez.",
       advisorRelevant: "\"Comentário relevante?\" Depois da reunião, responda Sim ou Não em cada comentário. Com um Não, o Conselheiro evita comentários parecidos nas próximas reuniões.",
-      advisorSuggest: "O Conselheiro só lembra de outra reunião quando o assunto é o mesmo, e agora também sugere o que fazer a partir da conversa em andamento. Para isso, com ele ligado, os últimos minutos do texto da conversa e algumas linhas de reuniões anteriores vão para a OpenAI, fora do Brasil, durante a reunião. Para desligar: Preferências, Conselheiro.",
+      advisorSuggest: "O Conselheiro só lembra de outra reunião quando o assunto é o mesmo, e agora também sugere o que fazer a partir da conversa em andamento. Para isso, com ele ligado, os últimos minutos do texto da conversa, o título da reunião e algumas linhas de reuniões anteriores, inclusive das gravadas com modelos locais, vão para a OpenAI, fora do Brasil, durante a reunião. Para desligar: Preferências, Conselheiro.",
     },
   },
   tour: {
@@ -1619,11 +1610,11 @@ export const pt = {
     faq: {
       advisor: {
         q: "O que é o Conselheiro?",
-        a: "Ele acompanha o texto da conversa e faz comentários curtos, como uma pergunta que ficou sem resposta.\nEle também lembra o que já foi dito em outras reuniões e mostra de qual reunião veio. Com o motor local, tudo fica no seu computador. Com o motor da OpenAI, trechos da conversa passam pela OpenAI, fora do Brasil. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
+        a: "Ele acompanha o texto da conversa e faz comentários curtos, como uma pergunta que ficou sem resposta.\nEle também lembra o que já foi dito em outras reuniões, mostra de qual reunião veio e sugere o que fazer a partir da conversa. Funciona só com o motor da OpenAI: durante a reunião, trechos desta conversa e de reuniões anteriores, inclusive das gravadas com modelos locais, vão para a OpenAI, fora do Brasil. A lista completa está na Política de uso e privacidade. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
       },
       advisorWeb: {
         q: "O Conselheiro responde dúvidas?",
-        a: "Quando uma dúvida fica sem resposta na chamada, o Conselheiro pode responder com o modelo de IA que você já usa: o deste computador ou o da OpenAI.\nCom o motor da OpenAI você pode ligar “Pesquisar na internet”. Aí ele pesquisa e mostra a fonte. Vem desligado. Para a pesquisa, só a pergunta é enviada. Um nome que não está no seu cadastro de pessoas pode ir junto, então avise os participantes antes.\nCada pesquisa custa cerca de US$ 0,02 na sua conta da OpenAI, com limite por reunião e por dia.\nComo todo comentário automático, a resposta pode errar.",
+        a: "Quando uma dúvida fica sem resposta na chamada, o Conselheiro pode responder com o modelo da OpenAI. A pergunta vai inteira, com as suas instruções do Conselheiro.\nVocê também pode ligar “Pesquisar na internet”. Aí ele pesquisa e mostra a fonte. Vem desligado. Para a pesquisa, só a pergunta é enviada. Nomes do seu cadastro de pessoas barram o envio; um nome que não está no cadastro pode ir junto, e nome de empresa, cliente ou projeto também. Avise os participantes antes.\nCada pesquisa custa cerca de US$ 0,02 na sua conta da OpenAI, com limite por reunião e por dia.\nComo todo comentário automático, a resposta pode errar.",
       },
       winWarning: {
         q: "O Windows avisou que o app pode ser perigoso. É seguro?",
