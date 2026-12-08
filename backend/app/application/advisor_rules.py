@@ -652,6 +652,73 @@ def safe_answer_why(raw: str, *, locale: str, names: Sequence[str]) -> tuple[str
     return (text, "") if text else (None, "clean")
 
 
+# ------------------------------------------------------------------ advisor 2.6.1 S2: dado sensível, máscara, checagem
+
+
+def sensitive(text: str) -> bool:
+    """L-4: o texto (dobrado) tem um radical de _JUDGEMENT de qualquer das três línguas. Lista, não classificador."""
+    folded = task_key(text)
+    return any(stem in folded for stems in _JUDGEMENT.values() for stem in stems)
+
+
+_ALL_CURRENCY_WORDS = frozenset(word for words in _CURRENCY_WORDS.values() for word in words)
+_ALL_MAGNITUDE = sorted(
+    {word for words in _MAGNITUDE_WORDS.values() for word in words}
+    | {"milhão", "milhões", "bilhão", "bilhões", "millón", "billón"},  # como foi dito, com acento
+    key=len, reverse=True,
+)
+_MONEY_RUN = re.compile(r"\d+(?:[.,]\d+)*(?:\s*(?:" + "|".join(_ALL_MAGNITUDE) + r")\b)?", re.IGNORECASE)
+_DIGIT_RUN = re.compile(r"\d(?:[\d.\-/ ()]*\d)?")
+_VOICE_RAW = re.compile(r"\b(?:voz|pessoa|speaker|voc[eê]|stimme|voix|голос)\s*\d+\b", re.IGNORECASE)
+
+
+def _currency_line(line: str) -> bool:
+    lowered = line.lower()
+    if any(mark in lowered for mark in _CURRENCY_MARKS):
+        return True
+    words = set(task_key(line).split())
+    return bool(words & _CURRENCY_CODES or words & _ALL_CURRENCY_WORDS)
+
+
+def mask_outbound(text: str, names: Sequence[str], lang: str = "") -> str:
+    """S2: máscara de toda linha que vai à checagem ou à sugestão. Não é anonimização (S8). Ordem da spec:
+    controle, < e >, nomes do cadastro e rótulos de voz, links, dinheiro (três línguas sempre), números longos.
+    `lang` fica na assinatura da spec; as tabelas das três línguas valem sempre."""
+    line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
+    line = line.replace("<", "").replace(">", "")
+    folded_names = _folded_names(names)
+    line = re.sub(r"[^\W_]+", lambda m: "[nome]" if task_key(m.group()) in folded_names else m.group(), line)
+    line = _VOICE_RAW.sub("[voz]", line)
+    line = " ".join(
+        "[link]" if "@" in tok or "http" in tok.lower() or "www." in tok.lower() else tok for tok in line.split()
+    )
+    if _currency_line(line):
+        line = _MONEY_RUN.sub("[valor]", line)
+    line = _DIGIT_RUN.sub(lambda m: "[número]" if digit_total(m.group()) >= 5 else m.group(), line)
+    return line
+
+
+CHECK_MOTIVOS = {"mesmo_assunto": "check:ok", "assunto_diferente": "check:different", "generico": "check:generic",
+                 "sem_utilidade": "check:not_useful", "sobre_pessoa": "check:person"}
+
+
+def read_check(raw: str, n: int) -> tuple[int, str]:
+    """Saída da checagem: (número do registro escolhido, código). Só (1..n, "check:ok") guarda comentário; todo o
+    resto é (0, código), falha fechada."""
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return 0, "check:json"
+    if not isinstance(data, dict):
+        return 0, "check:json"
+    choice, why = data.get("escolha"), data.get("motivo")
+    if type(choice) is not int or not 0 <= choice <= n or why not in CHECK_MOTIVOS:
+        return 0, "check:json"
+    if why != "mesmo_assunto":
+        return 0, CHECK_MOTIVOS[why]
+    return (choice, "check:ok") if choice else (0, "check:none")
+
+
 def candidates(inp: RuleInput) -> list[Candidate]:
     """Todo motivo verdadeiro agora, na ordem de PRIORITY."""
     found: list[Candidate] = [c for c in (_fact(inp), _recall(inp)) if c is not None]

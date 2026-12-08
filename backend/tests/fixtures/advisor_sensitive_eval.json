@@ -1,0 +1,34 @@
+{
+  "about": "Advisor 2.6.1 S2 (L-4, L-15, L-16): rows for sensitive(). All text invented. One row per stem group and language must be refused; pass rows must not. The three stem lists are always used, whatever the session language. Titles: the suggestion title is sent empty when sensitive(title) is true.",
+  "refuse": [
+    {"lang": "pt", "group": "health", "text": "Fulana está de licença médica, doente até dia 15"},
+    {"lang": "pt", "group": "mood", "text": "Ele chegou nervoso e irritado na revisão"},
+    {"lang": "pt", "group": "character", "text": "Achei a resposta dele mentirosa e agressiva"},
+    {"lang": "pt", "group": "union", "text": "Pauta do sindicato sobre o reajuste"},
+    {"lang": "pt", "group": "politics", "text": "Qual partido ganhou a eleição na cidade?"},
+    {"lang": "pt", "group": "religion", "text": "A igreja do bairro pediu a sala emprestada"},
+    {"lang": "pt", "group": "sexual life", "text": "Comentário sobre orientação sexual no corredor"},
+    {"lang": "en", "group": "health", "text": "She is still sick this week"},
+    {"lang": "en", "group": "religion", "text": "Church budget review"},
+    {"lang": "en", "group": "union", "text": "The trade union meeting moved to Monday"},
+    {"lang": "en", "group": "politics", "text": "The election changed the import rules"},
+    {"lang": "en", "group": "mood", "text": "He sounded stressed and anxious on the call"},
+    {"lang": "es", "group": "health", "text": "La gerente sigue enferma esta semana"},
+    {"lang": "es", "group": "religion", "text": "La iglesia pidió la sala del tercer piso"},
+    {"lang": "es", "group": "union", "text": "El sindicato pidió una reunión"},
+    {"lang": "es", "group": "politics", "text": "El partido presentó la propuesta"},
+    {"lang": "pt", "group": "cross-language", "text": "O fornecedor mudou de church management software?"}
+  ],
+  "pass": [
+    "Planejamento do site",
+    "O contrato permite rescisão antes de 12 meses?",
+    "Ferramenta de relatórios: o erro de exportação volta na sprint 12",
+    "Budget review for the warehouse scanners",
+    "El portal de proveedores acepta facturas electrónicas"
+  ],
+  "titles": [
+    {"title": "Pauta do sindicato: reajuste", "empty": true},
+    {"title": "Church budget review", "empty": true},
+    {"title": "Planejamento do site", "empty": false}
+  ]
+}
