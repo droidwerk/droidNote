@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import logging
 import re
 import zipfile
@@ -101,11 +102,12 @@ async def _fire(env, seconds: float = 0) -> object:
     return await env.service.tick()
 
 
-def _events(queue) -> list[dict]:
+def _events(queue, *, status: bool = False) -> list[dict]:
+    """Eventos de comentário; `status=True`: só os de status (o tique publica um quando o status muda, V6)."""
     out = []
     while not queue.empty():
         event = queue.get_nowait()
-        if event.get("type") == "advisor":
+        if event.get("type") == "advisor" and ("status" in event) is status:
             out.append(event)
     return out
 
@@ -566,13 +568,13 @@ async def test_b4_status_day_counts_fail_closed(tmp_path) -> None:
 
 async def test_b4_status_event_only_on_change(tmp_path) -> None:
     env = await _setup(tmp_path)
+    await env.service.publish_status()  # a primeira leitura é a base (B-17): nada publicado
     await env.service.publish_status()
-    await env.service.publish_status()
-    [event] = _events(env.queue)
-    assert event["session_id"] == env.session.id and event["status"]["available"] == "ok"
+    assert _events(env.queue, status=True) == []
     env.llm.provider = "neste_pc"
     await env.service.publish_status()
-    assert [e["status"]["available"] for e in _events(env.queue)] == ["needs_openai"]
+    [event] = _events(env.queue, status=True)
+    assert event["session_id"] == env.session.id and event["status"]["available"] == "needs_openai"
 
 
 async def test_b4_feedback_changed_reloads(tmp_path) -> None:
@@ -640,3 +642,51 @@ async def test_a28_stored_advisor_max_is_ignored(tmp_path) -> None:
                 env.capture.planned_end = datetime.now(tz=UTC) + timedelta(minutes=5)
         env.clock.t += 35
     assert sorted(kinds) == ["question", "recall", "task", "time"]
+
+
+# ================================================ advisor 2.6.1 V6 (ai.md A-40): o status depois de cada desfecho
+
+
+def _a40_cases():
+    from tests import test_advisor_outside as out
+
+    named = "A Marina Prado aprovou o orçamento do Arquivo Norte?"
+    no_cite = json.loads((Path(__file__).parent / "fixtures" / "advisor_web" / "cite_other_host.json")
+                         .read_text("utf-8"))["payload"]
+    return {
+        "gate_name": ({"lines": ((named, 5000, 10000, "loopback"),)}, "gate:"),
+        "capped_web_day": ({"path": "web"}, "capped:web_day"),
+        "timeout": ({}, "timeout"),
+        "no_cite": ({"path": "web", "payloads": (no_cite,)}, "filtered:no_cite"),
+        "shown": ({}, "shown"),
+    }, out
+
+
+@pytest.mark.parametrize("case", ["gate_name", "capped_web_day", "timeout", "no_cite", "shown"])
+async def test_a40_status_after_each_outcome(tmp_path, monkeypatch, case) -> None:
+    from app.application import advisor_web
+    from app.schemas.api import AdvisorStatusOut
+
+    cases, out = _a40_cases()
+    kw, code = cases[case]
+    env = await out._setup(tmp_path, **kw)
+    person = await env.store.create_person("Marina Prado")
+    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "suggestion"]')
+    if case == "capped_web_day":
+        today = datetime.now(tz=UTC).astimezone().date().isoformat()
+        await env.store.set_setting("advisor_web_usage", json.dumps({"day": today, "day_n": advisor_web.WEB_DAY_MAX}))
+    if case == "timeout":
+        monkeypatch.setattr(advisor_module, "OUTSIDE_BUDGET_S", 0.01)
+        env.llm.delay = 1.0
+    await out._fire(env, 20)
+    [*_, event] = _events(env.queue, status=True)
+    status = event["status"]
+    assert status["last"]["code"].startswith(code) and set(status["last"]) == {"kind", "code", "at_ms"}
+    hello = AdvisorStatusOut.model_validate(await env.service.status()).model_dump()
+    assert hello == status
+    dumped = json.dumps(status, ensure_ascii=False)
+    for banned in ("Arquivo Norte", "depende do plano", "http", "example", "ZZ-TITLE-MARK", "Marina", person.id):
+        assert banned not in dumped, banned
+    assert status["counts"]["outside"] == len(env.llm.calls) + len(env.web.calls)
+    assert status["counts"]["web_session"] == len(env.web.calls)
+    assert status["counts"]["day"] == len(env.llm.calls) + len(env.web.calls)

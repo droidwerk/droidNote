@@ -10,7 +10,6 @@ ids, espécie, caminho e resultado; nunca a pergunta, a resposta ou o endereço.
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -93,18 +92,6 @@ def _ref(record: rules.Record) -> tuple[str, str]:
     return rules.record_key(record.session_id, record.source_id, record.text)
 
 
-def _today_count(raw: str | None, *, today: str, key: str, cap: int) -> int:
-    """Conta de hoje num contador guardado ({"day", key}). Valor que não lê conta como teto (falha fechada)."""
-    try:
-        data = json.loads(raw) if raw else {}
-    except ValueError:
-        return cap
-    n = data.get(key, 0) if isinstance(data, dict) else None
-    if type(n) is not int or n < 0:
-        return cap
-    return n if data.get("day") == today else 0
-
-
 class AdvisorService:
     def __init__(
         self,
@@ -167,6 +154,7 @@ class AdvisorService:
         self._suggest_tried_ms: int | None = None  # 6. relógio da sugestão
         self._suggest_tried_words = 0
         self._suggest_shown_ms: int | None = None
+        self._suggest_capped = False  # capped:suggest vai ao status uma vez
         self._last: dict[str, Any] | None = None  # 7
 
     async def available(self) -> str:
@@ -198,7 +186,7 @@ class AdvisorService:
         """Objeto de status (backend.md B2.4): códigos e números, nunca texto, endereço, título ou pessoa."""
         today = self._wall().astimezone().date().isoformat()
         web_on = self._web is not None and await self._store.get_setting("advisor_web") == "1"
-        return {
+        out = {
             "available": await self.available(),
             "web": "on" if web_on else "off",
             "last": self._last,
@@ -207,10 +195,10 @@ class AdvisorService:
                 "suggest": self._suggest_calls,
                 "outside": self._calls,
                 "web_session": self._web_calls,
-                "web_day": _today_count(await self._store.get_setting("advisor_web_usage"), today=today,
-                                        key="day_n", cap=advisor_web.WEB_DAY_MAX),
-                "day": _today_count(await self._store.get_setting("advisor_usage"), today=today, key="n",
-                                    cap=advisor_web.ADVISOR_DAY_CALLS_MAX),
+                "web_day": advisor_web.used_today(await self._store.get_setting("advisor_web_usage"), today=today,
+                                                  key="day_n", cap=advisor_web.WEB_DAY_MAX),
+                "day": advisor_web.used_today(await self._store.get_setting("advisor_usage"), today=today, key="n",
+                                              cap=advisor_web.ADVISOR_DAY_CALLS_MAX),
             },
             "caps": {
                 "check": CHECK_CALLS_MAX,
@@ -221,9 +209,12 @@ class AdvisorService:
                 "day": advisor_web.ADVISOR_DAY_CALLS_MAX,
             },
         }
+        if self._sent is None:
+            self._sent = out  # a primeira leitura (o hello) é a base: PUT que nada muda não publica (B-17)
+        return out
 
     async def publish_status(self) -> None:
-        """Evento de status só quando muda em relação ao último publicado."""
+        """Evento de status só quando muda em relação ao último publicado ou lido."""
         current = await self.status()
         if current == self._sent:
             return
@@ -435,11 +426,16 @@ class AdvisorService:
         segments = list(inp.segments)
         words = sum(rules._word_count(s.text) for s in segments)
         due = rules.suggest_due(
-            now_ms=inp.now_ms, words=words, calls=self._suggest_calls, last_try_ms=self._suggest_tried_ms,
+            now_ms=inp.now_ms, words=words, calls=0, last_try_ms=self._suggest_tried_ms,
             last_try_words=self._suggest_tried_words, last_shown_ms=self._suggest_shown_ms, picked=picked,
         )
         if not due:
             return None, None, ""
+        if self._suggest_calls >= rules.SUGGEST_CALLS_MAX:  # suggest_due com calls=0 disse que era hora
+            if not self._suggest_capped:
+                self._suggest_capped = True
+                self._note("suggestion", "capped:suggest", inp.now_ms)
+            return None, None, "capped:suggest"
         locale = self._ui_language()
         if self._capture.asr_busy():
             code = "skipped:asr_busy"
@@ -600,6 +596,11 @@ class AdvisorService:
         return next((row for row in await self._store.list_advisor_comments(session_id) if row.id == comment.id), None)
 
     async def tick(self) -> AdvisorComment | None:
+        comment = await self._tick()
+        await self.publish_status()  # evento só quando o status mudou
+        return comment
+
+    async def _tick(self) -> AdvisorComment | None:
         mode = await advisor_mode(self._store)
         if mode not in ("auto", "quiet") or await self.available() != "ok":
             return None
@@ -638,6 +639,11 @@ class AdvisorService:
     async def check_now(self) -> list[AdvisorComment]:
         """Pedido da pessoa ("O que vale notar agora?"): até três. Nunca a resposta de fora nem a sugestão; recall e
         fact passam pela checagem do modelo, dentro dos mesmos tetos."""
+        out = await self._check_now()
+        await self.publish_status()
+        return out
+
+    async def _check_now(self) -> list[AdvisorComment]:
         if await self.available() != "ok":
             return []
         session_id = self._live_session()

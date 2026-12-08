@@ -177,21 +177,21 @@ def spend(
                        "fact_n": fact_n + int(fact)})
 
 
+def used_today(usage: str | None, *, today: str, key: str, cap: int) -> int:
+    """Conta de hoje num contador guardado ({"day", key}); a única leitura dos contadores do dia. Valor guardado que
+    não lê conta como o teto (falha fechada)."""
+    try:
+        data = json.loads(usage) if usage is not None else {}
+    except ValueError:
+        return cap
+    n = data.get(key, 0) if isinstance(data, dict) else None
+    if type(n) is not int or n < 0:
+        return cap
+    return n if data.get("day") == today else 0
+
+
 def spend_day(usage: str | None, *, today: str, day_max: int = ADVISOR_DAY_CALLS_MAX) -> str | None:
     """Conta uma chamada de modelo antes do await. Devolve o novo texto de `advisor_usage` ({"day", "n"}), ou None
-    quando o teto do dia chegou. Valor guardado que não lê é "teto do dia" (falha fechada), como em spend."""
-    data: object = {}
-    if usage is not None:
-        try:
-            data = json.loads(usage)
-        except ValueError:
-            return None
-    if not isinstance(data, dict):
-        return None
-    n = data.get("n", 0)
-    if type(n) is not int or n < 0:
-        return None
-    n = n if data.get("day") == today else 0
-    if n >= day_max:
-        return None
-    return json.dumps({"day": today, "n": n + 1})
+    quando o teto do dia chegou (valor que não lê conta como teto)."""
+    n = used_today(usage, today=today, key="n", cap=day_max)
+    return None if n >= day_max else json.dumps({"day": today, "n": n + 1})

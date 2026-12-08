@@ -216,7 +216,11 @@ async def test_suggest_not_sent_cases(tmp_path) -> None:
     assert await env.service._suggest(env.session.id, inp, picked=True) == (None, None, "")
     env, inp = await _env(tmp_path / "calls")
     env.service._suggest_calls = rules.SUGGEST_CALLS_MAX
-    assert await env.service._suggest(env.session.id, inp) == (None, None, "")
+    assert await env.service._suggest(env.session.id, inp) == (None, None, "capped:suggest")  # R-9
+    assert await _code(env) == "capped:suggest"
+    env.service._note("recall", "shown", inp.now_ms)
+    assert await env.service._suggest(env.session.id, inp) == (None, None, "capped:suggest")
+    assert await _code(env) == "shown"  # vai ao status uma vez só
     assert env.llm.calls == []
 
 
