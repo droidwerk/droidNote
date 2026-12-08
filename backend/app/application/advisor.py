@@ -349,7 +349,8 @@ class AdvisorService:
         log.info("advisor call session=%s kind=outside path=%s outcome=%s ms=%d", session_id, path, outcome, ms)
         if answer is not None:
             return comment
-        fallback = next((c for c in found if c.kind == "question" and c.key == chosen.key), None)
+        line = chosen.key.split(":", 1)[1]  # outside:<id> -> question:<id>, a mesma fala
+        fallback = next((c for c in found if c.kind == "question" and c.key == f"question:{line}"), None)
         if fallback and rules.pick([fallback], history, kinds=kinds, max_total=max_total, now_ms=inp.now_ms):
             return await self._store_comment(session_id, fallback, at_ms=inp.now_ms, origin="rule")
         return None

@@ -238,7 +238,8 @@ def _outside_inp(segments, *, path="local", can_tell_user=True, names=()) -> Rul
 def test_s5_outside_rule() -> None:
     other = [_seg(1, OUTSIDE_Q, 5_000, 10_000)]
     found = candidates(_outside_inp(other))
-    assert _kinds(found) == ["outside", "question"] and found[0].key == found[1].key
+    assert _kinds(found) == ["outside", "question"]
+    assert (found[0].key, found[1].key) == ("outside:s1", "question:s1")  # 2.6.1 S5.1: chaves separadas
     assert found[0].ask == OUTSIDE_Q and found[0].seek_ms == 5_000 and found[0].params == {}
     assert _kinds(candidates(_outside_inp(other, path=None))) == ["question"]
     assert _kinds(candidates(_outside_inp(other, can_tell_user=False))) == ["question"]
@@ -285,3 +286,58 @@ def test_a52_a53_answer_whole_or_refused() -> None:
     assert len(endless) == 900
     raw = json.dumps({"geral": True, "sei": True, "resposta": endless})
     assert rules.safe_answer_why(raw, locale="pt", names=()) == (None, "clean")
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1, S5.1 e S2 (A-34, A-14, B-7)
+
+
+def test_a34_question_and_outside_of_one_line_block_each_other() -> None:
+    q = Candidate("question", "question:s1", {"quote": "x"})
+    out = Candidate("outside", "outside:s1", {}, ask="x")
+    other = Candidate("question", "question:s2", {"quote": "x"})
+    assert pick_asked([q, other], [_row("outside", "outside:s1", 0)], kinds=ALL) == [other]
+    assert pick_asked([out], [_row("question", "question:s1", 0)], kinds=ALL) == []
+    assert pick_asked([out], [_row("recall", "recall:s1", 0)], kinds=ALL) == [out]  # a lembrança não bloqueia
+
+
+Y = rules.Record("decision", "A", None, "Ferramenta de relatórios: o erro de exportação volta na sprint 12.", NOW,
+                 raw="x")
+
+
+def _cited(kind: str, key: str, record: rules.Record, quote: str) -> AdvisorComment:
+    return AdvisorComment(id=key, session_id="S", at_ms=0, kind=kind, text="x", dedupe_key=key, origin="rule",
+                          created_at=NOW, source_kind=record.kind, source_session_id=record.session_id,
+                          source_id=record.source_id, quote=quote)
+
+
+def test_a14_record_cited_once_per_recording() -> None:
+    quote = rules._one_line(Y.text)
+    first = Candidate("recall", "recall:q1", {"quote": quote}, 0, record=Y)
+    second = Candidate("recall", "recall:q2", {"quote": quote}, 0, record=Y)
+    fact = Candidate("fact", "fact:q3", {"quote": quote}, 0, record=Y)
+    assert pick_asked([first], [], kinds=ALL) == [first]
+    shown = [_cited("recall", "recall:q1", Y, quote)]
+    assert pick_asked([second, fact], shown, kinds=ALL) == []
+    other = rules.Record("decision", "A", None, "Contrato de suporte renovado por dois anos com o fornecedor.", NOW)
+    third = Candidate("recall", "recall:q4", {"quote": other.text}, 0, record=other)
+    assert pick_asked([third], shown, kinds=ALL) == [third]
+
+
+def test_b1_record_key() -> None:
+    long = "Ferramenta de relatórios com erro de exportação " + "palavra " * 110  # 900 caracteres
+    assert len(long.strip()) >= 900
+    rec = rules.Record("minutes", "A", None, long, NOW)
+    quote = rules._one_line(rec.text)
+    key = rules.record_key(rec.session_id, rec.source_id, quote)
+    stored = _cited("recall", "recall:q1", rec, quote)
+    assert rules.record_key(stored.source_session_id, stored.source_id, stored.quote) == key
+    assert rules._cites(stored, key)
+    for kind, sid in (("task", "T1"), ("segment", "G1")):
+        assert rules.record_key("A", sid, "um texto") == rules.record_key("A", sid, "outro texto") == ("A", sid)
+    old = _cited("recall", "question:q0", rules.Record("minutes", "B", None, "x", NOW),
+                 "Erro de exportação volta na sprint…")  # citação cortada pela 2.6.0
+    same = rules.record_key("B", None, "Erro de exportação volta na sprint 12 com prioridade alta")
+    other = rules.record_key("B", None, "Contrato de suporte renovado por dois anos")
+    partial = rules.record_key("B", None, "Erro de exportação volta na sprintar")
+    assert rules._cites(old, same) and not rules._cites(old, other) and not rules._cites(old, partial)
+    assert not rules._cites(old, rules.record_key("C", None, "Erro de exportação volta na sprint 12"))

@@ -80,7 +80,7 @@ def test_c49_recall_eval(case) -> None:
     assert len(found) == 1
     record = found[0].record
     assert [record.kind, record.session_id, record.text] == case["expect"]
-    assert found[0].key == "question:q1" and found[0].source == record.raw
+    assert found[0].key == "recall:q1" and found[0].source == record.raw
 
 
 def test_c49_timing_asked_and_own_question() -> None:
@@ -90,7 +90,7 @@ def test_c49_timing_asked_and_own_question() -> None:
     assert _found("recall", _inp([_seg(q)], 191)) == []  # 181 s
     assert len(_found("recall", _inp([_seg(q)], 10, asked=True))) == 1
     mine = _inp([_seg(q, source="mic")], 25, mine=lambda s: s.source == "mic")
-    assert [c.key for c in _found("recall", mine)] == ["question:q1"]
+    assert [c.key for c in _found("recall", mine)] == ["recall:q1"]
 
 
 def test_c49_content_words_and_lang() -> None:

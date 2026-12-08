@@ -183,7 +183,7 @@ def _outside(inp: RuleInput) -> Candidate | None:
     for q in _unanswered(inp, mine_too=True):
         ask = outbound_question(q.text, lang=q.language or inp.lang, names=inp.names)
         if ask is not None:
-            return Candidate("outside", f"question:{q.id}", {}, q.start_ms, ask=ask)
+            return Candidate("outside", f"outside:{q.id}", {}, q.start_ms, ask=ask)
     return None
 
 
@@ -348,7 +348,7 @@ def _recall(inp: RuleInput) -> Candidate | None:
             continue
         record = recall_for(q.text, inp.records.get(q.id, ()), inp.names)
         if record is not None:
-            return _from_record("recall", f"question:{q.id}", q, record)
+            return _from_record("recall", f"recall:{q.id}", q, record)
     return None
 
 
@@ -587,9 +587,42 @@ def candidates(inp: RuleInput) -> list[Candidate]:
     return sorted(found, key=lambda c: PRIORITY.index(c.kind))
 
 
+def record_key(source_session_id: str, source_id: str | None, quote: str) -> tuple[str, str]:
+    """Identidade de um registro citado (advisor 2.6.1, backend.md B1.4): (conversa, id) quando há id; senão
+    (conversa, task_key da citação), para a linha de ata. Mesma entrada dos dois lados: a citação gravada."""
+    return (source_session_id, source_id) if source_id else (source_session_id, task_key(quote))
+
+
+def _cites(comment: AdvisorComment, key: tuple[str, str]) -> bool:
+    """O comentário cita este registro. Citação da 2.6.0 cortada com "…" casa pelo começo (palavras inteiras)."""
+    if comment.kind not in ("recall", "fact") or not comment.source_session_id:
+        return False
+    quote = comment.quote or ""
+    own = record_key(comment.source_session_id, comment.source_id, quote)
+    if own == key:
+        return True
+    cut = comment.source_id is None and quote.endswith("…") and own[1]
+    return bool(cut) and own[0] == key[0] and key[1].startswith(own[1] + " ")
+
+
+_PAIR = {"question": "outside", "outside": "question"}  # uma fala: a pergunta fixa ou a resposta de fora
+
+
 def _fresh(found: Sequence[Candidate], history: Sequence[AdvisorComment], kinds) -> list[Candidate]:
+    """Fora: espécie desligada, chave usada, o par pergunta/resposta de fora da mesma fala e registro já citado."""
     used = {comment.dedupe_key for comment in history}
-    return [c for c in found if c.kind in kinds and c.key not in used]
+    out = []
+    for c in found:
+        if c.kind not in kinds or c.key in used:
+            continue
+        if c.kind in _PAIR and f"{_PAIR[c.kind]}:{c.key.split(':', 1)[1]}" in used:
+            continue
+        if c.record is not None:
+            key = record_key(c.record.session_id, c.record.source_id, str(c.params.get("quote", "")))
+            if any(_cites(comment, key) for comment in history):
+                continue
+        out.append(c)
+    return out
 
 
 def pick(
