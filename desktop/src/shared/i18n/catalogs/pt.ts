@@ -106,7 +106,7 @@ export const pt = {
     localPrivate: "Modelos locais: privado",
     openaiAccurate: "API OpenAI: mais preciso",
     preparingTitle: "Preparando modelos locais",
-    preparingBody: "O Whisper ainda não está neste PC. O download começa agora.",
+    preparingBody: "O modelo de transcrição ainda não está neste PC. O DroidNote baixa sozinho, em segundo plano: não precisa gravar nem clicar em nada. Avisamos quando puder gravar.",
     readyTitle: "Modelos locais prontos",
     readyBody: "Pode gravar.",
     loadFailTitle: "Não deu para carregar os modelos locais",
@@ -147,6 +147,7 @@ export const pt = {
     openaiTitle: "API OpenAI",
     openaiBody:
       "Mais preciso, mas o áudio da transcrição e o texto da nota saem deste PC para a OpenAI.",
+    weakPcOpenai: "Neste PC, a API OpenAI com a sua chave paga costuma ser mais rápida e mais precisa que os modelos locais. Com ela, o áudio e o texto vão para a OpenAI.",
     readingPlan: "Lendo o que já existe neste computador…",
     localInstall: "Instalação local",
     ramDetected: "Memória detectada:",
@@ -167,6 +168,7 @@ export const pt = {
     foundRecommended: "Identificamos {model} neste computador.",
     installOllama:
       "Também vamos instalar o Ollama, o programa que roda o motor de notas neste PC.",
+    ollamaNoAccount: "Não precisa criar conta no Ollama nem usar o terminal: o DroidNote instala o Ollama e baixa o modelo sozinho. Se uma janela do Ollama abrir, pode fechar.",
     saveWavTitle: "Guardar o áudio em WAV neste PC",
     saveWavHint:
       "Você pode desligar isso depois em Preferências. Não muda o envio à OpenAI, se essa opção estiver ligada.",
@@ -1403,6 +1405,7 @@ export const pt = {
       autostartBody: "O DroidNote abre sozinho quando o Windows inicia, para você não esquecer de gravar.",
     },
     takeTour: "Fazer o tour",
+    tourHint: "Fechou esta janela? O tour completo fica em Ajuda, no botão Tour guiado. O ? no topo de cada tela mostra o tour daquela tela.",
     autostartOn: "Ligar",
     autostartDone: "Ligado",
     autostartLabel: "Ligar o início com o Windows",
@@ -1484,7 +1487,7 @@ export const pt = {
       },
       hoje: {
         title: "Hoje",
-        gravar: { title: "Gravar agora", body: "Clique para começar a gravar. A seta ao lado escolhe Reunião, Aula ou Ditado e abre o preparo da gravação." },
+        gravar: { title: "Gravar agora", body: "Clique para começar a gravar. A seta ao lado escolhe Reunião, Aula ou Ditado e abre o preparo da gravação. O tour só mostra o botão: não grava nem baixa nada. O modelo de transcrição baixa sozinho." },
         agenda: { title: "Próximas reuniões", body: "Conecte sua agenda para ver as reuniões do dia. Clique em Gravar ao lado de uma delas." },
         tarefas: { title: "Tarefas abertas", body: "As tarefas que estão com você. Marque as que já fez ou abra a lista inteira." },
         conversas: { title: "Últimas conversas", body: "As três gravações mais novas. Clique numa para abrir." },

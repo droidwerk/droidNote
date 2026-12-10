@@ -413,12 +413,16 @@ def run() -> None:
     settings = get_settings()
     port = _bind_port(settings.host, settings.port)
     payload = {"host": settings.host, "port": port, "token": settings.token}
+    # log_config=None: o logging já é configurado em app/core/logging.py. O dict
+    # padrão do uvicorn cria formatters que chamam sys.stderr.isatty() e quebra
+    # no build sem console.
     config = uvicorn.Config(
         app,
         host=settings.host,
         port=port,
         log_level="warning",
         access_log=False,
+        log_config=None,
     )
     _ReadyServer(config, payload, settings.runtime_path).run()
 

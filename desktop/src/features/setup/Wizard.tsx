@@ -10,6 +10,7 @@ import { PrivacyPolicy } from "../../shared/ui/PrivacyPolicy";
 import { Button, Card, ProgressBar } from "../../shared/ui/primitives";
 import { StatusGlyph } from "../../shared/ui/ModelSelect";
 import { PcAnalysis } from "./PcAnalysis";
+import { isWeakPc } from "./pcRules";
 import { OpenAiKeyGuide } from "./OpenAiKeyGuide";
 
 interface WizardProps {
@@ -195,7 +196,7 @@ export function Wizard({ onDone }: WizardProps) {
               className={provider === "neste_pc" ? "wizard-choice is-selected" : "wizard-choice"}
               onClick={() => setProvider("neste_pc")}
             >
-              <span className="choice-label">{t("common.recommended")}</span>
+              {plan && isWeakPc(plan) ? null : <span className="choice-label">{t("common.recommended")}</span>}
               <strong>{t("wizard.localTitle")}</strong>
               <p>{t("wizard.localBody")}</p>
             </button>
@@ -209,6 +210,7 @@ export function Wizard({ onDone }: WizardProps) {
               <p>{t("wizard.openaiBody")}</p>
             </button>
           </div>
+          {plan && isWeakPc(plan) ? <p className="muted">{t("wizard.weakPcOpenai")}</p> : null}
           <div className="row">
             <Button onClick={() => setStep("welcome")}>{t("common.back")}</Button>
             <Button
@@ -269,7 +271,7 @@ export function Wizard({ onDone }: WizardProps) {
 
           {!plan.ollama_binary ? (
             <p className="legal">
-              {t("wizard.installOllama")}{" "}
+              {t("wizard.installOllama")} {t("wizard.ollamaNoAccount")}{" "}
               <button type="button" className="text-link" onClick={() => void openExternal("https://ollama.com")}>
                 {t("common.learnMore")}
               </button>
@@ -434,6 +436,9 @@ export function Wizard({ onDone }: WizardProps) {
             <div><strong>{t("wizard.notes")}</strong><span>{status?.llm.message || t("common.preparing")}</span></div>
             <ProgressBar value={status?.llm.progress ?? 0} />
           </div>
+          {provider === "neste_pc" && plan && !plan.ollama_binary && status?.llm.status !== "ready" ? (
+            <p className="muted">{t("wizard.ollamaNoAccount")}</p>
+          ) : null}
           {status?.voice ? (
             <div className="setup-progress-item">
               <div><strong>{t("voices.title")}</strong><span>{status.voice.message || t("common.preparing")}</span></div>
