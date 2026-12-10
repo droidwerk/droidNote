@@ -17,7 +17,7 @@ notes on GitHub are built from them.
 
 ### Changed
 - Setup now says, where it installs Ollama and while it installs, that you need no Ollama account and no terminal, and that you can close the Ollama window if it opens. DroidNote installs Ollama and downloads the model by itself.
-- On a PC with less than 8 GB of free memory or no NVIDIA graphics card, setup now says that the OpenAI API with your own paid key is usually faster and more accurate there, and that the audio and text then leave the computer. Local models stay selected.
+- On a PC with less than 8 GB of free memory or no NVIDIA graphics card, setup now says that the OpenAI API with your own paid key is usually faster and more accurate there, and that the audio and text then go to OpenAI. Local models stay selected, without the Recommended label on that PC.
 - The tour step about recording says the tour records and downloads nothing. The message about the missing transcription model now says DroidNote downloads it by itself in the background and that you do not need to record or click anything.
 - The welcome window says where to open the tour again: the full tour is in Help, and the ? at the top of each screen shows the tour of that screen.
 

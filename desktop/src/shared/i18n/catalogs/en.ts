@@ -148,7 +148,7 @@ export const en: Messages = {
     openaiTitle: "OpenAI API",
     openaiBody:
       "More accurate, but transcription audio and note text leave this PC for OpenAI.",
-    weakPcOpenai: "On this PC, the OpenAI API with your own paid key is usually faster and more accurate than local models. With it, the audio and text leave the computer.",
+    weakPcOpenai: "On this PC, the OpenAI API with your own paid key is usually faster and more accurate than local models. With it, the audio and text go to OpenAI.",
     readingPlan: "Reading what is already on this computer…",
     localInstall: "Local installation",
     ramDetected: "Detected memory:",
@@ -1485,7 +1485,7 @@ export const en: Messages = {
       },
       hoje: {
         title: "Today",
-        gravar: { title: "Record now", body: "Click to start recording. The arrow beside it picks Meeting, Lecture or Dictation and opens the recording setup. The tour only points at the button: it records and downloads nothing. If the transcription model is missing, DroidNote downloads it by itself, without you recording." },
+        gravar: { title: "Record now", body: "Click to start recording. The arrow beside it picks Meeting, Lecture or Dictation and opens the recording setup. The tour only points at the button: it records and downloads nothing. The transcription model downloads by itself." },
         agenda: { title: "Upcoming meetings", body: "Connect your calendar to see today's meetings. Click Record next to one of them." },
         tarefas: { title: "Open tasks", body: "The tasks that are with you. Tick the ones you have done or open the full list." },
         conversas: { title: "Latest conversations", body: "The three newest recordings. Click one to open it." },

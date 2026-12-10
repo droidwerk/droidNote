@@ -9,7 +9,8 @@ import { AppVersion, BrandLockup, SiteCredit } from "../../shared/ui/Brand";
 import { PrivacyPolicy } from "../../shared/ui/PrivacyPolicy";
 import { Button, Card, ProgressBar } from "../../shared/ui/primitives";
 import { StatusGlyph } from "../../shared/ui/ModelSelect";
-import { PcAnalysis, isWeakPc } from "./PcAnalysis";
+import { PcAnalysis } from "./PcAnalysis";
+import { isWeakPc } from "./pcRules";
 import { OpenAiKeyGuide } from "./OpenAiKeyGuide";
 
 interface WizardProps {
@@ -195,7 +196,7 @@ export function Wizard({ onDone }: WizardProps) {
               className={provider === "neste_pc" ? "wizard-choice is-selected" : "wizard-choice"}
               onClick={() => setProvider("neste_pc")}
             >
-              <span className="choice-label">{t("common.recommended")}</span>
+              {plan && isWeakPc(plan) ? null : <span className="choice-label">{t("common.recommended")}</span>}
               <strong>{t("wizard.localTitle")}</strong>
               <p>{t("wizard.localBody")}</p>
             </button>

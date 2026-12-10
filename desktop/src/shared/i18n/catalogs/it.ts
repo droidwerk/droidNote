@@ -148,7 +148,7 @@ export const it: Messages = {
     openaiTitle: "API OpenAI",
     openaiBody:
       "Più accurata, ma l’audio della trascrizione e il testo della nota escono da questo PC verso OpenAI.",
-    weakPcOpenai: "Su questo PC, l’API OpenAI con la tua chiave a pagamento di solito è più veloce e più precisa dei modelli locali. Con essa, l’audio e il testo escono dal computer.",
+    weakPcOpenai: "Su questo PC, l’API OpenAI con la tua chiave a pagamento di solito è più veloce e più precisa dei modelli locali. Con essa, l’audio e il testo vanno a OpenAI.",
     readingPlan: "Lettura di ciò che è già su questo computer…",
     localInstall: "Installazione locale",
     ramDetected: "Memoria rilevata:",
@@ -1485,7 +1485,7 @@ export const it: Messages = {
       },
       hoje: {
         title: "Oggi",
-        gravar: { title: "Registra ora", body: "Fai clic per iniziare a registrare. La freccia accanto sceglie Riunione, Lezione o Dettatura e apre la preparazione della registrazione. Il tour mostra solo il pulsante: non registra e non scarica nulla. Se manca il modello di trascrizione, DroidNote lo scarica da solo, senza che tu debba registrare." },
+        gravar: { title: "Registra ora", body: "Fai clic per iniziare a registrare. La freccia accanto sceglie Riunione, Lezione o Dettatura e apre la preparazione della registrazione. Il tour mostra solo il pulsante: non registra e non scarica nulla. Il modello di trascrizione si scarica da solo." },
         agenda: { title: "Prossime riunioni", body: "Collega il calendario per vedere le riunioni del giorno. Fai clic su Registra accanto a una di esse." },
         tarefas: { title: "Attività aperte", body: "Le attività che spettano a te. Spunta quelle già fatte o apri l’elenco completo." },
         conversas: { title: "Ultime conversazioni", body: "Le tre registrazioni più recenti. Fai clic su una per aprirla." },
