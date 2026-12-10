@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import type { Person, Segment } from "../../shared/api/types";
@@ -9,6 +9,8 @@ import { formatPlain, splitScene, groupTurns } from "../../shared/lib/segments";
 import { useTheme } from "../../shared/lib/theme";
 import { speakerName, voiceToken } from "../../shared/lib/voices";
 import { Button } from "../../shared/ui/primitives";
+import { menuPlacement, scrollDecision, shouldAutoScroll } from "./menuPlacement";
+import { turnPatches } from "./turnPatch";
 
 interface SpeakerInfo {
   name: string;
@@ -32,6 +34,21 @@ function speakerInfo(segment: Segment, people: Person[]): SpeakerInfo {
       typeof segment.speaker_confidence === "number" &&
       segment.speaker_confidence < UNCERTAIN,
   };
+}
+
+/**
+ * Menu de nomes aberto. Estado e menu moram na lista, não na linha: ao vivo a linha troca de
+ * SegmentRow para TurnRow e remonta, e o menu perderia a rolagem e o foco.
+ */
+interface ChipMenu {
+  forward: boolean;
+  name: string;
+}
+
+interface ChipMenuProps {
+  chipId: string;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
 }
 
 export interface SegmentPatch {
@@ -85,6 +102,7 @@ export function TranscriptList({
   const scroller = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<"all" | string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [chipMenu, setChipMenu] = useState<(ChipMenu & { id: string }) | null>(null);
   const [lastSpeakerId, setLastSpeakerId] = useState<string | null>(() => {
     try {
       return window.localStorage.getItem(LAST_SPEAKER_KEY);
@@ -98,6 +116,14 @@ export function TranscriptList({
   const hideLanguage = languageLocked || new Set(segments.map((item) => item.language).filter(Boolean)).size < 2;
 
   const stuckToBottom = useRef(true);
+  const turns = groupTurns(segments);
+  const menuTurn = chipMenu ? turns.find((turn) => turn[0]?.id === chipMenu.id) : undefined;
+  const menuOpen = Boolean(menuTurn);
+
+  // A fala do menu deixou de abrir um turno (troca de falante ao vivo): fecha, senão a rolagem fica pausada.
+  useEffect(() => {
+    if (chipMenu && !menuTurn) setChipMenu(null);
+  }, [chipMenu, menuTurn]);
 
   useEffect(() => {
     if (focusMs === null) return undefined;
@@ -118,9 +144,9 @@ export function TranscriptList({
 
   useEffect(() => {
     const node = scroller.current;
-    if (!node || !stuckToBottom.current || !receiving) return;
+    if (!node || !shouldAutoScroll(stuckToBottom.current, receiving, menuOpen)) return;
     node.scrollTop = node.scrollHeight;
-  }, [segments, receiving]);
+  }, [segments, receiving, menuOpen]);
 
   const rememberSpeaker = (personId: string | null | undefined) => {
     if (!personId) return;
@@ -142,6 +168,7 @@ export function TranscriptList({
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (target?.closest?.(".speaker-menu")) return;
       if (!selectedId || !onPatchSegment) return;
       if (event.key >= "1" && event.key <= "9") {
         const person = people[Number(event.key) - 1];
@@ -174,6 +201,23 @@ export function TranscriptList({
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
     stuckToBottom.current = distance < 48;
   };
+
+  const patchFor = (turn: Segment[]) =>
+    onPatchSegment
+      ? async (segmentId: string, payload: SegmentPatch) => {
+          if (payload.speaker_id) rememberSpeaker(payload.speaker_id);
+          if (payload.speaker_id !== undefined || payload.name) {
+            for (const [id, patch] of turnPatches(turn, payload)) {
+              await onPatchSegment(id, patch);
+            }
+            return;
+          }
+          await onPatchSegment(segmentId, payload);
+        }
+      : undefined;
+  const menuPatch = menuTurn ? patchFor(menuTurn) : undefined;
+  const toggleMenu = (id: string) =>
+    setChipMenu((current) => (current?.id === id ? null : { id, forward: true, name: "" }));
 
   const flash = (key: "all" | string) => {
     setCopied(key);
@@ -270,7 +314,7 @@ export function TranscriptList({
           </div>
         ) : (
           <div className="transcript" ref={scroller} onScroll={trackScroll}>
-        {groupTurns(segments).map((turn) => {
+        {turns.map((turn) => {
           const head = turn[0];
           if (!head) return null;
           const speaker = speakerInfo(head, people);
@@ -280,19 +324,8 @@ export function TranscriptList({
               activeMs >= segment.start_ms &&
               activeMs < Math.max(segment.end_ms, segment.start_ms + 1),
           );
-          const patch =
-            onPatchSegment
-              ? async (segmentId: string, payload: SegmentPatch) => {
-                  if (payload.speaker_id) rememberSpeaker(payload.speaker_id);
-                  if (payload.speaker_id !== undefined || payload.name) {
-                    for (const item of turn) {
-                      await onPatchSegment(item.id, { ...payload, apply_forward: false });
-                    }
-                    return;
-                  }
-                  await onPatchSegment(segmentId, payload);
-                }
-              : undefined;
+          const patch = patchFor(turn);
+          const chip = { chipId: head.id, menuOpen: chipMenu?.id === head.id, onToggleMenu: () => toggleMenu(head.id) };
           if (turn.length === 1) {
             return (
               <SegmentRow
@@ -308,12 +341,12 @@ export function TranscriptList({
                 selected={selectedId === head.id}
                 live={live}
                 people={people}
-                lastSpeakerId={lastSpeakerId}
                 t={t}
                 onSelect={() => setSelectedId(head.id)}
                 onSeek={onSeek}
                 onPatchSegment={patch}
                 onCopied={() => flash(head.id)}
+                {...chip}
               />
             );
           }
@@ -328,18 +361,32 @@ export function TranscriptList({
               copied={copied === head.id}
               selected={turn.some((item) => item.id === selectedId)}
               live={live}
-              people={people}
-              lastSpeakerId={lastSpeakerId}
               t={t}
               onSelect={() => setSelectedId(head.id)}
               onSeek={onSeek}
               onPatchSegment={patch}
               onCopied={() => flash(head.id)}
+              {...chip}
             />
           );
         })}
           </div>
         )}
+        {chipMenu && menuTurn?.[0] && menuPatch ? (
+          <SpeakerMenu
+            key={chipMenu.id}
+            chipId={chipMenu.id}
+            turn={menuTurn}
+            scroller={scroller}
+            speaker={speakerInfo(menuTurn[0], people)}
+            people={people}
+            lastSpeakerId={lastSpeakerId}
+            t={t}
+            menu={chipMenu}
+            onMenu={(next) => setChipMenu(next && { ...next, id: chipMenu.id })}
+            onAssign={(payload) => menuPatch(chipMenu.id, payload)}
+          />
+        ) : null}
       </div>
     </div>
   );
@@ -354,14 +401,13 @@ function TurnRow({
   copied,
   selected,
   live,
-  people,
-  lastSpeakerId,
   t,
   onSelect,
   onSeek,
   onPatchSegment,
   onCopied,
-}: {
+  ...chip
+}: ChipMenuProps & {
   turn: Segment[];
   speaker: SpeakerInfo;
   query: string;
@@ -370,8 +416,6 @@ function TurnRow({
   copied: boolean;
   selected: boolean;
   live: boolean;
-  people: Person[];
-  lastSpeakerId: string | null;
   t: TranslateFn;
   onSelect: () => void;
   onSeek?: (ms: number) => void;
@@ -400,13 +444,7 @@ function TurnRow({
       <div className="segment-body">
         <div className="segment-head">
           {onPatchSegment && sessionId ? (
-            <SpeakerChip
-              speaker={speaker}
-              people={people}
-              lastSpeakerId={lastSpeakerId}
-              t={t}
-              onAssign={(payload) => onPatchSegment(head.id, payload)}
-            />
+            <SpeakerChip speaker={speaker} t={t} {...chip} />
           ) : (
             <span className={speaker.named || speaker.cluster ? "speaker-chip" : "speaker-chip empty"}>
               {speaker.name}
@@ -477,13 +515,13 @@ function SegmentRow({
   selected,
   live,
   people,
-  lastSpeakerId,
   t,
   onSelect,
   onSeek,
   onPatchSegment,
   onCopied,
-}: {
+  ...chip
+}: ChipMenuProps & {
   segment: Segment;
   scene: { label: string | null; body: string };
   speaker: SpeakerInfo;
@@ -495,7 +533,6 @@ function SegmentRow({
   selected: boolean;
   live: boolean;
   people: Person[];
-  lastSpeakerId: string | null;
   t: TranslateFn;
   onSelect: () => void;
   onSeek?: (ms: number) => void;
@@ -521,13 +558,7 @@ function SegmentRow({
       <div className="segment-body">
         <div className="segment-head">
           {onPatchSegment && sessionId ? (
-            <SpeakerChip
-              speaker={speaker}
-              people={people}
-              lastSpeakerId={lastSpeakerId}
-              t={t}
-              onAssign={(payload) => onPatchSegment(segment.id, payload)}
-            />
+            <SpeakerChip speaker={speaker} t={t} {...chip} />
           ) : (
             <span className={speaker.named || speaker.cluster ? "speaker-chip" : "speaker-chip empty"}>
               {speaker.name}
@@ -673,66 +704,20 @@ function SegmentText({
 
 function SpeakerChip({
   speaker,
-  people,
-  lastSpeakerId,
   t,
-  onAssign,
-}: {
+  chipId,
+  menuOpen,
+  onToggleMenu,
+}: ChipMenuProps & {
   speaker: SpeakerInfo;
-  people: Person[];
-  lastSpeakerId: string | null;
   t: TranslateFn;
-  onAssign: (payload: { speaker_id?: string | null; name?: string; apply_forward?: boolean }) => Promise<void>;
 }) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [forward, setForward] = useState(true);
-  const [rect, setRect] = useState<DOMRect | null>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const commitNew = async () => {
-    const cleaned = name.trim();
-    if (!cleaned) return;
-    await onAssign({ name: cleaned, apply_forward: forward });
-    setName("");
-    setOpen(false);
-  };
-
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    if (next && buttonRef.current) setRect(buttonRef.current.getBoundingClientRect());
-  };
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (buttonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    const onScroll = () => setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [open]);
-
   return (
     <div className="speaker-picker">
       <button
         type="button"
-        ref={buttonRef}
+        data-chip-for={chipId}
+        aria-expanded={menuOpen}
         className={[
           "speaker-chip",
           speaker.named || speaker.cluster ? "" : "empty",
@@ -742,89 +727,175 @@ function SpeakerChip({
         aria-label={speaker.uncertain ? `${speaker.name}, ${t("voices.lowConfidence")}` : undefined}
         onClick={(event) => {
           event.stopPropagation();
-          toggle();
+          onToggleMenu();
         }}
       >
         <span className="speaker-dot" aria-hidden />
         {speaker.name}
       </button>
-      {open && rect
-        ? createPortal(
-            <div
-              className="speaker-menu portal"
-              ref={menuRef}
-              style={{
-                top: rect.bottom + 8,
-                left: Math.min(rect.left, window.innerWidth - 240),
-              }}
-            >
-              <label className="check-control speaker-forward">
-                <input
-                  type="checkbox"
-                  checked={forward}
-                  onChange={(event) => setForward(event.target.checked)}
-                />
-                <span className="check-box" aria-hidden />
-                <span>
-                  <strong>{speaker.cluster ? t("voices.applyVoice") : t("transcript.forwardTitle")}</strong>
-                  <small>{speaker.cluster ? t("voices.applyVoiceHint") : t("transcript.forwardHint")}</small>
-                </span>
-              </label>
-              {lastSpeakerId
-                ? people
-                    .filter((person) => person.id === lastSpeakerId)
-                    .map((person) => (
-                      <button
-                        key={`last-${person.id}`}
-                        type="button"
-                        onClick={() => {
-                          void onAssign({ speaker_id: person.id, apply_forward: forward });
-                          setOpen(false);
-                        }}
-                      >
-                        {t("transcript.lastSpeaker", { name: person.name })}
-                      </button>
-                    ))
-                : null}
-              {people.map((person) => (
-                <button
-                  key={person.id}
-                  type="button"
-                  onClick={() => {
-                    void onAssign({ speaker_id: person.id, apply_forward: forward });
-                    setOpen(false);
-                  }}
-                >
-                  {person.name}
-                </button>
-              ))}
-              {speaker.named ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void onAssign({ speaker_id: null, apply_forward: false });
-                    setOpen(false);
-                  }}
-                >
-                  {t("transcript.noSpeaker")}
-                </button>
-              ) : null}
-              <input
-                className="search"
-                placeholder={t("transcript.registerName")}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void commitNew();
-                  }
-                }}
-              />
-            </div>,
-            document.body,
-          )
-        : null}
     </div>
+  );
+}
+
+function SpeakerMenu({
+  chipId,
+  turn,
+  scroller,
+  speaker,
+  people,
+  lastSpeakerId,
+  t,
+  menu,
+  onMenu,
+  onAssign,
+}: {
+  chipId: string;
+  turn: Segment[];
+  scroller: RefObject<HTMLDivElement | null>;
+  speaker: SpeakerInfo;
+  people: Person[];
+  lastSpeakerId: string | null;
+  t: TranslateFn;
+  menu: ChipMenu;
+  onMenu: (next: ChipMenu | null) => void;
+  onAssign: (payload: SegmentPatch) => Promise<void>;
+}) {
+  const { forward, name } = menu;
+  const menuRef = useRef<HTMLDivElement>(null);
+  // A etiqueta é achada a cada uso: a linha pode ter remontado com outro botão no lugar.
+  const anchor = () => scroller.current?.querySelector<HTMLElement>(`[data-chip-for="${CSS.escape(chipId)}"]`) ?? null;
+  const [rect, setRect] = useState<DOMRect | null>(() => anchor()?.getBoundingClientRect() ?? null);
+  const onMenuRef = useRef(onMenu);
+  onMenuRef.current = onMenu;
+
+  // Fecha e devolve o foco à etiqueta (teclado continua de onde estava).
+  const done = () => {
+    onMenuRef.current(null);
+    anchor()?.focus();
+  };
+
+  const commitNew = async () => {
+    const cleaned = name.trim();
+    if (!cleaned) return;
+    await onAssign({ name: cleaned, apply_forward: forward });
+    done();
+  };
+
+  // Fala nova ao vivo pode remontar a linha: mede a etiqueta de novo.
+  useLayoutEffect(() => {
+    const node = anchor();
+    if (node) setRect(node.getBoundingClientRect());
+  }, [turn]);
+
+  useEffect(() => {
+    menuRef.current?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (anchor()?.contains(target) || menuRef.current?.contains(target)) return;
+      onMenuRef.current(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") done();
+    };
+    // Rolar a lista do menu é uso normal; rolar a transcrição só reposiciona, até a etiqueta sair de vista.
+    // Também roda no resize, onde o alvo é window (não é Node).
+    const onScroll = (event: Event) => {
+      const target = event.target instanceof Node ? event.target : null;
+      const node = anchor();
+      const box = node?.getBoundingClientRect();
+      const area = scroller.current?.getBoundingClientRect();
+      const visible = Boolean(box && area && box.bottom > area.top && box.top < area.bottom);
+      const decision = scrollDecision(Boolean(target && menuRef.current?.contains(target)), visible);
+      if (decision === "close") onMenuRef.current(null);
+      else if (decision === "reposition" && box) setRect(box);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onScroll);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [chipId]);
+
+  if (!rect) return null;
+  return createPortal(
+    <div
+      className="speaker-menu portal"
+      ref={menuRef}
+      style={menuPlacement(rect, { width: window.innerWidth, height: window.innerHeight })}
+    >
+      <label className="check-control speaker-forward">
+        <input
+          type="checkbox"
+          checked={forward}
+          onChange={(event) => onMenu({ name, forward: event.target.checked })}
+        />
+        <span className="check-box" aria-hidden />
+        <span>
+          <strong>{speaker.cluster ? t("voices.applyVoice") : t("transcript.forwardTitle")}</strong>
+          <small>{speaker.cluster ? t("voices.applyVoiceHint") : t("transcript.forwardHint")}</small>
+        </span>
+      </label>
+      {lastSpeakerId
+        ? people
+            .filter((person) => person.id === lastSpeakerId)
+            .map((person) => (
+              <button
+                key={`last-${person.id}`}
+                type="button"
+                onClick={() => {
+                  void onAssign({ speaker_id: person.id, apply_forward: forward });
+                  done();
+                }}
+              >
+                {t("transcript.lastSpeaker", { name: person.name })}
+              </button>
+            ))
+        : null}
+      {people.map((person) => (
+        <button
+          key={person.id}
+          type="button"
+          onClick={() => {
+            void onAssign({ speaker_id: person.id, apply_forward: forward });
+            done();
+          }}
+        >
+          {person.name}
+        </button>
+      ))}
+      {speaker.named ? (
+        <button
+          type="button"
+          onClick={() => {
+            void onAssign({ speaker_id: null, apply_forward: false });
+            done();
+          }}
+        >
+          {t("transcript.noSpeaker")}
+        </button>
+      ) : null}
+      <input
+        className="search"
+        placeholder={t("transcript.registerName")}
+        aria-label={t("transcript.registerName")}
+        value={name}
+        onChange={(event) => onMenu({ forward, name: event.target.value })}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void commitNew();
+          }
+        }}
+      />
+    </div>,
+    document.body,
   );
 }
