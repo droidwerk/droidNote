@@ -13,7 +13,9 @@ notes on GitHub are built from them.
 
 ### Fixed
 - Voices panel while you record: no voice drops off mid-conversation, after a new analysis or when you stop. A voice split in two by mistake no longer shows up as an extra speaker that then vanishes, and the names in the transcript no longer switch with each new analysis.
+- A voice you named, or one DroidNote recognized from a saved voice, keeps all of its speech in every new analysis. It no longer merges into another voice, and its speech comes back to it even when a new analysis groups it with another named person or folds part of it into a new group.
 - The menu for naming who speaks, in the transcript, now stays open, keeps its place and keeps what you typed while you scroll its list, resize the window or new live speech arrives. It opens with keyboard focus inside and gives focus back to the speaker label when it closes.
+- "Apply to the whole voice" in that menu now works. Checked, naming a turn names every part of that voice and DroidNote learns the voice; unchecked, it names only that turn.
 
 ## [2.6.2] — 2026-12-10
 
