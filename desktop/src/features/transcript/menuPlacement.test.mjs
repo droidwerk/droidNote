@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { menuPlacement, scrollDecision } from "./menuPlacement.ts";
+import { menuPlacement, scrollDecision, shouldAutoScroll } from "./menuPlacement.ts";
 
 test("rolar dentro do menu não fecha nem move o menu", () => {
   assert.equal(scrollDecision(true, true), "ignore");
@@ -14,7 +14,7 @@ test("rolar a transcrição (inclusive a rolagem automática ao vivo) só reposi
   assert.equal(scrollDecision(false, true), "reposition");
 });
 
-test("etiqueta saiu da tela (linha desmontada): fecha", () => {
+test("etiqueta saiu da área visível da transcrição ou foi desmontada: fecha", () => {
   assert.equal(scrollDecision(false, false), "close");
 });
 
@@ -44,4 +44,14 @@ test("janela baixa: a altura do menu encolhe para caber, a lista rola por dentro
 test("etiqueta na borda direita: o menu não sai da janela", () => {
   const place = menuPlacement({ top: 300, bottom: 324, left: 1180 }, view);
   assert.ok(place.left + 250 <= 1200 - 8, "menu passa da borda direita");
+});
+
+test("menu aberto pausa a rolagem automática ao vivo", () => {
+  assert.equal(shouldAutoScroll(true, true, true), false);
+  assert.equal(shouldAutoScroll(true, true, false), true);
+});
+
+test("sem gravação ou com a pessoa lendo acima, não rola sozinho", () => {
+  assert.equal(shouldAutoScroll(true, false, false), false);
+  assert.equal(shouldAutoScroll(false, true, false), false);
 });

@@ -21,7 +21,13 @@ export function menuPlacement(
 }
 
 // Rolar a própria lista do menu é o uso normal; rolar a transcrição só move a etiqueta.
-export function scrollDecision(insideMenu: boolean, anchorConnected: boolean): "ignore" | "reposition" | "close" {
+// anchorVisible: a etiqueta existe e ainda aparece dentro da área visível da transcrição.
+export function scrollDecision(insideMenu: boolean, anchorVisible: boolean): "ignore" | "reposition" | "close" {
   if (insideMenu) return "ignore";
-  return anchorConnected ? "reposition" : "close";
+  return anchorVisible ? "reposition" : "close";
+}
+
+// Ao vivo a transcrição desce sozinha, menos com o menu aberto (levaria a etiqueta para fora da tela).
+export function shouldAutoScroll(stuckToBottom: boolean, receiving: boolean, menuOpen: boolean): boolean {
+  return stuckToBottom && receiving && !menuOpen;
 }
