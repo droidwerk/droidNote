@@ -369,15 +369,27 @@ class VoiceService:
             duration[group] += spoken
             if segment.speaker_cluster:
                 overlap[group][segment.speaker_cluster] += spoken
+        # Voz com nome (dado pelo usuário ou reconhecido pela impressão) nunca é
+        # fundida em outra: fica com a própria chave, no grupo com mais fala dela.
+        named = {s.speaker_cluster: s.speaker_id for s in segments if s.speaker_cluster and s.speaker_id and not s.speaker_locked}
+        named.update({key: person for key, person in links.items() if person})
         key_of: dict[int, str] = {}
         taken: set[str] = set()
+        for key in sorted(named, key=lambda k: -max((overlap[g][k] for g in overlap), default=0)):
+            home = max(overlap, key=lambda g: overlap[g][key], default=None)
+            if home is not None and overlap[home][key] and home not in key_of:
+                key_of[home] = key
+                taken.add(key)
         for group in sorted(duration, key=lambda item: -duration[item]):
+            if group in key_of:
+                continue
             for key, _ in overlap[group].most_common():
                 if key not in taken:
                     key_of[group] = key
                     taken.add(key)
                     break
-        _keep_voices(units, owners, group_of, key_of, by_id, links)
+        _keep_voices(units, owners, group_of, key_of, by_id, named)
+        _return_named(units, owners, group_of, key_of, by_id, named)
         _fold_splits(units, owners, group_of, key_of, by_id)
         # Chaves estáveis: nada é renumerado. Grupo novo ganha um número que a
         # sessão nunca usou, nem o de uma voz fundida antes.
@@ -394,10 +406,9 @@ class VoiceService:
             if live is not None:
                 live.tracker._next = next_number
 
-        # Cada grupo herda a pessoa da voz antiga com mais tempo entre os seus
-        # trechos, e não só da voz cuja chave ele herdou: quando uma voz com nome
-        # é absorvida por outra sem nome, o nome fica com o grupo.
-        links = {key_of[g]: person for g, person in _inherit_links(group_of, by_id, links).items()}
+        # Voz com nome nunca perde a chave, então o nome fica com ela.
+        kept = set(key_of.values())
+        links = {key: person for key, person in links.items() if person and key in kept}
         known = await self._known_voiceprints()
         centroids: dict[str, np.ndarray] = {}
         for group, key in key_of.items():
@@ -840,12 +851,13 @@ def _keep_voices(
     group_of: dict[str, int],
     key_of: dict[int, str],
     by_id: dict[str, TranscriptSegment],
-    links: dict[str, str | None],
+    named: dict[str, str],
 ) -> None:
-    """Uma voz que já estava na tela e tem fala não some numa reanálise. Se o
-    grupo que a absorveu não parece com ela (centróides abaixo do limiar de
-    fusão) ou leva o nome de outra pessoa, ela volta com a mesma chave. Só se
-    funde quem é mesmo a mesma voz; aí a chave dela não volta mais."""
+    """Uma voz que já estava na tela e tem fala não some numa reanálise. Se ela
+    tem nome de outra pessoa que não a do grupo que a absorveu, ou se esse grupo
+    não parece com ela (centróides abaixo do limiar de fusão), ela volta com a
+    mesma chave. Só se funde quem é mesmo a mesma voz e não tem nome (ou tem o
+    mesmo nome); aí a chave dela não volta mais."""
     lost: dict[str, list[str]] = defaultdict(list)
     kept = set(key_of.values())
     for segment_id in group_of:
@@ -861,10 +873,9 @@ def _keep_voices(
         mates = [s for s, g in group_of.items() if g == absorber and by_id[s].speaker_cluster != key]
         own = [i for s in segment_ids for i in rows[s]]
         rest = [i for s in mates for i in rows[s]]
-        person = links.get(key)
-        others = {links.get(by_id[s].speaker_cluster or "") for s in mates} - {None, person}
         same = bool(rest) and float(normalize(units[own].sum(axis=0)) @ normalize(units[rest].sum(axis=0))) >= MERGE_THRESHOLD
-        if same and not (person and others):
+        # Duas vozes da mesma pessoa (no ditado, todas são de quem grava) se fundem.
+        if same and named.get(key) in (None, named.get(key_of.get(absorber, ""))):
             continue
         for segment_id in segment_ids:
             group_of[segment_id] = next_group
@@ -900,18 +911,33 @@ def _fold_splits(
                 group_of[segment_id] = target
 
 
-def _inherit_links(
+def _return_named(
+    units: np.ndarray,
+    owners: list[str],
     group_of: dict[str, int],
+    key_of: dict[int, str],
     by_id: dict[str, TranscriptSegment],
-    links: dict[str, str | None],
-) -> dict[int, str | None]:
-    seconds: dict[int, Counter[str]] = defaultdict(Counter)
+    named: dict[str, str],
+) -> None:
+    """Turno de uma voz com nome que a rodada pôs em outra voz da tela volta
+    para a voz com nome, se soa mais como ela (centróide) do que como o grupo
+    onde caiu. Turno que soa como o outro grupo fica: era rótulo errado ao vivo.
+    Grupo novo, sem chave, fica com o _fold_splits."""
+    holder = {key: group for group, key in key_of.items()}
+    rows: dict[str, list[int]] = defaultdict(list)
+    for index, owner in enumerate(owners):
+        rows[owner].append(index)
+    members: dict[int, list[int]] = defaultdict(list)
     for segment_id, group in group_of.items():
-        segment = by_id[segment_id]
-        person = links.get(segment.speaker_cluster or "")
-        if person:
-            seconds[group][person] += max(1, segment.end_ms - segment.start_ms)
-    return {group: counter.most_common(1)[0][0] for group, counter in seconds.items() if counter}
+        members[group].extend(rows[segment_id])
+    centroid = {group: normalize(units[items].sum(axis=0)) for group, items in members.items() if items}
+    for segment_id, group in list(group_of.items()):
+        home = holder.get(by_id[segment_id].speaker_cluster or "")
+        if home is None or home == group or group not in key_of or by_id[segment_id].speaker_cluster not in named:
+            continue
+        own = normalize(units[rows[segment_id]].sum(axis=0))
+        if float(own @ centroid[home]) > float(own @ centroid[group]):
+            group_of[segment_id] = home
 
 
 def _units(order: list[str], frames_by_segment: dict[str, np.ndarray]) -> tuple[np.ndarray, list[str]]:

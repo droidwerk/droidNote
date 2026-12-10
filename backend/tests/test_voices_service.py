@@ -159,9 +159,10 @@ async def test_refine_keeps_a_name_when_its_voice_is_absorbed(voices) -> None:
 
     await store.save_segment(replace(segments[2], speaker_cluster="v9"))
     await store.assign_cluster_person(session_id, "v9", mateus.id)
-    # O reagrupamento junta tudo numa voz só (é a mesma voz): o nome não some.
+    # O reagrupamento junta tudo numa voz só (é a mesma voz): a voz com nome
+    # fica com a própria chave e a sem nome é que entra nela.
     refined = await service.refine(session_id, final=True)
-    assert {item.speaker_cluster for item in refined} == {"v1"}
+    assert {item.speaker_cluster for item in refined} == {"v9"}
     assert all(item.speaker_id == mateus.id for item in refined)
 
 
@@ -443,6 +444,91 @@ async def test_stop_during_live_refine_keeps_names_and_voices(voices, monkeypatc
     final = await store.list_segments(session_id)
     assert set(_panel(final)) == {"v1", "v2", "v3", "v4"}
     assert all(item.speaker_id == ana.id for item in final if item.speaker_cluster == "v2")
+
+
+async def _keys(store: SqliteStore, session_id: str) -> list[str | None]:
+    return [item.speaker_cluster for item in await store.list_segments(session_id)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["user", "voiceprint"])
+async def test_named_voice_never_merges_into_another(voices, monkeypatch, how) -> None:
+    from dataclasses import replace
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    # v1 (sem nome) e v2 (com nome) soam iguais; v3 é outra voz. v1 fala mais.
+    for _ in range(12):
+        await turns.add(0, "v1")
+        await turns.add(1, "v3")
+    for _ in range(5):
+        await turns.add(0, "v2")
+    ana = await store.create_person("Ana")
+    if how == "user":
+        await store.assign_cluster_person(session_id, "v2", ana.id)
+    else:
+        for item in await store.list_segments(session_id):
+            if item.speaker_cluster == "v2":
+                await store.save_segment(replace(item, speaker_id=ana.id))
+    before = await _keys(store, session_id)
+
+    refined = await service.refine(session_id, final=True)
+    # A voz com nome fica com a própria chave; a sem nome que soa igual entra nela.
+    for old, item in zip(before, refined):
+        assert item.speaker_cluster == ("v3" if old == "v3" else "v2")
+        if old == "v2" and how == "user":
+            assert item.speaker_id == ana.id
+
+
+@pytest.mark.asyncio
+async def test_two_named_voices_with_the_same_print_never_merge(voices, monkeypatch) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(8):
+        await turns.add(0, "v1")
+        await turns.add(0, "v2")
+        await turns.add(1, "v3")
+    ana, bruno = await store.create_person("Ana"), await store.create_person("Bruno")
+    await store.assign_cluster_person(session_id, "v1", ana.id)
+    await store.assign_cluster_person(session_id, "v2", bruno.id)
+    before = await _keys(store, session_id)
+    for final in (False, True):
+        assert await _keys(store, session_id) == before
+        await service.refine(session_id, final=final)
+    assert await _keys(store, session_id) == before
+    assert await store.list_session_voices(session_id) == {"v1": ana.id, "v2": bruno.id}
+
+
+@pytest.mark.asyncio
+async def test_named_turns_taken_by_another_voice_go_back(voices, monkeypatch) -> None:
+    import app.application.voices as voices_module
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(10):
+        await turns.add(0, "v1")
+        await turns.add(1, "v2")
+    # Um turno que o ao vivo pôs na v1 por engano, mas que soa como a v2.
+    await turns.add(1, "v1")
+    ana = await store.create_person("Ana")
+    await store.assign_cluster_person(session_id, "v1", ana.id)
+    before = await _keys(store, session_id)
+    real = voices_module.spectral_labels
+
+    # A rodada põe um terço dos turnos da Ana no grupo da v2 (onde o turno errado já está).
+    def steal(units, *a, **k):
+        labels = list(real(units, *a, **k))
+        ana_label, other = labels[0], next(label for label in labels if label != labels[0])
+        mine = [i for i, label in enumerate(labels) if label == ana_label]
+        for i in mine[-len(mine) // 3:]:
+            labels[i] = other
+        return labels
+
+    monkeypatch.setattr(voices_module, "spectral_labels", steal)
+    after = [item.speaker_cluster for item in await service.refine(session_id)]
+    # Turno que soa como a Ana volta para ela; o que soa como a v2 fica na v2.
+    assert after[:-1] == before[:-1]
+    assert after[-1] == "v2"
 
 
 @pytest.mark.asyncio
