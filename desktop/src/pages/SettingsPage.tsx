@@ -149,7 +149,8 @@ export function SettingsPage({
     }
   };
 
-  const load = async () => {
+  // keepDraft: "Atualizar lista" refreshes catalog and people but keeps unsaved choices.
+  const load = async (keepDraft = false) => {
     setLoading(true);
     setError(null);
     try {
@@ -158,11 +159,12 @@ export function SettingsPage({
         api.listModels(),
         api.people(),
       ]);
-      setSettings(nextSettings);
+      const draft = keepDraft && settings && baseline ? diffSettings(baseline, settings) : {};
+      setSettings({ ...nextSettings, ...draft });
       setBaseline(nextSettings);
       setCatalog(nextCatalog);
       setPeople(nextPeople);
-      setApiKey("");
+      if (!keepDraft) setApiKey("");
     } catch (err) {
       setError(err instanceof Error ? err.message : t("settings.loadFail"));
     } finally {
@@ -638,7 +640,7 @@ export function SettingsPage({
                       {t("settings.willDownload")}
                     </span>
                     <InfoTip text={`${t("modelHelp.legend")} ${t("settings.localExpectBody")}`} />
-                    <button type="button" className="text-link model-legend-refresh" onClick={() => void load()} disabled={loading}>
+                    <button type="button" className="text-link model-legend-refresh" onClick={() => void load(true)} disabled={loading}>
                       {loading ? t("settings.updating") : t("settings.refresh")}
                     </button>
                   </p>
@@ -1007,7 +1009,7 @@ export function SettingsPage({
         {showActions ? (
           <div className="settings-actions">
             {tab === "transcription" ? null : (
-              <Button onClick={() => void load()} disabled={loading}>
+              <Button onClick={() => void load(true)} disabled={loading}>
                 {loading ? t("settings.updating") : t("settings.refresh")}
               </Button>
             )}
