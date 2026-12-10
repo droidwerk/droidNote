@@ -825,7 +825,7 @@ dependencies = [
 
 [[package]]
 name = "droidnote"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "serde",
  "serde_json",

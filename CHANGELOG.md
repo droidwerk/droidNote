@@ -11,6 +11,8 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+## [2.6.3] — 2026-12-10
+
 ### Fixed
 - Voices panel while you record: no voice drops off mid-conversation, after a new analysis or when you stop. A voice split in two by mistake no longer shows up as an extra speaker that then vanishes, and the names in the transcript no longer switch with each new analysis.
 - A voice you named, or one DroidNote recognized from a saved voice, keeps all of its speech in every new analysis. It no longer merges into another voice, and its speech comes back to it even when a new analysis groups it with another named person or folds part of it into a new group.
@@ -326,7 +328,8 @@ _No notes were written for this release._
 ### Added
 - First version of the DroidNote Windows app: capture, local transcription, minutes.
 
-[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.6.2...HEAD
+[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.6.3...HEAD
+[2.6.3]: https://github.com/droidwerk/droidNote/compare/v2.6.2...v2.6.3
 [2.6.2]: https://github.com/droidwerk/droidNote/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/droidwerk/droidNote/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/droidwerk/droidNote/compare/v2.5.0...v2.6.0
