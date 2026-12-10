@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test src/app/shellRules.test.mjs src/features/advisor/advisorRules.test.mjs src/features/brief/briefRules.test.mjs src/features/capture/liveReset.test.mjs src/features/chat/studyReveal.test.mjs src/features/notes/noteDrafts.test.mjs src/features/session/recentSeries.test.mjs src/features/setup/pcRules.test.mjs src/features/session/sessionActions.test.mjs src/features/tasks/autoDone.test.mjs src/features/tasks/personFilter.test.mjs src/features/today/todayRules.test.mjs src/shared/api/network.test.mjs src/shared/lib/whatsNew.test.mjs src/pages/settingsDraft.test.mjs",
+    "test": "node --test src/app/shellRules.test.mjs src/features/advisor/advisorRules.test.mjs src/features/brief/briefRules.test.mjs src/features/capture/liveReset.test.mjs src/features/chat/studyReveal.test.mjs src/features/notes/noteDrafts.test.mjs src/features/session/recentSeries.test.mjs src/features/setup/pcRules.test.mjs src/features/session/sessionActions.test.mjs src/features/tasks/autoDone.test.mjs src/features/tasks/personFilter.test.mjs src/features/today/todayRules.test.mjs src/shared/api/network.test.mjs src/shared/lib/whatsNew.test.mjs src/pages/settingsDraft.test.mjs src/features/transcript/menuPlacement.test.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
