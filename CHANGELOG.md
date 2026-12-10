@@ -11,6 +11,10 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+### Fixed
+- Voices panel while you record: no voice drops off mid-conversation, after a new analysis or when you stop, a voice split in two by mistake no longer shows up as an extra speaker that then vanishes, and the names in the transcript no longer switch with each new analysis.
+- The menu for naming who speaks, in the transcript, now stays open, keeps its place and keeps what you typed while you scroll its list, scroll the transcript, resize the window or new live speech arrives. It opens with keyboard focus inside and gives focus back to the speaker label when it closes.
+
 ## [2.6.2] — 2026-12-10
 
 ### Fixed

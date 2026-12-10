@@ -1443,6 +1443,8 @@ export const es: Messages = {
       advisorBar: "El Consejero ahora está en una barra abajo de la pantalla de grabación, sin tapar nada, y muestra el texto completo de cada comentario. Después de la reunión, la pestaña Consejero trae una línea de tiempo y un comentario a la vez.",
       advisorRelevant: "\"¿Comentario relevante?\" Después de la reunión, responde Sí o No en cada comentario. Con un No, el Consejero evita comentarios parecidos en las próximas reuniones.",
       advisorSuggest: "El Consejero solo recuerda otra reunión cuando el tema es el mismo, y ahora también sugiere qué hacer a partir de la conversación en curso. Para eso, con él activado, los últimos minutos del texto de la conversación, el título de la reunión y algunas líneas de reuniones anteriores, también de las grabadas con modelos locales, van a OpenAI, fuera de Brasil, durante la reunión. Para desactivarlo: Preferencias, Consejero.",
+      voicesStay: "Panel Voces más estable al grabar: ninguna voz desaparece a mitad de la conversación ni al detener, ninguna voz aparece por error para desaparecer enseguida, y los nombres en la transcripción ya no cambian con cada nuevo análisis.",
+      voiceMenu: "El menú para poner nombre a quien habla, en la transcripción, ahora se queda abierto y guarda lo que escribiste mientras desplazas la lista, cambias el tamaño de la ventana o llega habla nueva. También se puede usar solo con el teclado.",
     },
     listAria: "Lista de novedades",
   },
