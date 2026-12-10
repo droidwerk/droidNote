@@ -10,6 +10,7 @@ import { useTheme } from "../../shared/lib/theme";
 import { speakerName, voiceToken } from "../../shared/lib/voices";
 import { Button } from "../../shared/ui/primitives";
 import { menuPlacement, scrollDecision, shouldAutoScroll } from "./menuPlacement";
+import { turnPatches } from "./turnPatch";
 
 interface SpeakerInfo {
   name: string;
@@ -206,8 +207,8 @@ export function TranscriptList({
       ? async (segmentId: string, payload: SegmentPatch) => {
           if (payload.speaker_id) rememberSpeaker(payload.speaker_id);
           if (payload.speaker_id !== undefined || payload.name) {
-            for (const item of turn) {
-              await onPatchSegment(item.id, { ...payload, apply_forward: false });
+            for (const [id, patch] of turnPatches(turn, payload)) {
+              await onPatchSegment(id, patch);
             }
             return;
           }
