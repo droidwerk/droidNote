@@ -532,6 +532,68 @@ async def test_named_turns_taken_by_another_voice_go_back(voices, monkeypatch) -
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+async def test_named_voice_whose_group_goes_to_another_name_stays(voices, monkeypatch, final) -> None:
+    from dataclasses import replace
+
+    import app.application.voices as voices_module
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(12):
+        await turns.add(0, "v1")  # homem, Bruno (nome do usuário)
+        await turns.add(2, "v3")  # outra voz, sem nome
+    for _ in range(6):
+        await turns.add(1, "v2")  # mulher, Ana (reconhecida pela impressão)
+    for voice, key in ((3, "v3"), (3, "v3"), (3, "v2")):
+        await turns.add(voice, key)
+    bruno, ana = await store.create_person("Bruno"), await store.create_person("Ana")
+    await store.assign_cluster_person(session_id, "v1", bruno.id)
+    for item in await store.list_segments(session_id):
+        if item.speaker_cluster == "v2":
+            await store.save_segment(replace(item, speaker_id=ana.id))
+    before = await _keys(store, session_id)
+
+    # A rodada junta o homem e a mulher num grupo e cria um grupo pequeno a mais.
+    def merge(units, *a, **k):
+        return [{0: 0, 1: 0, 2: 1, 3: 2}[int(np.argmax([float(u @ c) for c in _CENTERS[:4]]))] for u in units]
+
+    async def as_is(live, units, labels, final):
+        return labels
+
+    monkeypatch.setattr(voices_module, "spectral_labels", merge)
+    monkeypatch.setattr(service, "_settle_count", as_is)
+    after = [item.speaker_cluster for item in await service.refine(session_id, final=final)]
+    assert [a for b, a in zip(before, after) if b == "v2"][:6] == ["v2"] * 6
+
+
+@pytest.mark.asyncio
+async def test_named_turns_in_a_new_group_do_not_fold_into_another_voice(voices, monkeypatch) -> None:
+    import app.application.voices as voices_module
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(10):
+        await turns.add(0, "v1")
+        await turns.add(1, "v2")
+    ana = await store.create_person("Ana")
+    await store.assign_cluster_person(session_id, "v2", ana.id)
+    before = await _keys(store, session_id)
+    real = voices_module.spectral_labels
+
+    # A rodada põe três turnos da v1 e dois da Ana num grupo novo, de maioria v1.
+    def split(units, *a, **k):
+        labels = list(real(units, *a, **k))
+        per = len(labels) // 20
+        for turn in (0, 2, 4, 1, 3):
+            labels[turn * per:(turn + 1) * per] = [99] * per
+        return labels
+
+    monkeypatch.setattr(voices_module, "spectral_labels", split)
+    assert [item.speaker_cluster for item in await service.refine(session_id)] == before
+
+
+@pytest.mark.asyncio
 async def test_live_voice_born_during_refine_survives_rebuild(voices, monkeypatch) -> None:
     import asyncio
 

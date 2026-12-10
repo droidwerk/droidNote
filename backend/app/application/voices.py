@@ -379,7 +379,8 @@ class VoiceService:
             home = max(overlap, key=lambda g: overlap[g][key], default=None)
             if home is not None and overlap[home][key] and home not in key_of:
                 key_of[home] = key
-                taken.add(key)
+            # Sem grupo próprio, a voz com nome fica "perdida" e o _keep_voices a devolve.
+            taken.add(key)
         for group in sorted(duration, key=lambda item: -duration[item]):
             if group in key_of:
                 continue
@@ -389,8 +390,8 @@ class VoiceService:
                     taken.add(key)
                     break
         _keep_voices(units, owners, group_of, key_of, by_id, named)
-        _return_named(units, owners, group_of, key_of, by_id, named)
         _fold_splits(units, owners, group_of, key_of, by_id)
+        _return_named(units, owners, group_of, key_of, by_id, named)
         # Chaves estáveis: nada é renumerado. Grupo novo ganha um número que a
         # sessão nunca usou, nem o de uma voz fundida antes.
         numbers = [int(k[1:]) for k in {*(s.speaker_cluster or "" for s in segments), *links} if k[1:].isdigit()]
@@ -919,10 +920,11 @@ def _return_named(
     by_id: dict[str, TranscriptSegment],
     named: dict[str, str],
 ) -> None:
-    """Turno de uma voz com nome que a rodada pôs em outra voz da tela volta
-    para a voz com nome, se soa mais como ela (centróide) do que como o grupo
-    onde caiu. Turno que soa como o outro grupo fica: era rótulo errado ao vivo.
-    Grupo novo, sem chave, fica com o _fold_splits."""
+    """Turno de uma voz com nome que a rodada pôs em outro grupo (outra voz ou
+    grupo novo) volta para a voz com nome, se soa mais como ela (centróide) do
+    que como o grupo onde caiu. Turno que soa como o outro grupo fica: era
+    rótulo errado ao vivo. Roda depois do _fold_splits, que pode levar um grupo
+    novo inteiro para outra voz."""
     holder = {key: group for group, key in key_of.items()}
     rows: dict[str, list[int]] = defaultdict(list)
     for index, owner in enumerate(owners):
@@ -933,7 +935,7 @@ def _return_named(
     centroid = {group: normalize(units[items].sum(axis=0)) for group, items in members.items() if items}
     for segment_id, group in list(group_of.items()):
         home = holder.get(by_id[segment_id].speaker_cluster or "")
-        if home is None or home == group or group not in key_of or by_id[segment_id].speaker_cluster not in named:
+        if home is None or home == group or by_id[segment_id].speaker_cluster not in named:
             continue
         own = normalize(units[rows[segment_id]].sum(axis=0))
         if float(own @ centroid[home]) > float(own @ centroid[group]):
