@@ -378,6 +378,7 @@ class VoiceService:
                     taken.add(key)
                     break
         _keep_voices(units, owners, group_of, key_of, by_id, links)
+        _fold_splits(units, owners, group_of, key_of, by_id)
         # Chaves estáveis: nada é renumerado. Grupo novo ganha um número que a
         # sessão nunca usou, nem o de uma voz fundida antes.
         numbers = [int(k[1:]) for k in {*(s.speaker_cluster or "" for s in segments), *links} if k[1:].isdigit()]
@@ -869,6 +870,34 @@ def _keep_voices(
             group_of[segment_id] = next_group
         key_of[next_group] = key
         next_group += 1
+
+
+def _fold_splits(
+    units: np.ndarray,
+    owners: list[str],
+    group_of: dict[str, int],
+    key_of: dict[int, str],
+    by_id: dict[str, TranscriptSegment],
+) -> None:
+    """Uma rodada que parte uma voz em duas não cria voz nova na tela: o pedaço
+    sem chave que soa como o grupo que ficou com a chave antiga dele volta para
+    esse grupo. Voz nova de verdade (abaixo do limiar) ganha chave própria."""
+    holder = {key: group for group, key in key_of.items()}
+    rows: dict[int, list[int]] = defaultdict(list)
+    for index, owner in enumerate(owners):
+        rows[group_of[owner]].append(index)
+    old: dict[int, Counter[str]] = defaultdict(Counter)
+    for segment_id, group in group_of.items():
+        segment = by_id[segment_id]
+        if group not in key_of and segment.speaker_cluster:
+            old[group][segment.speaker_cluster] += max(1, segment.end_ms - segment.start_ms)
+    for group, counter in old.items():
+        target = holder.get(counter.most_common(1)[0][0])
+        if target is None:
+            continue
+        if float(normalize(units[rows[group]].sum(axis=0)) @ normalize(units[rows[target]].sum(axis=0))) >= MERGE_THRESHOLD:
+            for segment_id in [s for s, g in group_of.items() if g == group]:
+                group_of[segment_id] = target
 
 
 def _inherit_links(

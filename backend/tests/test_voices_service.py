@@ -389,6 +389,36 @@ async def test_refine_keeps_keys_when_a_round_merges(voices, monkeypatch) -> Non
 
 
 @pytest.mark.asyncio
+async def test_refine_keeps_keys_when_a_round_splits(voices, monkeypatch) -> None:
+    import app.application.voices as voices_module
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(10):
+        for voice in range(3):
+            await turns.add(voice, f"v{voice + 1}")
+    before = {item.id: item.speaker_cluster for item in await store.list_segments(session_id)}
+    real = voices_module.spectral_labels
+    calls = {"n": 0}
+
+    # A primeira rodada (sem histerese) parte uma voz em duas por engano; a segunda acerta.
+    def split_once(units, *a, **k):
+        calls["n"] += 1
+        labels = list(real(units, *a, **k))
+        if calls["n"] == 1:
+            same = [i for i, label in enumerate(labels) if label == labels[0]]
+            for i in same[len(same) // 2:]:
+                labels[i] = 99
+        return labels
+
+    monkeypatch.setattr(voices_module, "spectral_labels", split_once)
+    for _ in range(2):
+        refined = await service.refine(session_id)
+        assert {item.id: item.speaker_cluster for item in refined} == before
+        assert set(_panel(refined)) == {"v1", "v2", "v3"}
+
+
+@pytest.mark.asyncio
 async def test_stop_during_live_refine_keeps_names_and_voices(voices, monkeypatch) -> None:
     import asyncio
 
