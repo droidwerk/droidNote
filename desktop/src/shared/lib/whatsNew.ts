@@ -12,6 +12,7 @@ export const WHATS_NEW: Record<string, readonly string[]> = {
   "2.6.0": ["today", "tasksAuto", "previousMeeting", "advisor"],
   // advisorSuggest primeiro: é o aviso do que passa a sair do computador (legal L-9, CEO D8).
   "2.6.1": ["advisorSuggest", "today", "tasksAuto", "previousMeeting", "advisor", "advisorBar", "advisorRelevant"],
+  "2.6.2": [],
 };
 
 function clean(version: string): string {
