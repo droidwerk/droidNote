@@ -12,7 +12,7 @@ notes on GitHub are built from them.
 ## [Unreleased]
 
 ### Fixed
-- The app no longer fails to start on some Windows PCs after installing. The background engine could crash with "Unable to configure formatter 'default'" when Windows started it without a console, which left the window waiting and then showing an error.
+- The app no longer fails to start on some Windows PCs after installing. The background engine could crash with "Unable to configure formatter 'default'" when it was started outside the app, for example by an antivirus that checks new programs.
 
 ## [2.6.1] — 2026-12-08
 
