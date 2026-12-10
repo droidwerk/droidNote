@@ -1444,7 +1444,7 @@ export const fr: Messages = {
       advisorRelevant: "« Commentaire pertinent ? » Après la réunion, répondez Oui ou Non sur chaque commentaire. Avec un Non, le Conseiller évite les commentaires semblables dans les prochaines réunions.",
       advisorSuggest: "Le Conseiller ne rappelle une autre réunion que si le sujet est le même, et il suggère maintenant aussi quoi faire à partir de la conversation en cours. Pour cela, quand il est activé, les dernières minutes du texte de la conversation, le titre de la réunion et quelques lignes de réunions précédentes, y compris de celles enregistrées avec des modèles locaux, partent vers OpenAI, hors du Brésil, pendant la réunion. Pour le désactiver : Préférences, Conseiller.",
       voicesStay: "Panneau Voix plus stable pendant l'enregistrement : aucune voix ne disparaît en pleine conversation ou à l'arrêt, aucune voix n'apparaît par erreur pour disparaître juste après, et une voix que vous avez nommée garde son nom et toute sa parole à chaque nouvelle analyse.",
-      voiceMenu: "Le menu pour nommer qui parle, dans la transcription, reste maintenant ouvert et garde ce que vous avez tapé pendant que vous faites défiler la liste, redimensionnez la fenêtre ou qu'une nouvelle parole arrive, et s'utilise au clavier seul. Avec « Appliquer à toute la voix » coché, le nom va à tous les passages de cette voix.",
+      voiceMenu: "Le menu pour nommer qui parle, dans la transcription, reste maintenant ouvert et garde ce que vous avez tapé pendant que vous faites défiler la liste, redimensionnez la fenêtre ou qu'une nouvelle parole arrive. Avec « Appliquer à toute la voix » coché, le nom va à tous les passages de cette voix.",
     },
     listAria: "Liste des nouveautés",
   },

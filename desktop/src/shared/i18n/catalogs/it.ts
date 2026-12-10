@@ -1444,7 +1444,7 @@ export const it: Messages = {
       advisorRelevant: "\"Commento pertinente?\" Dopo la riunione, rispondi Sì o No su ogni commento. Con un No, il Consigliere evita commenti simili nelle prossime riunioni.",
       advisorSuggest: "Il Consigliere ricorda un’altra riunione solo quando l’argomento è lo stesso, e ora suggerisce anche cosa fare a partire dalla conversazione in corso. Per questo, quando è attivo, gli ultimi minuti del testo della conversazione, il titolo della riunione e alcune righe di riunioni precedenti, anche di quelle registrate con modelli locali, vanno a OpenAI, fuori dal Brasile, durante la riunione. Per disattivarlo: Preferenze, Consigliere.",
       voicesStay: "Pannello Voci più stabile durante la registrazione: nessuna voce sparisce a metà conversazione o allo stop, nessuna voce compare per errore per poi sparire subito, e una voce a cui hai dato un nome mantiene il nome e tutto il suo parlato a ogni nuova analisi.",
-      voiceMenu: "Il menu per dare un nome a chi parla, nella trascrizione, ora resta aperto e conserva quello che hai scritto mentre scorri l'elenco, ridimensioni la finestra o arriva nuovo parlato, e si usa anche solo con la tastiera. Con “Applica a tutta la voce” selezionato, il nome va a tutte le parti di quella voce.",
+      voiceMenu: "Il menu per dare un nome a chi parla, nella trascrizione, ora resta aperto e conserva quello che hai scritto mentre scorri l'elenco, ridimensioni la finestra o arriva nuovo parlato. Con “Applica a tutta la voce” selezionato, il nome va a tutte le parti di quella voce.",
     },
     listAria: "Elenco delle novità",
   },

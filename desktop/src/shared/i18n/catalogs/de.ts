@@ -1444,7 +1444,7 @@ export const de: Messages = {
       advisorRelevant: "\"Kommentar relevant?\" Beantworten Sie nach der Besprechung jeden Kommentar mit Ja oder Nein. Mit einem Nein vermeidet der Berater ähnliche Kommentare in den nächsten Besprechungen.",
       advisorSuggest: "Der Berater erinnert nur dann an eine andere Besprechung, wenn das Thema dasselbe ist, und schlägt jetzt auch vor, was aus dem laufenden Gespräch heraus zu tun ist. Dafür gehen, wenn er eingeschaltet ist, die letzten Minuten des Gesprächstexts, der Titel der Besprechung und einige Zeilen früherer Besprechungen, auch von mit lokalen Modellen aufgenommenen, während der Besprechung an OpenAI, außerhalb Brasiliens. Zum Ausschalten: Einstellungen, Berater.",
       voicesStay: "Stabileres Stimmen-Panel bei der Aufnahme: Keine Stimme verschwindet mitten im Gespräch oder beim Stoppen, keine Stimme taucht versehentlich auf und verschwindet gleich wieder, und eine Stimme, die Sie benannt haben, behält bei jeder neuen Analyse ihren Namen und alles, was sie gesagt hat.",
-      voiceMenu: "Das Menü zum Benennen, wer spricht, bleibt im Transkript jetzt offen und behält Ihre Eingabe, während Sie die Liste scrollen, die Fenstergröße ändern oder neue Sprache hinzukommt, und lässt sich nur mit der Tastatur bedienen. Ist „Auf die ganze Stimme anwenden“ angehakt, geht der Name an alle Teile dieser Stimme.",
+      voiceMenu: "Das Menü zum Benennen, wer spricht, bleibt im Transkript jetzt offen und behält Ihre Eingabe, während Sie die Liste scrollen, die Fenstergröße ändern oder neue Sprache hinzukommt. Ist „Auf die ganze Stimme anwenden“ angehakt, geht der Name an alle Teile dieser Stimme.",
     },
     listAria: "Liste der Neuerungen",
   },

@@ -1446,7 +1446,7 @@ export const pt = {
       advisorRelevant: "\"Comentário relevante?\" Depois da reunião, responda Sim ou Não em cada comentário. Com um Não, o Conselheiro evita comentários parecidos nas próximas reuniões.",
       advisorSuggest: "O Conselheiro só lembra de outra reunião quando o assunto é o mesmo, e agora também sugere o que fazer a partir da conversa em andamento. Para isso, com ele ligado, os últimos minutos do texto da conversa, o título da reunião e algumas linhas de reuniões anteriores, inclusive das gravadas com modelos locais, vão para a OpenAI, fora do Brasil, durante a reunião. Para desligar: Preferências, Conselheiro.",
       voicesStay: "Painel Vozes mais estável na gravação: nenhuma voz some no meio da conversa ou ao parar, nenhuma voz aparece por engano para sumir logo depois, e uma voz que você nomeou mantém o nome e toda a sua fala a cada nova análise.",
-      voiceMenu: "O menu para dar nome a quem fala, na transcrição, agora fica aberto e guarda o que você digitou enquanto você rola a lista, muda o tamanho da janela ou chega fala nova, e dá para usar só com o teclado. Com “Aplicar à voz inteira” marcado, o nome vai para todos os trechos dessa voz.",
+      voiceMenu: "O menu para dar nome a quem fala, na transcrição, agora fica aberto e guarda o que você digitou enquanto você rola a lista, muda o tamanho da janela ou chega fala nova. Com “Aplicar à voz inteira” marcado, o nome vai para todos os trechos dessa voz.",
     },
     listAria: "Lista de novidades",
   },
