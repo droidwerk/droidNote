@@ -293,6 +293,152 @@ def test_unnamed_voices_reach_the_note_prompt() -> None:
     assert voice_label("v3", "en") == "Speaker 3"
 
 
+# ------------------------------------------- vozes que somem e voltam (2.6.3)
+
+_DIM = 64
+_CENTERS = [c / np.linalg.norm(c) for c in np.random.default_rng(5).normal(size=(6, _DIM))]
+
+
+class _Turns:
+    """Grava turnos sintéticos com impressões de 64 dimensões, como o ao vivo faria."""
+
+    def __init__(self, store: SqliteStore, session_id: str) -> None:
+        self.store, self.session_id, self.clock = store, session_id, 0
+        self.rng = np.random.default_rng(7)
+
+    async def add(self, voice: int, key: str, frames: int = 8) -> None:
+        segment = TranscriptSegment(
+            id=new_id(), session_id=self.session_id, start_ms=self.clock, end_ms=self.clock + 3_000,
+            text="x", source="loopback", speaker_cluster=key, speaker_confidence=0.8,
+        )
+        self.clock += 3_000
+        stack = np.stack(
+            [_CENTERS[voice] + self.rng.normal(scale=0.12, size=_DIM) for _ in range(frames)]
+        ).astype(np.float32)
+        stack /= np.linalg.norm(stack, axis=1, keepdims=True)
+        await self.store.add_segment(segment)
+        await self.store.save_segment_voice(
+            segment.id, self.session_id, dim=_DIM, embedding=stack.sum(0).astype(np.float32).tobytes(),
+            frames=stack.astype(np.float16).tobytes(), frame_count=frames,
+        )
+
+
+def _panel(segments) -> dict[str, int]:
+    return {voice.cluster: voice.segments for voice in summarize_voices(segments)}
+
+
+async def _live_session(service: VoiceService, store: SqliteStore, monkeypatch) -> tuple[str, _Turns]:
+    import app.application.voices as voices_module
+
+    monkeypatch.setattr(voices_module, "MAX_REFINE_FRAMES", 120)
+    session_id = await _session(store)
+    await service.begin(session_id, mode="meeting", self_person_id=None, call=True)
+    return session_id, _Turns(store, session_id)
+
+
+def _gated_spectral(monkeypatch):
+    """A primeira reanálise para dentro do agrupamento até o teste liberar."""
+    import threading
+
+    import app.application.voices as voices_module
+
+    real = voices_module.spectral_labels
+    entered, release = threading.Event(), threading.Event()
+    calls = {"n": 0}
+
+    def gated(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            entered.set()
+            release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(voices_module, "spectral_labels", gated)
+    return entered, release
+
+
+@pytest.mark.asyncio
+async def test_refine_never_drops_a_new_short_voice(voices, monkeypatch) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(40):
+        await turns.add(0, "v1")
+        await turns.add(1, "v2")
+    await turns.add(2, "v3", frames=2)
+    assert set(_panel(await service.refine(session_id))) == {"v1", "v2", "v3"}
+
+
+@pytest.mark.asyncio
+async def test_refine_keeps_keys_when_a_round_merges(voices, monkeypatch) -> None:
+    import app.application.voices as voices_module
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(10):
+        for voice in range(3):
+            await turns.add(voice, f"v{voice + 1}")
+    before = {item.id: item.speaker_cluster for item in await store.list_segments(session_id)}
+    real = voices_module.spectral_labels
+    # Uma rodada funde por engano duas vozes distintas.
+    monkeypatch.setattr(
+        voices_module, "spectral_labels",
+        lambda units, *a, **k: [0 if label == 1 else label for label in real(units, *a, **k)],
+    )
+    refined = await service.refine(session_id)
+    assert {item.id: item.speaker_cluster for item in refined} == before
+
+
+@pytest.mark.asyncio
+async def test_stop_during_live_refine_keeps_names_and_voices(voices, monkeypatch) -> None:
+    import asyncio
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(10):
+        for voice in range(3):
+            await turns.add(voice, f"v{voice + 1}")
+    entered, release = _gated_spectral(monkeypatch)
+    live_refine = asyncio.create_task(service.refine(session_id))
+    await asyncio.to_thread(entered.wait, 10)
+    ana = await store.create_person("Ana")
+    naming = asyncio.create_task(service.assign(session_id, "v2", ana.id))
+    for _ in range(4):
+        await turns.add(3, "v4")
+    stopping = asyncio.create_task(service.finish(session_id))
+    await asyncio.sleep(0.05)
+    release.set()
+    await asyncio.gather(live_refine, naming, stopping)
+
+    assert await store.list_session_voices(session_id) == {"v2": ana.id}
+    final = await store.list_segments(session_id)
+    assert set(_panel(final)) == {"v1", "v2", "v3", "v4"}
+    assert all(item.speaker_id == ana.id for item in final if item.speaker_cluster == "v2")
+
+
+@pytest.mark.asyncio
+async def test_live_voice_born_during_refine_survives_rebuild(voices, monkeypatch) -> None:
+    import asyncio
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(10):
+        for voice in range(3):
+            await turns.add(voice, f"v{voice + 1}")
+    entered, release = _gated_spectral(monkeypatch)
+    live_refine = asyncio.create_task(service.refine(session_id))
+    await asyncio.to_thread(entered.wait, 10)
+    # O ao vivo cria a v4 enquanto a reanálise roda.
+    live = service._live[session_id]
+    with live.lock:
+        live.tracker.restore("v4", _CENTERS[3].astype(np.float32), 3.0, None, "loopback")
+    await turns.add(3, "v4")
+    release.set()
+    await live_refine
+    tracker = service._live[session_id].tracker
+    assert "v4" in tracker.clusters and tracker._next > 4
+    assert {"v1", "v2", "v3"} <= set(tracker.clusters)
+
+
 # ------------------------------------------------------------------- API
 
 

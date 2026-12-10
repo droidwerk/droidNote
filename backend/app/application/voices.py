@@ -14,6 +14,7 @@ reconhecida sem ninguém precisar rotular de novo.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 import wave
 from collections import Counter, defaultdict
@@ -121,6 +122,10 @@ class VoiceService:
         self._recordings_path = recordings_path
         self._live: dict[str, LiveVoices] = {}
         self._tasks: set[asyncio.Task[None]] = set()
+        # Uma reanálise ou um nome por vez em cada sessão: sem isso, a reanálise
+        # ao vivo, a final e o nome dado no meio gravavam por cima uma da outra.
+        # ponytail: um Lock por sessão, nunca apagado; poucas sessões por processo.
+        self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     # --- estado -----------------------------------------------------------
 
@@ -310,7 +315,10 @@ class VoiceService:
     async def _refine_live(self, session_id: str) -> None:
         live = self._live.get(session_id)
         try:
-            await self.refine(session_id)
+            async with self._locks[session_id]:
+                # A gravação parou enquanto esta esperava: a final já rodou.
+                if self._live.get(session_id) is live:
+                    await self._refine(session_id, final=False)
         except Exception:
             log.exception("live voice refine failed session=%s", session_id)
         finally:
@@ -324,6 +332,10 @@ class VoiceService:
 
     async def refine(self, session_id: str, *, final: bool = False) -> list[TranscriptSegment]:
         """Reagrupa as vozes da sessão inteira e corrige os rótulos."""
+        async with self._locks[session_id]:
+            return await self._refine(session_id, final=final)
+
+    async def _refine(self, session_id: str, *, final: bool) -> list[TranscriptSegment]:
         segments = await self._store.list_segments(session_id)  # type: ignore[attr-defined]
         if not segments:
             return segments
@@ -365,30 +377,26 @@ class VoiceService:
                     key_of[group] = key
                     taken.add(key)
                     break
-        used_numbers = {int(k[1:]) for k in taken if k[1:].isdigit()}
-        next_number = 1
-        for group in sorted(duration, key=lambda item: min(by_id[s].start_ms for s, g in group_of.items() if g == item)):
-            if group in key_of:
-                continue
-            while next_number in used_numbers:
+        _keep_voices(units, owners, group_of, key_of, by_id, links)
+        # Chaves estáveis: nada é renumerado. Grupo novo ganha um número que a
+        # sessão nunca usou, nem o de uma voz fundida antes.
+        numbers = [int(k[1:]) for k in {*(s.speaker_cluster or "" for s in segments), *links} if k[1:].isdigit()]
+        fresh = sorted(
+            {g for g in group_of.values() if g not in key_of},
+            key=lambda item: min(by_id[s].start_ms for s, g in group_of.items() if g == item),
+        )
+        with live.lock if live is not None else contextlib.nullcontext():
+            next_number = max([1, *(n + 1 for n in numbers), live.tracker._next if live else 1])
+            for group in fresh:
+                key_of[group] = f"v{next_number}"
                 next_number += 1
-            key_of[group] = f"v{next_number}"
-            used_numbers.add(next_number)
+            if live is not None:
+                live.tracker._next = next_number
 
         # Cada grupo herda a pessoa da voz antiga com mais tempo entre os seus
         # trechos, e não só da voz cuja chave ele herdou: quando uma voz com nome
         # é absorvida por outra sem nome, o nome fica com o grupo.
-        group_links = _inherit_links(group_of, by_id, links)
-        if key_of:
-            # Numeração compacta pela ordem em que cada voz apareceu: quem falou
-            # primeiro mantém o número; só vozes novas ou fundidas se reorganizam.
-            first_at = {
-                group: min(by_id[s].start_ms for s, g in group_of.items() if g == group)
-                for group in key_of
-            }
-            renamed = {group: f"v{index}" for index, group in enumerate(sorted(key_of, key=first_at.get), start=1)}
-            links = {renamed[g]: group_links[g] for g in key_of if group_links.get(g)}
-            key_of = renamed
+        links = {key_of[g]: person for g, person in _inherit_links(group_of, by_id, links).items()}
         known = await self._known_voiceprints()
         centroids: dict[str, np.ndarray] = {}
         for group, key in key_of.items():
@@ -433,6 +441,12 @@ class VoiceService:
                         person_id=person_of.get(key),
                     )
                     rebuilt._next = max(rebuilt._next, index + 1)
+                # Vozes que o ao vivo criou durante esta reanálise ficam.
+                snapshot = {item.speaker_cluster for item in segments}
+                for key, cluster in live.tracker.clusters.items():
+                    if key not in snapshot and key not in rebuilt.clusters:
+                        rebuilt.clusters[key] = cluster
+                rebuilt._next = max(rebuilt._next, live.tracker._next)
                 rebuilt.pending = live.tracker.pending
                 live.tracker = rebuilt
                 live.self_linked = any(
@@ -470,7 +484,9 @@ class VoiceService:
         # rodadas iniciais entram sem segurar. Uma voz só também não segura
         # nada: qualquer separação proposta vale mais do que ela.
         settling = live.refines < len(REFINE_EARLY_S) or accepted == 1
-        if accepted is None or proposed == accepted or settling:
+        # Na rodada final, mais vozes do que as aceitas entram: parar a gravação
+        # não pode fechar a sessão com vozes a menos do que a tela mostrava.
+        if accepted is None or proposed == accepted or settling or (final and proposed > accepted):
             live.accepted_count = proposed
             live.candidate_count = None
             return labels
@@ -595,13 +611,15 @@ class VoiceService:
     # --- nomes e memória ------------------------------------------------------
 
     async def assign(self, session_id: str, cluster: str, person_id: str | None) -> None:
-        await self._store.assign_cluster_person(session_id, cluster, person_id)  # type: ignore[attr-defined]
-        live = self._live.get(session_id)
-        if live is not None:
-            with live.lock:
-                live.tracker.link(cluster, person_id)
-                if person_id and person_id == live.self_person_id:
-                    live.self_linked = True
+        # Espera a reanálise em curso: ela gravaria por cima o nome dado agora.
+        async with self._locks[session_id]:
+            await self._store.assign_cluster_person(session_id, cluster, person_id)  # type: ignore[attr-defined]
+            live = self._live.get(session_id)
+            if live is not None:
+                with live.lock:
+                    live.tracker.link(cluster, person_id)
+                    if person_id and person_id == live.self_person_id:
+                        live.self_linked = True
         if person_id:
             await self.enroll_cluster(session_id, cluster, person_id)
         await self._bus.publish(
@@ -813,6 +831,44 @@ def _split_named(
             nearest = max(named, key=lambda person: float(units[index] @ centroids[person]))
             result[index] = target_label[nearest]
     return result
+
+
+def _keep_voices(
+    units: np.ndarray,
+    owners: list[str],
+    group_of: dict[str, int],
+    key_of: dict[int, str],
+    by_id: dict[str, TranscriptSegment],
+    links: dict[str, str | None],
+) -> None:
+    """Uma voz que já estava na tela e tem fala não some numa reanálise. Se o
+    grupo que a absorveu não parece com ela (centróides abaixo do limiar de
+    fusão) ou leva o nome de outra pessoa, ela volta com a mesma chave. Só se
+    funde quem é mesmo a mesma voz; aí a chave dela não volta mais."""
+    lost: dict[str, list[str]] = defaultdict(list)
+    kept = set(key_of.values())
+    for segment_id in group_of:
+        key = by_id[segment_id].speaker_cluster
+        if key and key not in kept:
+            lost[key].append(segment_id)
+    rows: dict[str, list[int]] = defaultdict(list)
+    for index, owner in enumerate(owners):
+        rows[owner].append(index)
+    next_group = max(group_of.values()) + 1
+    for key, segment_ids in lost.items():
+        absorber = Counter(group_of[s] for s in segment_ids).most_common(1)[0][0]
+        mates = [s for s, g in group_of.items() if g == absorber and by_id[s].speaker_cluster != key]
+        own = [i for s in segment_ids for i in rows[s]]
+        rest = [i for s in mates for i in rows[s]]
+        person = links.get(key)
+        others = {links.get(by_id[s].speaker_cluster or "") for s in mates} - {None, person}
+        same = bool(rest) and float(normalize(units[own].sum(axis=0)) @ normalize(units[rest].sum(axis=0))) >= MERGE_THRESHOLD
+        if same and not (person and others):
+            continue
+        for segment_id in segment_ids:
+            group_of[segment_id] = next_group
+        key_of[next_group] = key
+        next_group += 1
 
 
 def _inherit_links(
