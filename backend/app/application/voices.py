@@ -855,10 +855,10 @@ def _keep_voices(
     named: dict[str, str],
 ) -> None:
     """Uma voz que já estava na tela e tem fala não some numa reanálise. Se ela
-    tem nome de outra pessoa que não a do grupo que a absorveu, ou se esse grupo
-    não parece com ela (centróides abaixo do limiar de fusão), ela volta com a
-    mesma chave. Só se funde quem é mesmo a mesma voz e não tem nome (ou tem o
-    mesmo nome); aí a chave dela não volta mais."""
+    não tem o mesmo nome (ou a mesma falta de nome) do grupo que a absorveu, ou
+    se esse grupo não parece com ela (centróides abaixo do limiar de fusão), ela
+    volta com a mesma chave. Só se funde quem é mesmo a mesma voz e tem o mesmo
+    nome, ou nenhum dos dois tem; aí a chave dela não volta mais."""
     lost: dict[str, list[str]] = defaultdict(list)
     kept = set(key_of.values())
     for segment_id in group_of:
@@ -875,8 +875,9 @@ def _keep_voices(
         own = [i for s in segment_ids for i in rows[s]]
         rest = [i for s in mates for i in rows[s]]
         same = bool(rest) and float(normalize(units[own].sum(axis=0)) @ normalize(units[rest].sum(axis=0))) >= MERGE_THRESHOLD
-        # Duas vozes da mesma pessoa (no ditado, todas são de quem grava) se fundem.
-        if same and named.get(key) in (None, named.get(key_of.get(absorber, ""))):
+        # Só se fundem duas vozes sem nome ou duas da mesma pessoa (no ditado,
+        # todas são de quem grava). Nada entra numa voz com nome de outro jeito.
+        if same and named.get(key) == named.get(key_of.get(absorber, "")):
             continue
         for segment_id in segment_ids:
             group_of[segment_id] = next_group

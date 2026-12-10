@@ -159,11 +159,11 @@ async def test_refine_keeps_a_name_when_its_voice_is_absorbed(voices) -> None:
 
     await store.save_segment(replace(segments[2], speaker_cluster="v9"))
     await store.assign_cluster_person(session_id, "v9", mateus.id)
-    # O reagrupamento junta tudo numa voz só (é a mesma voz): a voz com nome
-    # fica com a própria chave e a sem nome é que entra nela.
+    # O reagrupamento junta tudo numa voz só (é a mesma voz), mas nada se funde
+    # numa voz com nome: a v9 fica com o nome e a v1 sem nome fica com a chave.
     refined = await service.refine(session_id, final=True)
-    assert {item.speaker_cluster for item in refined} == {"v9"}
-    assert all(item.speaker_id == mateus.id for item in refined)
+    assert [item.speaker_cluster for item in refined] == ["v1", "v1", "v9"]
+    assert [item.speaker_id for item in refined] == [None, None, mateus.id]
 
 
 @pytest.mark.asyncio
@@ -472,12 +472,36 @@ async def test_named_voice_never_merges_into_another(voices, monkeypatch, how) -
                 await store.save_segment(replace(item, speaker_id=ana.id))
     before = await _keys(store, session_id)
 
-    refined = await service.refine(session_id, final=True)
-    # A voz com nome fica com a própria chave; a sem nome que soa igual entra nela.
+    # Nada se funde numa voz com nome, nem a sem nome que soa igual (decisão do
+    # CEO: até voz de mulher já entrou na de um homem com nome). Sem impressão
+    # salva, o vínculo "por impressão" daqui cai na 1ª rodada; por isso só uma.
+    for final in (False, True) if how == "user" else (True,):
+        refined = await service.refine(session_id, final=final)
+        assert [item.speaker_cluster for item in refined] == before
     for old, item in zip(before, refined):
-        assert item.speaker_cluster == ("v3" if old == "v3" else "v2")
         if old == "v2" and how == "user":
             assert item.speaker_id == ana.id
+        if old == "v1":
+            assert item.speaker_id is None
+
+
+@pytest.mark.asyncio
+async def test_two_keys_of_the_same_person_still_merge(voices, monkeypatch) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    # Duas chaves da mesma pessoa (no ditado, toda voz do microfone é de quem grava).
+    for _ in range(12):
+        await turns.add(0, "v1")
+        await turns.add(1, "v3")
+    for _ in range(5):
+        await turns.add(0, "v2")
+    me = await store.create_person("Eu")
+    await store.assign_cluster_person(session_id, "v1", me.id)
+    await store.assign_cluster_person(session_id, "v2", me.id)
+    before = await _keys(store, session_id)
+
+    refined = await service.refine(session_id, final=True)
+    assert [item.speaker_cluster for item in refined] == ["v3" if old == "v3" else "v1" for old in before]
 
 
 @pytest.mark.asyncio
