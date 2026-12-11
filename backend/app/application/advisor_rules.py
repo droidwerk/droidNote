@@ -270,6 +270,7 @@ def _talk(inp: RuleInput) -> Candidate | None:
 
 ADDRESSED_LOOKBACK_MS = 120_000
 ADDRESSED_USER_WORDS = 8  # a pessoa já falou isso depois da pergunta: respondeu
+ADDRESSED_OTHER_WORDS = 4  # outra voz falou isso depois da pergunta: alguém respondeu
 _YOU = frozenset({"voce", "vc", "tu"})  # singular; "vocês" é o grupo
 _ASK_VERBS = frozenset({"pode", "podia", "poderia", "consegue", "acha", "explica", "comenta", "manda"})
 # ponytail: palavras comuns fora de _STOPWORDS que ficam a uma letra de um nome; crescer pelo log.
@@ -320,8 +321,12 @@ def addressed_to_user(
     now_ms: int, others: Sequence[str] = (),
 ) -> TranscriptSegment | None:
     """A última fala de outra pessoa nos últimos 2 minutos que chama quem usa o app (nome ou "você") e pergunta ou
-    pede algo ("?" ou pode, consegue, acha...), sem que a pessoa tenha falado 8 palavras desde então. O nome inteiro
-    de outra pessoa do cadastro (`others`) sai antes: "Marina Tessa, pode revisar?" não chama Raul Tessa."""
+    pede algo ("?" ou pode, consegue, acha...) e ainda pendente: a pessoa não falou 8 palavras desde então, nenhuma
+    outra voz falou 4 palavras (alguém respondeu) e quem perguntou não perguntou depois ao grupo ou, com vocativo,
+    a outra pessoa do cadastro (seguiu adiante). Essas duas contas valem só contra a voz da pergunta achada: fala
+    mais velha de outra voz não encerra a busca. Fala sem
+    voz (speaker_id e speaker_cluster vazios) não conta como outra voz. O nome inteiro de outra pessoa do cadastro
+    (`others`) sai antes: "Marina Tessa, pode revisar?" não chama Raul Tessa."""
     others_keys = [f" {task_key(name)} " for name in others if task_key(name)]
     # (primeiro nome, nome cadastrado sem a empresa depois de " - ") de cada outra pessoa; nunca o nome de quem usa
     # o app ("José Ramos" não vale quando quem usa o app é José).
@@ -332,6 +337,8 @@ def addressed_to_user(
         if len(first) >= 2 and first not in tokens:
             others_names.append((first, key))
     said = 0
+    later: dict[str, int] = {}  # palavras de cada voz depois da fala olhada
+    asked_again: set[str] = set()  # vozes que depois perguntaram ao grupo ou a outra pessoa
     for segment in reversed(segments):
         if now_ms - segment.end_ms > ADDRESSED_LOOKBACK_MS:
             break
@@ -340,6 +347,7 @@ def addressed_to_user(
             if said >= ADDRESSED_USER_WORDS:
                 return None
             continue
+        voice = segment.speaker_id or segment.speaker_cluster
         text = untag(segment.text)
         key = f" {task_key(text)} "
         for other in others_keys:
@@ -349,30 +357,35 @@ def addressed_to_user(
         if not named and _YOU.intersection(words) and not _other_addressee(text, others_names, tokens):
             named = True  # "você" sem outra pessoa nomeada na fala
         if named and ("?" in text or bool(_ASK_VERBS.intersection(words))):
+            if voice and (voice in asked_again or any(n >= ADDRESSED_OTHER_WORDS for v, n in later.items() if v != voice)):
+                return None  # outra voz respondeu, ou quem perguntou seguiu; as perguntas mais velhas também já passaram
             return segment
+        if voice:
+            later[voice] = later.get(voice, 0) + _word_count(segment.text)
+            if "?" in text and ("voces" in words or _other_addressee(text, others_names, tokens)):
+                asked_again.add(voice)  # pergunta nova ao grupo ou vocativo a outra pessoa
     return None
 
 
 def _other_addressee(text: str, others_names: Sequence[tuple[str, str]], tokens: frozenset[str]) -> bool:
     """O "você" é de outra pessoa só com vocativo de alguém do cadastro: (a) a fala começa com o primeiro nome ou o
-    nome cadastrado e vírgula ("Fábio, você...", "Fábio Amaral, você..."); (b) o último trecho entre vírgulas antes
-    do último "?" é uma palavra só: o primeiro nome, ou o começo dele escrito com maiúscula (", Bê?" -> Bernardo;
-    ", pô?" e ", só?" em minúscula não). Nome como sujeito ou no meio ("Fábio disse que você...") não tira a pergunta
-    de quem usa o app. Sobrenome e empresa nunca contam.
+    nome cadastrado e vírgula ("Fábio, você...", "Fábio Amaral, você..."); (b) em qualquer ponto da fala, um trecho
+    entre vírgula e outra vírgula ou "?" é uma palavra só: o primeiro nome, ou o começo dele escrito com maiúscula
+    ("..., Fábio, que a gente...", ", Bê?" -> Bernardo; ", pô?" e ", só?" em minúscula não). Nome como sujeito ou
+    dentro de um trecho maior ("Fábio disse que você...", "Como o Fábio disse, você...") não tira a pergunta de quem
+    usa o app. Sobrenome e empresa nunca contam.
     # ponytail: vocativo fora do cadastro (", Carlos?") ainda conta como pergunta ao usuário; cadastro resolve."""
     head, comma, _ = text.partition(",")
     if comma and task_key(head) in {key for pair in others_names for key in pair}:
         return True
-    end = text.rfind("?")
-    chunks = text[:end].split(",") if end > 0 else []
-    if len(chunks) < 2:
-        return False
-    raw = chunks[-1].strip()
-    word = task_key(raw)
-    if not word or " " in word or _calls_user(word, tokens):
-        return False
     firsts = {first for first, _key in others_names}
-    return word in firsts or (len(word) >= 2 and raw[:1].isupper() and any(f.startswith(word) for f in firsts))
+    for raw in re.findall(r",\s*([^,?.!;:]+?)\s*(?=[,?])", text):
+        word = task_key(raw)
+        if not word or " " in word or _calls_user(word, tokens):
+            continue
+        if word in firsts or (len(word) >= 2 and raw[:1].isupper() and any(f.startswith(word) for f in firsts)):
+            return True
+    return False
 
 
 # ------------------------------------------------------------------ S4: registros de outras conversas

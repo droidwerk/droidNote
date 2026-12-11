@@ -604,6 +604,39 @@ async def test_prompt_includes_doc_chunks_by_live_terms(tmp_path) -> None:
     assert len(prompt) <= 24_000
 
 
+async def test_addressed_answered_by_another_voice_no_card(tmp_path) -> None:
+    """Pergunta em t (fim 56 s), outra voz responde em t+12 s: nenhum cartão nem chamada em t+30 s."""
+    env = await _asked(tmp_path)
+    await env.store.add_segment(TranscriptSegment(
+        id=new_id(), session_id=env.session.id, start_ms=68_000, end_ms=71_000,
+        text="Sim, usa o premium desde março.", speaker_cluster="v2", source="loopback"))
+    env.clock.t += 15
+    assert await env.service.tick() is None and env.llm.calls == []
+
+
+async def test_addressed_documents_follow_the_question(tmp_path) -> None:
+    """Teste ao vivo 2.7, rodada 4: os 8 minutos de outro assunto tiravam o trecho da pergunta do prompt, e o cartão
+    enrolava. Agora a busca vai pela pergunta e pelos últimos 2 minutos, e o sistema pede o fato firme com a fonte."""
+    topic = "Campanha Verão: mídia, painel, agência, criativo, cliente, orçamento."
+    question = "Você lembra qual grupo de segurança libera os agentes do Orbe, Atessa?"
+    fact = "O grupo de segurança Orbe Criadores libera a criação de agentes no Orbe."
+    lines = [(topic, start, start + 4000, "loopback") for start in (2_000, 10_000, 20_000)]
+    env = await out._setup(tmp_path, answers=(REPLY,), lines=[*lines, (question, 200_000, 206_000, "loopback")])
+    me = await env.store.create_person("Raul Tessa")
+    await env.store.set_setting("self_person_id", me.id)
+    from app.domain.models import ChatDocument, DocumentChunk
+
+    doc = ChatDocument(id=new_id(), name="Governança.docx", kind="docx", size=1, pages=1, chunks=5, chars=1,
+                       created_at=datetime.now(tz=UTC), session_id=env.session.id)
+    await env.store.save_document(doc, [DocumentChunk(doc.id, n, f"{topic} Peça {n}.") for n in range(4)]
+                                  + [DocumentChunk(doc.id, 4, fact)])
+    await env.service.tick()
+    [call] = env.llm.calls
+    docs = call["prompt"].split("<documentos>\n")[1].split("\n</documentos>")[0]
+    assert "libera a criação de agentes" in docs
+    assert "(fonte: [docN])" in call["system"] and "não tenho essa informação confirmada" in call["system"]
+
+
 async def test_base_and_number_from_document_accepted_and_unmasked(tmp_path) -> None:
     env = await _asked(tmp_path)
     comment = await env.service.tick()

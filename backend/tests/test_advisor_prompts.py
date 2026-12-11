@@ -151,7 +151,7 @@ def test_a23_shown_rechecked_and_bounded() -> None:
 
 def test_a23_system_formats() -> None:
     system = prompts.advisor_suggest_system("pt", "warm")
-    assert prompts.ADVISOR_SUGGEST_VERSION == 3 and "no máximo 60 palavras" in system
+    assert prompts.ADVISOR_SUGGEST_VERSION == 4 and "no máximo 60 palavras" in system
     assert '{"tipo": "silencio" ou "sugestao"' in system and "Tom: cordial." in system
 
 
@@ -161,7 +161,8 @@ def test_pending_answer_states_the_fact_not_a_hedge() -> None:
     pending = next(line for line in system.splitlines() if "<pendente_para_voce> tem uma linha" in line)
     assert "afirma o fato" in pending and "número, nome do sistema, decisão" in pending
     assert '"posso verificar"' in pending and "(fonte: [docN])" in pending
-    assert "Só se nenhum trecho tem o dado" in pending
+    assert "Só se nem a <conversa> nem os <documentos> têm o dado" in pending
+    assert "não tenho essa informação confirmada" in pending and "cite a fonte" in pending
 
 
 # ------------------------------------------------------- CP2 csq-seguranca (S1): recusa no construtor e máscara

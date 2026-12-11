@@ -10,7 +10,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 
-from app.application.sessions import _STOPWORDS, _fold
+from app.application.sessions import _STOPWORDS, _fold, _fts_query
 from app.domain.models import DocumentChunk, TranscriptSegment
 
 
@@ -41,7 +41,9 @@ async def pick_chunks(store, document_ids: Sequence[str], query: str, n: int) ->
 
 
 async def talk_chunks(
-    store, document_ids: Sequence[str], segments: Sequence[TranscriptSegment], n: int
+    store, document_ids: Sequence[str], segments: Sequence[TranscriptSegment], n: int, question: str = ""
 ) -> list[DocumentChunk]:
-    """pick_chunks pelo assunto destas falas (a sugestão do Conselheiro)."""
-    return await pick_chunks(store, document_ids, live_terms(segments), n) if document_ids else []
+    """pick_chunks pelo assunto destas falas (a sugestão do Conselheiro); com `question`, pelas palavras dela também,
+    como o chat ao vivo."""
+    query = " OR ".join(part for part in (_fts_query(question), live_terms(segments)) if part)
+    return await pick_chunks(store, document_ids, query, n) if document_ids else []

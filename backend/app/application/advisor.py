@@ -517,16 +517,24 @@ class AdvisorService:
                 out.append(self._masks.person(f"voice:{voice}", shown or "?"))
         return out
 
-    async def _documents(self, session_id: str, window: list[TranscriptSegment], inp: rules.RuleInput) -> list[str]:
+    async def _documents(
+        self, session_id: str, window: list[TranscriptSegment], inp: rules.RuleInput,
+        addressed: TranscriptSegment | None = None,
+    ) -> list[str]:
         """Até SUGGEST_DOCS trechos (900 caracteres) dos documentos da gravação e dos chats focados nela, pelo assunto
-        da conversa; mascarados como a fala. Sem documento: vazio (o bloco some)."""
+        da conversa; mascarados como a fala. Pergunta para quem usa o app: pelas palavras dela e dos últimos 2 minutos,
+        como o chat ao vivo (8 minutos diluíam a pergunta; teste ao vivo 2.7). Sem documento: vazio (o bloco some)."""
         documents = list(await self._store.list_documents(session_id=session_id))
         for chat in await self._store.list_chats():
             if chat.focus_session_id == session_id:
                 documents += await self._store.list_documents(chat_id=chat.id)
         names = {item.id: item.name.rsplit(".", 1)[0] for item in documents}
+        question = ""
+        if addressed is not None:
+            question = rules.untag(addressed.text)
+            window = [s for s in window if inp.now_ms - s.end_ms <= rules.ADDRESSED_LOOKBACK_MS]
         out = []
-        for chunk in await talk_chunks(self._store, list(names), window, SUGGEST_DOCS):
+        for chunk in await talk_chunks(self._store, list(names), window, SUGGEST_DOCS, question):
             if rules.sensitive(chunk.text):
                 continue
             head = self._masks.value("doc", names[chunk.document_id])  # [doc1]: o nome do arquivo não sai
@@ -541,7 +549,7 @@ class AdvisorService:
         masked = [rules.mask_outbound(text, inp.names, inp.lang) for text in shown]
         again = [text for text in masked if "[" not in text]  # nome que entrou no cadastro depois: fica fora
         labels = await self._labels(window, inp)  # antes dos documentos: registra quem é [VOCÊ]
-        documents = await self._documents(session_id, window, inp)
+        documents = await self._documents(session_id, window, inp, addressed)
         pending = next((i for i, s in enumerate(window) if addressed is not None and s.id == addressed.id), None)
         prompt, sent = advisor_suggest_prompt(
             window, title=session.title if session else "", shown=again, names=inp.names, locale=locale,
