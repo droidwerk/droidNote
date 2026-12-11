@@ -277,7 +277,7 @@ _NEAR_NAME = frozenset({"dessa", "desse"})
 
 
 def self_tokens(name: str) -> frozenset[str]:
-    """Palavras do nome de quem usa o app que valem como chamado ("José Lessa" -> {"jose", "lessa"})."""
+    """Palavras do nome de quem usa o app que valem como chamado ("Raul Tessa" -> {"raul", "tessa"})."""
     return frozenset(word for word in task_key(name).split() if len(word) >= 3 and word not in _STOPWORDS)
 
 
@@ -292,8 +292,8 @@ def _one_edit(left: str, right: str) -> bool:
 
 
 def _calls_user(word: str, tokens: frozenset[str]) -> bool:
-    """O nome dito, ou como a transcrição costuma errar: contido ("alessa" tem "lessa") ou a uma letra (5+).
-    Palavra comum nunca é o nome mal ouvido ("essa", "dessa" perto de "lessa": teste ao vivo 2.7)."""
+    """O nome dito, ou como a transcrição costuma errar: contido ("atessa" tem "tessa") ou a uma letra (5+).
+    Palavra comum nunca é o nome mal ouvido ("essa", "dessa" perto de "tessa": teste ao vivo 2.7)."""
     if word not in tokens and (word in _STOPWORDS or word in _NEAR_NAME):
         return False
     for token in tokens:
@@ -307,7 +307,7 @@ def _calls_user(word: str, tokens: frozenset[str]) -> bool:
 
 
 def _sounds_like(word: str, tokens: frozenset[str]) -> bool:
-    """Para a máscara, mais estreito que _calls_user: igual, ou contém o nome com até 2 letras a mais ("alessa").
+    """Para a máscara, mais estreito que _calls_user: igual, ou contém o nome com até 2 letras a mais ("atessa").
     # ponytail: palavra comum que contém o nome ("prosa" por "Rosa") também vira [VOCÊ]; lista de exceções se
     aparecer no log."""
     return any(
@@ -321,7 +321,7 @@ def addressed_to_user(
 ) -> TranscriptSegment | None:
     """A última fala de outra pessoa nos últimos 2 minutos que chama quem usa o app (nome ou "você") e pergunta ou
     pede algo ("?" ou pode, consegue, acha...), sem que a pessoa tenha falado 8 palavras desde então. O nome inteiro
-    de outra pessoa do cadastro (`others`) sai antes: "Marina Lessa, pode revisar?" não chama José Lessa."""
+    de outra pessoa do cadastro (`others`) sai antes: "Marina Tessa, pode revisar?" não chama Raul Tessa."""
     others_keys = [f" {task_key(name)} " for name in others if task_key(name)]
     # (primeiro nome, nome cadastrado sem a empresa depois de " - ") de cada outra pessoa; nunca o nome de quem usa
     # o app ("José Ramos" não vale quando quem usa o app é José).
@@ -895,7 +895,7 @@ def mask_outbound(text: str, names: Sequence[str], lang: str = "", masks: Masks 
     controle, < e >, nomes do cadastro e rótulos de voz, links, dinheiro (três línguas sempre), números longos.
     `lang` fica na assinatura da spec; as tabelas das três línguas valem sempre. Com `masks` (sugestão, 2.7) o
     token tem índice e volta ao original na tela; sem, [nome], [valor] e [número]. O nome completo do cadastro vale
-    antes da palavra solta; palavra de nome de duas pessoas ("José" de José Lessa e José Prado) vira [nome], que não
+    antes da palavra solta; palavra de nome de duas pessoas ("Raul" de Raul Tessa e Raul Prado) vira [nome], que não
     volta (o modelo que a repete é recusado); o nome mal ouvido de quem usa o app só vale para palavra sem dono."""
     line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
     line = " ".join(line.replace("<", " ").replace(">", " ").split())  # espaço: "<b>Bo</b>" ainda mostra "Bo"
@@ -916,7 +916,7 @@ def mask_outbound(text: str, names: Sequence[str], lang: str = "", masks: Masks 
             owned = owners.get(word, set())
             return person(next(iter(owned))) if len(owned) == 1 else "[nome]"
         if masks is not None and "[VOCÊ]" in masks.back and _sounds_like(word, masks.me):
-            return "[VOCÊ]"  # "Alessa" por "Lessa": o nome mal ouvido também não sai
+            return "[VOCÊ]"  # "Atessa" por "Tessa": o nome mal ouvido também não sai
         return raw
 
     spans = list(re.finditer(r"[^\W_]+", line))
