@@ -902,7 +902,14 @@ def _keep_voices(
         # Pedaço curto sem nome do usuário volta para quem o absorveu. Se esse
         # grupo tem nome do usuário, só quando o pedaço fala menos que ele: um
         # pedaço maior é a voz de verdade, e o nome não se espalha para ela.
-        if key not in pinned and (holder not in pinned or talk < rest_talk):
+        # Pedaço com pessoa reconhecida pela impressão só volta para um grupo
+        # da mesma pessoa, nunca para outra nem para um grupo sem nome.
+        holder_person = pinned.get(holder) or named.get(holder)
+        if (
+            key not in pinned
+            and named.get(key) in (None, holder_person)
+            and (holder not in pinned or talk < rest_talk)
+        ):
             recent = not final and now_ms - max(by_id[s].end_ms for s in segment_ids) < PENDING_MAX_GAP_MS
             if talk < MIN_KEEP_S and not recent:
                 log.info("voices folded short key=%s talk=%.1fs", key, talk)
