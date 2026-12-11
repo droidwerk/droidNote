@@ -520,3 +520,34 @@ def test_addressed_voce_still_to_user(text) -> None:
 ])
 def test_addressed_common_word_is_not_the_misheard_name(text) -> None:
     assert _to_user(text) is None
+
+
+# Teste ao vivo 2.7, rodada 4: vocativo no meio da fala; pergunta já respondida por outra voz.
+@pytest.mark.parametrize("text", [
+    "O Renato falou de um grupo, Renato, que a gente criou ontem... Você lembra qual que é esse grupo? É um só?",
+    "Sobre o painel de custos, Sofia, você consegue mandar o link hoje?",
+])
+def test_addressed_mid_line_vocative_is_someone_else(text) -> None:
+    assert _to_user(text) is None
+
+
+def _turns(*rows, now_ms):
+    segments = [_seg(i, text, start, start + 3000, cluster=voice, source="mic" if voice == "me" else "loopback")
+                for i, (text, start, voice) in enumerate(rows)]
+    return rules.addressed_to_user(segments, _mine, TESSA, now_ms, OTHERS)
+
+
+def test_addressed_dropped_after_another_voice_answers() -> None:
+    ask = ("Tessa, você sabe qual é o prazo do lote?", 40_000, "v1")
+    assert _turns(ask, now_ms=70_000).id == "s0"
+    assert _turns(ask, ("É sexta, eu vi no portal.", 52_000, "v2"), now_ms=70_000) is None  # t+12 s; card em t+30 s
+    assert _turns(ask, ("Ah, sim.", 52_000, "v2"), now_ms=70_000).id == "s0"  # 2 palavras: não respondeu
+    assert _turns(ask, ("Porque o fornecedor ainda não confirmou nada.", 52_000, "v1"), now_ms=70_000).id == "s0"
+    assert _turns(ask, ("É sexta, eu vi no portal.", 52_000, None), now_ms=70_000).id == "s0"  # voz desconhecida
+
+
+def test_addressed_dropped_when_asker_moves_on() -> None:
+    ask = ("Tessa, você sabe qual é o prazo do lote?", 40_000, "v1")
+    assert _turns(ask, ("Carla, você tem o número do contrato?", 50_000, "v1"), now_ms=70_000) is None
+    assert _turns(ask, ("E vocês, o que acham do prazo?", 50_000, "v1"), now_ms=70_000) is None
+    assert _turns(ask, ("Tem o número aí?", 50_000, "v1"), now_ms=70_000).id == "s0"  # seguimento, ainda para Tessa
