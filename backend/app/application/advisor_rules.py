@@ -43,7 +43,7 @@ TALK_FRESH_MS = 20_000
 COOLDOWN_MS = 180_000  # só entre dois avisos fixos (NUDGE_KINDS); resposta ou lembrança não segura aviso
 NUDGE_KINDS = ("time", "question", "task", "talk_time")
 KIND_COOLDOWN_MS = {"time": 0, "question": 300_000, "task": 600_000, "talk_time": 900_000,
-                    "recall": 120_000, "fact": 120_000, "outside": 120_000, "suggestion": 600_000}
+                    "recall": 120_000, "fact": 120_000, "outside": 120_000, "suggestion": 180_000}
 KIND_MAX = {"time": 1, "task": 2, "talk_time": 2, "fact": 3}  # sem conta para recall, question, suggestion
 # Advisor 2.6.1 S4: sem teto total. Espaço mínimo e rajada (não valem para `time`): no máximo 3 em 5 minutos.
 MIN_GAP_MS = 30_000
@@ -200,6 +200,19 @@ def _answers(later: TranscriptSegment, q: TranscriptSegment, window_ms: int | No
     )
 
 
+# Pergunta de muleta no fim ("..., tá bom?", "né?", "certo?") não pede resposta: sai antes do teste do "?".
+_TAG_TAIL = re.compile(
+    r"[\s,;.…-]*\b(?:t[aá] bom|t[aá] certo|t[aá]|n[eé]|certo|ok|okay|beleza|entendeu|sabe|right|verdad|vero|oder|"
+    r"non|да)\s*\?+\s*$",
+    re.IGNORECASE,
+)
+
+
+def untag(text: str) -> str:
+    """A fala sem a pergunta de muleta do fim: "Eu mandei o e-mail, tá bom?" -> "Eu mandei o e-mail"."""
+    return _TAG_TAIL.sub("", text.strip())
+
+
 def _unanswered(inp: RuleInput, *, mine_too: bool, wait_ms: int = QUESTION_WAIT_MS, answer_ms: int | None = None):
     """Perguntas sem resposta há `wait_ms`, da mais nova para a mais velha. `answer_ms`: ver _answers."""
     segments = list(inp.segments)
@@ -207,7 +220,7 @@ def _unanswered(inp: RuleInput, *, mine_too: bool, wait_ms: int = QUESTION_WAIT_
         q = segments[index]
         if inp.now_ms - q.end_ms > QUESTION_LOOKBACK_MS:
             break
-        text = q.text.strip()
+        text = untag(q.text)
         if (inp.mine(q) and not mine_too) or not text.endswith("?") or _word_count(text) < QUESTION_MIN_WORDS:
             continue
         last = re.sub(r"[^\w]", "", text.split()[-1].casefold())
@@ -251,6 +264,128 @@ def _talk(inp: RuleInput) -> Candidate | None:
     if span < TALK_MS or inp.now_ms - last.end_ms > TALK_FRESH_MS:
         return None
     return Candidate("talk_time", f"talk:{first.id}", {"minutes": span // 60_000})
+
+
+# ------------------------------------------------------------------ advisor 2.7: pergunta para quem usa o app
+
+ADDRESSED_LOOKBACK_MS = 120_000
+ADDRESSED_USER_WORDS = 8  # a pessoa já falou isso depois da pergunta: respondeu
+ADDRESSED_OTHER_WORDS = 4  # outra voz falou isso depois da pergunta: alguém respondeu
+_YOU = frozenset({"voce", "vc", "tu"})  # singular; "vocês" é o grupo
+_ASK_VERBS = frozenset({"pode", "podia", "poderia", "consegue", "acha", "explica", "comenta", "manda"})
+# ponytail: palavras comuns fora de _STOPWORDS que ficam a uma letra de um nome; crescer pelo log.
+_NEAR_NAME = frozenset({"dessa", "desse"})
+
+
+def self_tokens(name: str) -> frozenset[str]:
+    """Palavras do nome de quem usa o app que valem como chamado ("Raul Tessa" -> {"raul", "tessa"})."""
+    return frozenset(word for word in task_key(name).split() if len(word) >= 3 and word not in _STOPWORDS)
+
+
+def _one_edit(left: str, right: str) -> bool:
+    """Até uma troca, falta ou sobra de letra."""
+    if abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) == len(right):
+        return sum(a != b for a, b in zip(left, right, strict=True)) <= 1
+    short, long_ = sorted((left, right), key=len)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def _calls_user(word: str, tokens: frozenset[str]) -> bool:
+    """O nome dito, ou como a transcrição costuma errar: contido ("atessa" tem "tessa") ou a uma letra (5+).
+    Palavra comum nunca é o nome mal ouvido ("essa", "dessa" perto de "tessa": teste ao vivo 2.7)."""
+    if word not in tokens and (word in _STOPWORDS or word in _NEAR_NAME):
+        return False
+    for token in tokens:
+        if word == token:
+            return True
+        if min(len(word), len(token)) >= 4 and (token in word or word in token):
+            return True
+        if min(len(word), len(token)) >= 5 and _one_edit(word, token):
+            return True
+    return False
+
+
+def _sounds_like(word: str, tokens: frozenset[str]) -> bool:
+    """Para a máscara, mais estreito que _calls_user: igual, ou contém o nome com até 2 letras a mais ("atessa").
+    # ponytail: palavra comum que contém o nome ("prosa" por "Rosa") também vira [VOCÊ]; lista de exceções se
+    aparecer no log."""
+    return any(
+        word == token or (len(token) >= 4 and token in word and len(word) - len(token) <= 2) for token in tokens
+    )
+
+
+def addressed_to_user(
+    segments: Sequence[TranscriptSegment], mine: Callable[[TranscriptSegment], bool], tokens: frozenset[str],
+    now_ms: int, others: Sequence[str] = (),
+) -> TranscriptSegment | None:
+    """A última fala de outra pessoa nos últimos 2 minutos que chama quem usa o app (nome ou "você") e pergunta ou
+    pede algo ("?" ou pode, consegue, acha...) e ainda pendente: a pessoa não falou 8 palavras desde então, nenhuma
+    outra voz falou 4 palavras (alguém respondeu) e quem perguntou não perguntou depois ao grupo ou, com vocativo,
+    a outra pessoa do cadastro (seguiu adiante). Essas duas contas valem só contra a voz da pergunta achada: fala
+    mais velha de outra voz não encerra a busca. Fala sem
+    voz (speaker_id e speaker_cluster vazios) não conta como outra voz. O nome inteiro de outra pessoa do cadastro
+    (`others`) sai antes: "Marina Tessa, pode revisar?" não chama Raul Tessa."""
+    others_keys = [f" {task_key(name)} " for name in others if task_key(name)]
+    # (primeiro nome, nome cadastrado sem a empresa depois de " - ") de cada outra pessoa; nunca o nome de quem usa
+    # o app ("José Ramos" não vale quando quem usa o app é José).
+    others_names = []
+    for name in others:
+        key = task_key(name.split(" - ")[0])
+        first = key.split()[0] if key else ""
+        if len(first) >= 2 and first not in tokens:
+            others_names.append((first, key))
+    said = 0
+    later: dict[str, int] = {}  # palavras de cada voz depois da fala olhada
+    asked_again: set[str] = set()  # vozes que depois perguntaram ao grupo ou a outra pessoa
+    for segment in reversed(segments):
+        if now_ms - segment.end_ms > ADDRESSED_LOOKBACK_MS:
+            break
+        if mine(segment):
+            said += _word_count(segment.text)
+            if said >= ADDRESSED_USER_WORDS:
+                return None
+            continue
+        voice = segment.speaker_id or segment.speaker_cluster
+        text = untag(segment.text)
+        key = f" {task_key(text)} "
+        for other in others_keys:
+            key = key.replace(other, " ")
+        words = key.split()
+        named = any(_calls_user(word, tokens) for word in words)
+        if not named and _YOU.intersection(words) and not _other_addressee(text, others_names, tokens):
+            named = True  # "você" sem outra pessoa nomeada na fala
+        if named and ("?" in text or bool(_ASK_VERBS.intersection(words))):
+            if voice and (voice in asked_again or any(n >= ADDRESSED_OTHER_WORDS for v, n in later.items() if v != voice)):
+                return None  # outra voz respondeu, ou quem perguntou seguiu; as perguntas mais velhas também já passaram
+            return segment
+        if voice:
+            later[voice] = later.get(voice, 0) + _word_count(segment.text)
+            if "?" in text and ("voces" in words or _other_addressee(text, others_names, tokens)):
+                asked_again.add(voice)  # pergunta nova ao grupo ou vocativo a outra pessoa
+    return None
+
+
+def _other_addressee(text: str, others_names: Sequence[tuple[str, str]], tokens: frozenset[str]) -> bool:
+    """O "você" é de outra pessoa só com vocativo de alguém do cadastro: (a) a fala começa com o primeiro nome ou o
+    nome cadastrado e vírgula ("Fábio, você...", "Fábio Amaral, você..."); (b) em qualquer ponto da fala, um trecho
+    entre vírgula e outra vírgula ou "?" é uma palavra só: o primeiro nome, ou o começo dele escrito com maiúscula
+    ("..., Fábio, que a gente...", ", Bê?" -> Bernardo; ", pô?" e ", só?" em minúscula não). Nome como sujeito ou
+    dentro de um trecho maior ("Fábio disse que você...", "Como o Fábio disse, você...") não tira a pergunta de quem
+    usa o app. Sobrenome e empresa nunca contam.
+    # ponytail: vocativo fora do cadastro (", Carlos?") ainda conta como pergunta ao usuário; cadastro resolve."""
+    head, comma, _ = text.partition(",")
+    if comma and task_key(head) in {key for pair in others_names for key in pair}:
+        return True
+    firsts = {first for first, _key in others_names}
+    for raw in re.findall(r",\s*([^,?.!;:]+?)\s*(?=[,?])", text):
+        word = task_key(raw)
+        if not word or " " in word or _calls_user(word, tokens):
+            continue
+        if word in firsts or (len(word) >= 2 and raw[:1].isupper() and any(f.startswith(word) for f in firsts)):
+            return True
+    return False
 
 
 # ------------------------------------------------------------------ S4: registros de outras conversas
@@ -410,7 +545,7 @@ def fact_for(
 
 
 def _is_question(text: str) -> bool:
-    text = text.strip()
+    text = untag(text)
     if not text.endswith("?") or _word_count(text) < QUESTION_MIN_WORDS:
         return False
     return re.sub(r"[^\w]", "", text.split()[-1].casefold()) not in TAG_WORDS
@@ -733,24 +868,106 @@ def _currency_line(line: str) -> bool:
     return bool(words & _CURRENCY_CODES or words & _ALL_CURRENCY_WORDS)
 
 
-def mask_outbound(text: str, names: Sequence[str], lang: str = "") -> str:
+@dataclass
+class Masks:
+    """Máscaras com índice de uma gravação (advisor 2.7): [P2], [valor1], [número1]. `back` desfaz a máscara só no
+    PC, antes de mostrar; nada disso sai nem é gravado. Pessoa pré-registrada com 0 é quem usa o app: [VOCÊ]."""
+
+    people: dict[str, int] = field(default_factory=dict)  # pessoa (nome dobrado) ou voz -> n do [Pn]
+    back: dict[str, str] = field(default_factory=dict)  # token -> como foi dito
+    me: frozenset[str] = frozenset()  # self_tokens: o nome de quem usa o app, também mal transcrito, vira [VOCÊ]
+
+    def person(self, key: str, shown: str) -> str:
+        n = self.people.setdefault(key, sum(v > 0 for v in self.people.values()) + 1)
+        token = "[VOCÊ]" if n == 0 else f"[P{n}]"
+        self.back.setdefault(token, shown)
+        return token
+
+    def value(self, kind: str, said: str) -> str:
+        """O mesmo valor dito duas vezes ganha o mesmo token."""
+        same = [token for token, original in self.back.items() if original == said and token.startswith(f"[{kind}")]
+        if same:
+            return same[0]
+        token = f"[{kind}{1 + sum(token.startswith(f'[{kind}') for token in self.back)}]"
+        self.back[token] = said
+        return token
+
+    def unknown(self, text: str) -> bool:
+        return any(token not in self.back for token in re.findall(r"\[[^\[\]]*\]", text))
+
+    def unmask(self, text: str) -> str:
+        return re.sub(r"\[[^\[\]]*\]", lambda m: self.back.get(m.group(), m.group()), text)
+
+
+# Só os tokens que a máscara escreve: "[R$ 45.000]" escrito no texto ainda é dinheiro.
+_TOKEN = re.compile(r"(\[(?:P\d+|VOCÊ|nome|voz|link|valor\d*|número\d*|doc\d+)\])")
+
+
+def mask_outbound(text: str, names: Sequence[str], lang: str = "", masks: Masks | None = None) -> str:
     """S2: máscara de toda linha que vai à checagem ou à sugestão. Não é anonimização (S8). Ordem da spec:
     controle, < e >, nomes do cadastro e rótulos de voz, links, dinheiro (três línguas sempre), números longos.
-    `lang` fica na assinatura da spec; as tabelas das três línguas valem sempre."""
+    `lang` fica na assinatura da spec; as tabelas das três línguas valem sempre. Com `masks` (sugestão, 2.7) o
+    token tem índice e volta ao original na tela; sem, [nome], [valor] e [número]. O nome completo do cadastro vale
+    antes da palavra solta; palavra de nome de duas pessoas ("Raul" de Raul Tessa e Raul Prado) vira [nome], que não
+    volta (o modelo que a repete é recusado); o nome mal ouvido de quem usa o app só vale para palavra sem dono."""
     line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
     line = " ".join(line.replace("<", " ").replace(">", " ").split())  # espaço: "<b>Bo</b>" ainda mostra "Bo"
     folded_names = _folded_names(names, min_len=2)
-    line = re.sub(r"[^\W_]+", lambda m: "[nome]" if task_key(m.group()) in folded_names else m.group(), line)
+    people = sorted(((task_key(full).split(), full) for full in names if task_key(full)), key=lambda p: -len(p[0]))
+    owners: dict[str, set[str]] = {}
+    for words, full in people:
+        for word in words:
+            owners.setdefault(word, set()).add(task_key(full))
+    shown = {task_key(full): full for _words, full in people}
+
+    def person(key: str) -> str:
+        return masks.person(key, shown[key]) if masks is not None else "[nome]"
+
+    def one(raw: str) -> str:
+        word = task_key(raw)
+        if word in folded_names:
+            owned = owners.get(word, set())
+            return person(next(iter(owned))) if len(owned) == 1 else "[nome]"
+        if masks is not None and "[VOCÊ]" in masks.back and _sounds_like(word, masks.me):
+            return "[VOCÊ]"  # "Atessa" por "Tessa": o nome mal ouvido também não sai
+        return raw
+
+    spans = list(re.finditer(r"[^\W_]+", line))
+    keys = [task_key(m.group()) for m in spans]
+    out, last, i = [], 0, 0
+    while i < len(spans):
+        size, token = 1, None
+        for words, full in people:
+            k = len(words)
+            if k > 1 and masks is not None and keys[i:i + k] == words and all(
+                not line[spans[j].end():spans[j + 1].start()].strip() for j in range(i, i + k - 1)
+            ):
+                size, token = k, person(task_key(full))
+                break
+        out += [line[last:spans[i].start()], token or one(spans[i].group())]
+        last, i = spans[i + size - 1].end(), i + size
+    line = "".join([*out, line[last:]])
+    if masks is not None:
+        line = re.sub(r"(\[(?:P\d+|VOCÊ)\])(?:\s+\1)+", r"\1", line)  # "Marina Prado": um token, não dois
     line = _VOICE_RAW.sub("[voz]", line)
     line = " ".join(
         "[link]" if "@" in tok or "://" in tok or "http" in tok.lower() or "www." in tok.lower() or _DOMAIN.search(tok)
         else tok
         for tok in line.split()
     )
-    if _currency_line(line):
-        line = _MONEY_RUN.sub("[valor]", line)
-    line = _DIGIT_RUN.sub(lambda m: "[número]" if digit_total(m.group()) >= 5 else m.group(), line)
-    return line
+    money = _currency_line(line)
+
+    def numbers_out(part: str) -> str:
+        if money:
+            part = _MONEY_RUN.sub(lambda m: masks.value("valor", m.group()) if masks is not None else "[valor]", part)
+        return _DIGIT_RUN.sub(
+            lambda m: m.group() if digit_total(m.group()) < 5
+            else masks.value("número", m.group()) if masks is not None else "[número]",
+            part,
+        )
+
+    # O dígito de um token já posto ([P2], [valor1]) não é número dito.
+    return "".join(part if i % 2 else numbers_out(part) for i, part in enumerate(_TOKEN.split(line)))
 
 
 CHECK_MOTIVOS = {"mesmo_assunto": "check:ok", "assunto_diferente": "check:different", "generico": "check:generic",
@@ -776,15 +993,22 @@ def read_check(raw: str, n: int) -> tuple[int, str]:
 
 # ------------------------------------------------------------------ advisor 2.6.1 S3: sugestão para esta conversa
 
-SUGGEST_FIRST_MS = 240_000  # nada nos primeiros 4 minutos
-SUGGEST_EVERY_MS = 300_000  # 5 minutos entre duas tentativas
-SUGGEST_MIN_NEW_WORDS = 120  # trecho quieto não custa nada
-SUGGEST_COOLDOWN_MS = 600_000  # 10 minutos depois de uma sugestão mostrada
-SUGGEST_CALLS_MAX = 12  # chamadas por gravação
-SUGGEST_TEXT_MAX = 320
+# Advisor 2.7 (CEO 2026-12-11): escuta a cada ~90 s, nunca só pelo relógio: precisa de 60 palavras novas.
+SUGGEST_FIRST_MS = 90_000
+SUGGEST_EVERY_MS = 90_000  # entre duas tentativas
+SUGGEST_MIN_NEW_WORDS = 60  # trecho quieto não custa nada
+SUGGEST_COOLDOWN_MS = 180_000  # depois de uma sugestão mostrada
+SUGGEST_CALLS_MAX = 60  # chamadas por gravação
+# Pergunta para quem usa o app: fura os três relógios acima, com piso próprio e teto próprio.
+ADDRESSED_MIN_GAP_MS = 30_000
+ADDRESSED_CALLS_MAX = 30
+SUGGEST_TEXT_MAX = 480  # "Diga: ..." de 60 palavras inteiro
 SUGGEST_REPEAT = 0.6
-SUGGEST_BASE_WORDS = (4, 15)
-SUGGEST_CATEGORIES = ("sem_dono", "ponto_aberto", "risco", "proximo_passo", "divergencia")
+SUGGEST_BASE_WORDS = (3, 25)
+SUGGEST_CATEGORIES = ("sem_dono", "ponto_aberto", "risco", "proximo_passo", "divergencia", "resposta", "contribuicao")
+# Ordem ao grupo ("Definam", "Confirmem"): o Conselheiro fala com uma pessoa só. Primeira palavra em -em/-am.
+# ponytail: só português, por terminação; lista por idioma se o espanhol ("Definan") aparecer no log.
+_GROUP_KEEP = frozenset("tambem porem quem alguem ninguem ontem ordem homem jovem nuvem contem".split())
 
 # Veredito sobre quem está certo (dobrado, começo de palavra).
 _VERDICT = ("errad", "culpa", "mentiu", "tem razao", "esta cert",
@@ -814,18 +1038,43 @@ def _verdict_or_risky(text: str) -> bool:
     return bool(_STARTS.search(task_key(text))) or risky(text)
 
 
+def group_order(text: str) -> bool:
+    words = task_key(text).split()
+    first = words[0] if words else ""
+    return len(first) >= 6 and first.endswith(("em", "am")) and not first.endswith("gem") and first not in _GROUP_KEEP
+
+
 def suggest_due(
     *, now_ms: int, words: int, calls: int, last_try_ms: int | None = None, last_try_words: int = 0,
-    last_shown_ms: int | None = None, picked: bool = False,
+    last_shown_ms: int | None = None, picked: bool = False, addressed: bool = False, addressed_calls: int = 0,
 ) -> bool:
-    """Relógio da transcrição. `words`: palavras ditas até agora; `picked`: outra regra já falou neste tique."""
-    if picked or calls >= SUGGEST_CALLS_MAX or now_ms < SUGGEST_FIRST_MS:
+    """Relógio da transcrição. `words`: palavras ditas até agora; `picked`: outra regra já falou neste tique.
+    `addressed`: há uma pergunta nova para quem usa o app (o serviço confere que é outra fala)."""
+    if picked:
+        return False
+    if addressed:
+        return addressed_calls < ADDRESSED_CALLS_MAX and (
+            last_try_ms is None or now_ms - last_try_ms >= ADDRESSED_MIN_GAP_MS
+        )
+    if calls >= SUGGEST_CALLS_MAX or now_ms < SUGGEST_FIRST_MS:
         return False
     if last_try_ms is not None and now_ms - last_try_ms < SUGGEST_EVERY_MS:
         return False
     if last_shown_ms is not None and now_ms - last_shown_ms < SUGGEST_COOLDOWN_MS:
         return False
     return words - last_try_words >= SUGGEST_MIN_NEW_WORDS
+
+
+_ANY_TOKEN = re.compile(r"\[[^\[\]]*\]")  # o dígito de [P2] ou [valor1] não é número dito
+_PERSON = re.compile(r"\[P\d+\]")
+# A pessoa com quem se fala: logo depois de "Diga:" / "Pergunte:" (aspas opcionais) ou no fim, depois de vírgula.
+_ADDRESSEE = re.compile(r"^[^\[\]:]{0,20}:\s*[\"“«„']?\s*\[P\d+\]|,\s*\[P\d+\]\s*[?!.]?[\"”»']?\s*$")
+
+
+def _talks_about_person(masked: str) -> bool:
+    """S3 (never against people): um [Pn] só vale como quem ouve a frase, no começo ou no fim; no meio é falar de
+    alguém. Olha o texto ainda mascarado, porque depois do unmask o nome já voltou."""
+    return len(_PERSON.findall(masked)) > len(_ADDRESSEE.findall(masked))
 
 
 @dataclass(frozen=True)
@@ -847,9 +1096,12 @@ def _repeats(text: str, shown: Sequence[str]) -> bool:
 
 
 def read_suggestion(
-    raw: str, window: Sequence[str], shown: Sequence[str], locale: str, names: Sequence[str]
+    raw: str, window: Sequence[str], shown: Sequence[str], locale: str, names: Sequence[str], *,
+    masks: Masks | None = None, excerpts: Sequence[str] = (),
 ) -> tuple[Suggestion | None, str]:
-    """As sete checagens da S3, na ordem; silêncio é o padrão. `window`: as linhas enviadas (já mascaradas)."""
+    """As checagens da S3, na ordem. `window`: as linhas enviadas (já mascaradas); `excerpts`: os trechos de documento
+    enviados (já mascarados), que também ancoram `base` e números (line -1). Com `masks`, o texto volta ao original
+    antes de veredito, risco, sensível e repetição; token que não foi enviado derruba."""
     try:
         data = json.loads(raw)
     except (TypeError, ValueError):
@@ -861,8 +1113,13 @@ def read_suggestion(
     if data.get("categoria") not in SUGGEST_CATEGORIES:
         return None, "suggest:json"
     texto, base = data.get("texto"), data.get("base")
-    text = clean_plain(texto, locale=locale, names=names) if isinstance(texto, str) else None
-    if text is None or "[" in text or _verdict_or_risky(text) or sensitive(text):
+    masked = clean_plain(texto, locale=locale, names=names) if isinstance(texto, str) else None
+    if masked is None or (masks.unknown(masked) if masks is not None else "[" in masked):
+        return None, "suggest:clean"
+    if _talks_about_person(masked):
+        return None, "suggest:clean"
+    text = masks.unmask(masked) if masks is not None else masked
+    if _verdict_or_risky(text) or sensitive(text):
         return None, "suggest:clean"
     text = cut_sentence(text, SUGGEST_TEXT_MAX)
     if text is None or _word_count(text) < 5:
@@ -870,9 +1127,13 @@ def read_suggestion(
     low, high = SUGGEST_BASE_WORDS
     key = task_key(base) if isinstance(base, str) and low <= _word_count(base) <= high else ""
     line = next((i for i, item in enumerate(window) if key and key in task_key(item)), None)
-    said = {run for item in window for run in re.findall(r"\d+", item)}
-    if line is None or not set(re.findall(r"\d+", text)) <= said:
+    if line is None and key and any(key in task_key(item) for item in excerpts):
+        line = -1
+    said = {run for item in (*window, *excerpts) for run in re.findall(r"\d+", _ANY_TOKEN.sub(" ", item))}
+    if line is None or not set(re.findall(r"\d+", _ANY_TOKEN.sub(" ", masked))) <= said:
         return None, "suggest:ungrounded"
+    if _lang(locale) == "pt" and group_order(text):  # ponytail: só pt; "Stream", "Program" em inglês não são ordem
+        return None, "suggest:group"
     if _repeats(text, shown):
         return None, "suggest:repeat"
     return Suggestion(text, data["categoria"], line), ""
@@ -958,13 +1219,11 @@ def pick(
     """Tique automático (advisor 2.6.1 S4): espaço mínimo, rajada, intervalo entre avisos fixos, intervalo e conta
     por espécie. `pace` multiplica só o intervalo da espécie (S6), nunca uma conta. Comentário pedido não conta."""
     rules = [c for c in history if c.origin == "rule"]
-    ages = [now_ms - c.at_ms for c in rules]
-    gap = any(age < MIN_GAP_MS for age in ages)
-    burst = sum(age < BURST_WINDOW_MS for age in ages) >= BURST_MAX
+    full = not room(history, now_ms=now_ms)
     recent = any(now_ms - c.at_ms < COOLDOWN_MS for c in rules if c.kind in NUDGE_KINDS)  # aviso depois de aviso
     for candidate in sorted(_fresh(found, history, kinds), key=lambda c: PRIORITY.index(c.kind)):
         kind = candidate.kind
-        if kind != "time" and (gap or burst):
+        if kind != "time" and full:
             continue
         if recent and kind in NUDGE_KINDS:
             continue
@@ -976,6 +1235,14 @@ def pick(
             continue
         return candidate
     return None
+
+
+def room(history: Sequence[AdvisorComment], *, now_ms: int, burst: bool = True) -> bool:
+    """Teto de tela: 30 s desde o último comentário automático e no máximo 3 em 5 minutos (`burst`)."""
+    ages = [now_ms - c.at_ms for c in history if c.origin == "rule"]
+    if any(age < MIN_GAP_MS for age in ages):
+        return False
+    return not burst or sum(age < BURST_WINDOW_MS for age in ages) < BURST_MAX
 
 
 def pick_asked(found: Sequence[Candidate], history: Sequence[AdvisorComment], *, kinds) -> list[Candidate]:

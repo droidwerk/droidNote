@@ -19,9 +19,11 @@ from typing import Any
 from app.application import advisor_rules as rules
 from app.application import advisor_web
 from app.application.advisor_recall import AdvisorRecall
+from app.application.documents_pick import talk_chunks
 from app.application.prompts import (
     ADVISOR_CHECK_SYSTEM,
     ADVISOR_OUTSIDE_SYSTEM,
+    SUGGEST_DOC_CHARS,
     advisor_check_prompt,
     advisor_outside_prompt,
     advisor_style,
@@ -30,6 +32,8 @@ from app.application.prompts import (
 )
 from app.application.setup import advisor_available, advisor_kinds, advisor_mode
 from app.application.setup import advisor_style as stored_style
+from app.application.summarize import voice_label
+from app.application.tasks import task_key
 from app.core.logging import get_logger
 from app.domain.models import AdvisorComment, TaskItem, TranscriptSegment
 from app.infrastructure.persistence.sqlite import new_id
@@ -52,9 +56,13 @@ ASIDE = {
 }
 FAILS_MAX = 3  # falhas seguidas (erro ou tempo), qualquer caminho, desligam a resposta de fora na gravação
 CHECK_CALLS_MAX = 20  # advisor 2.6.1 S4: checagens de relevância (recall e fact) por gravação
-SUGGEST_MAX_TOKENS = 160
+SUGGEST_MAX_TOKENS = 300
+# Pergunta para quem usa o app (CEO 2026-12-11): raciocínio "low" na OpenAI. max_completion_tokens conta também o
+# raciocínio, por isso o teto maior.
+ADDRESSED_MAX_TOKENS = 1_200
 SUGGEST_BUDGET_S = 12.0  # lido na hora da chamada (os testes trocam)
-SUGGEST_WINDOW_MS = 240_000  # últimos 4 minutos de transcrição
+SUGGEST_WINDOW_MS = 480_000  # últimos 8 minutos de transcrição
+SUGGEST_DOCS = 4  # trechos de documento da gravação, pelo assunto da conversa
 SUGGEST_STALE_MS = 30_000  # transcrição que pode passar entre o fim da janela e a gravação da sugestão
 CHECK_MAX_TOKENS = 40
 RECALL_PER_SOURCE_MAX = 2  # comentários por gravação que citam a mesma outra conversa
@@ -165,6 +173,9 @@ class AdvisorService:
         self._suggest_tried_words = 0
         self._suggest_shown_ms: int | None = None
         self._suggest_capped = False  # capped:suggest vai ao status uma vez
+        self._masks = rules.Masks()  # 2.7: [Pn] estável na gravação; o mapa de volta nunca sai do PC
+        self._addressed_calls = 0
+        self._addressed_tried: set[str] = set()  # falas para quem usa o app já respondidas (ou desistidas)
         self._last: dict[str, Any] | None = None  # 7
         self._aside: set[str] = set()  # espécies com teto de custo atingido (ASIDE)
 
@@ -208,6 +219,7 @@ class AdvisorService:
             "counts": {
                 "check": self._check_calls,
                 "suggest": self._suggest_calls,
+                "addressed": self._addressed_calls,
                 "outside": self._calls,
                 "web_session": self._web_calls,
                 "web_day": advisor_web.used_today(await self._store.get_setting("advisor_web_usage"), today=today,
@@ -218,6 +230,7 @@ class AdvisorService:
             "caps": {
                 "check": CHECK_CALLS_MAX,
                 "suggest": rules.SUGGEST_CALLS_MAX,
+                "addressed": rules.ADDRESSED_CALLS_MAX,
                 "outside": MODEL_CALLS_MAX,
                 "web_session": advisor_web.WEB_SESSION_MAX,
                 "web_day": advisor_web.WEB_DAY_MAX,
@@ -435,20 +448,34 @@ class AdvisorService:
             self._per_source[record.session_id] = self._per_source.get(record.session_id, 0) + 1
         return comment
 
+    async def _addressed(self, inp: rules.RuleInput) -> TranscriptSegment | None:
+        """2.7: a pergunta nova de outra pessoa para quem usa o app (nome, nome mal transcrito ou "você")."""
+        if not inp.can_tell_user or self._addressed_calls >= rules.ADDRESSED_CALLS_MAX:
+            return None  # no teto, a pergunta nova não segura a sugestão normal
+        self_id = await self._store.get_setting("self_person_id") or ""
+        person = await self._store.get_person(self_id) if self_id else None
+        tokens = rules.self_tokens(person.name) if person is not None else frozenset()
+        others = [name for name in inp.names if person is None or task_key(name) != task_key(person.name)]
+        segment = rules.addressed_to_user(inp.segments, inp.mine, tokens, inp.now_ms, others)
+        return segment if segment is not None and segment.id not in self._addressed_tried else None
+
     async def _suggest(
-        self, session_id: str, inp: rules.RuleInput, *, picked: bool = False
+        self, session_id: str, inp: rules.RuleInput, *, picked: bool = False,
+        addressed: TranscriptSegment | None = None,
     ) -> tuple[rules.Suggestion | None, TranscriptSegment | None, str]:
         """S3: a chamada da sugestão. Devolve a sugestão checada e o segmento base, ou None e o código; "" quando
-        não era hora (sem nota). Falha fechada; a mensagem de uma exceção nunca é lida."""
+        não era hora (sem nota). Falha fechada; a mensagem de uma exceção nunca é lida. `addressed` (2.7): a
+        pergunta para quem usa o app, que fura os relógios da sugestão."""
         segments = list(inp.segments)
         words = sum(rules._word_count(s.text) for s in segments)
         due = rules.suggest_due(
             now_ms=inp.now_ms, words=words, calls=0, last_try_ms=self._suggest_tried_ms,
             last_try_words=self._suggest_tried_words, last_shown_ms=self._suggest_shown_ms, picked=picked,
+            addressed=addressed is not None, addressed_calls=self._addressed_calls,
         )
         if not due:
             return None, None, ""
-        if self._suggest_calls >= rules.SUGGEST_CALLS_MAX:  # suggest_due com calls=0 disse que era hora
+        if addressed is None and self._suggest_calls >= rules.SUGGEST_CALLS_MAX:  # suggest_due com calls=0
             if not self._suggest_capped:
                 self._suggest_capped = True
                 self._note("suggestion", "capped:suggest", inp.now_ms)
@@ -463,18 +490,72 @@ class AdvisorService:
         elif self._fails >= FAILS_MAX:
             code = "capped:fails"
         else:
-            return await self._suggest_call(session_id, inp, segments, words, locale)
+            return await self._suggest_call(session_id, inp, segments, words, locale, addressed)
+        # Pulo (chat aberto, ASR atrasado) não gasta a pergunta: ela espera o próximo tique enquanto
+        # addressed_to_user a der por pendente (até 2 min, ou até a pessoa falar 8 palavras). Teste ao vivo 2.7.
         self._note("suggestion", code, inp.now_ms)
         return None, None, code
 
-    async def _suggest_call(self, session_id, inp, segments, words, locale):
+    async def _labels(self, window: list[TranscriptSegment], inp: rules.RuleInput) -> list[str]:
+        """Quem fala, para o prompt: [VOCÊ] ou [Pn] estável na gravação, nunca o nome (2.7)."""
+        people = {person.id: person.name for person in await self._store.list_people()}
+        self_name = people.get(await self._store.get_setting("self_person_id") or "", "")
+        key = task_key(self_name) if self_name else "self"
+        self._masks.people.setdefault(key, 0)
+        self._masks.back.setdefault("[VOCÊ]", self_name or "Você")
+        self._masks.me = rules.self_tokens(self_name) if self_name else frozenset()
+        out = []
+        for segment in window:
+            name = people.get(segment.speaker_id or "", "")
+            if inp.mine(segment):
+                out.append("[VOCÊ]")
+            elif name:
+                out.append(self._masks.person(task_key(name), name))
+            else:
+                voice = segment.speaker_cluster or segment.source or "?"
+                shown = voice_label(segment.speaker_cluster, segment.language) if segment.speaker_cluster else "?"
+                out.append(self._masks.person(f"voice:{voice}", shown or "?"))
+        return out
+
+    async def _documents(
+        self, session_id: str, window: list[TranscriptSegment], inp: rules.RuleInput,
+        addressed: TranscriptSegment | None = None,
+    ) -> list[str]:
+        """Até SUGGEST_DOCS trechos (900 caracteres) dos documentos da gravação e dos chats focados nela, pelo assunto
+        da conversa; mascarados como a fala. Pergunta para quem usa o app: pelas palavras dela e dos últimos 2 minutos,
+        como o chat ao vivo (8 minutos diluíam a pergunta; teste ao vivo 2.7). Sem documento: vazio (o bloco some)."""
+        documents = list(await self._store.list_documents(session_id=session_id))
+        for chat in await self._store.list_chats():
+            if chat.focus_session_id == session_id:
+                documents += await self._store.list_documents(chat_id=chat.id)
+        names = {item.id: item.name.rsplit(".", 1)[0] for item in documents}
+        question = ""
+        if addressed is not None:
+            question = rules.untag(addressed.text)
+            window = [s for s in window if inp.now_ms - s.end_ms <= rules.ADDRESSED_LOOKBACK_MS]
+        out = []
+        for chunk in await talk_chunks(self._store, list(names), window, SUGGEST_DOCS, question):
+            if rules.sensitive(chunk.text):
+                continue
+            head = self._masks.value("doc", names[chunk.document_id])  # [doc1]: o nome do arquivo não sai
+            body = rules.mask_outbound(chunk.text[:SUGGEST_DOC_CHARS], inp.names, inp.lang, self._masks)
+            out.append(f"{head}: {body}")
+        return out
+
+    async def _suggest_call(self, session_id, inp, segments, words, locale, addressed=None):
         window = [s for s in segments if inp.now_ms - s.end_ms <= SUGGEST_WINDOW_MS]
         session = await self._store.get_session(session_id)
         shown = [c.text for c in await self._store.list_advisor_comments(session_id) if c.kind == "suggestion"]
         masked = [rules.mask_outbound(text, inp.names, inp.lang) for text in shown]
         again = [text for text in masked if "[" not in text]  # nome que entrou no cadastro depois: fica fora
-        prompt, sent = advisor_suggest_prompt(window, title=session.title if session else "", shown=again,
-                                              names=inp.names, locale=locale, lang=inp.lang)
+        labels = await self._labels(window, inp)  # antes dos documentos: registra quem é [VOCÊ]
+        documents = await self._documents(session_id, window, inp, addressed)
+        pending = next((i for i, s in enumerate(window) if addressed is not None and s.id == addressed.id), None)
+        prompt, sent = advisor_suggest_prompt(
+            window, title=session.title if session else "", shown=again, names=inp.names, locale=locale,
+            lang=inp.lang, masks=self._masks, labels=labels, now_ms=inp.now_ms,
+            documents=documents, pending=pending,
+        )
         if not sent:
             code = "gate:person"  # nada da janela pode sair
         elif not await self._spend_day():
@@ -485,17 +566,24 @@ class AdvisorService:
             self._note("suggestion", code, inp.now_ms)
             return None, None, code
         _instructions, tone, _length = await stored_style(self._store)
-        self._suggest_calls += 1
+        tuning: dict[str, Any] = {"max_tokens": SUGGEST_MAX_TOKENS}
+        if addressed is not None:
+            self._addressed_calls += 1
+            self._addressed_tried.add(addressed.id)  # antes do await: a pergunta nunca custa duas chamadas
+            if getattr(self._llm, "is_cloud", False):  # só o roteador do app sabe o motor; teste e Ollama não
+                tuning = {"max_tokens": ADDRESSED_MAX_TOKENS, "reasoning": "low"}
+        else:
+            self._suggest_calls += 1
         self._suggest_tried_ms, self._suggest_tried_words = inp.now_ms, words  # antes do await
         start = self._clock()
         got = None
         try:
             raw = await asyncio.wait_for(
-                self._llm.generate_json(prompt, system=advisor_suggest_system(locale, tone),
-                                        max_tokens=SUGGEST_MAX_TOKENS),
+                self._llm.generate_json(prompt, system=advisor_suggest_system(locale, tone), **tuning),
                 SUGGEST_BUDGET_S,
             )
-            got, code = rules.read_suggestion(raw, [text for _, text in sent], shown[-3:], locale, inp.names)
+            got, code = rules.read_suggestion(raw, [text for _, text in sent], shown[-3:], locale, inp.names,
+                                              masks=self._masks, excerpts=documents)
         except TimeoutError:
             self._fails += 1
             code = "timeout"
@@ -510,15 +598,24 @@ class AdvisorService:
         self._note("suggestion", code, inp.now_ms)
         if got is None:
             return None, None, code
+        if got.line < 0:  # base num trecho de documento: o segmento é a pergunta pendente ou a última linha
+            return got, addressed or window[sent[-1][0]], code
         return got, window[sent[got.line][0]], code
 
-    async def _suggestion(self, session_id: str, inp: rules.RuleInput, history, kinds) -> AdvisorComment | None:
+    async def _suggestion(
+        self, session_id: str, inp: rules.RuleInput, history, kinds, addressed: TranscriptSegment | None = None
+    ) -> AdvisorComment | None:
         """S3 no tique: espaço e intervalo da espécie antes da chamada; depois dela, a releitura (suggest:stale) e o
-        insert com a chave do segmento base."""
-        probe = rules.Candidate("suggestion", "suggestion:", {})
-        if rules.pick([probe], history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace) is None:
-            return None
-        got, base, _code = await self._suggest(session_id, inp)
+        insert com a chave do segmento base. Pergunta para quem usa o app: só os 30 s desde o último comentário;
+        o teto de 3 em 5 min não segura (teste ao vivo 2.7: a pergunta passava dos 2 min esperando a vaga)."""
+        if addressed is not None:
+            if not rules.room(history, now_ms=inp.now_ms, burst=False):
+                return None
+        else:
+            probe = rules.Candidate("suggestion", "suggestion:", {})
+            if rules.pick([probe], history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace) is None:
+                return None
+        got, base, _code = await self._suggest(session_id, inp, addressed=addressed)
         if got is None or base is None:
             return None
         fresh = await self._store.list_segments(session_id)
@@ -638,14 +735,22 @@ class AdvisorService:
             found = self._open(found)
             if path and "outside" not in self._aside and not any(c.kind == "outside" for c in found):
                 self._outside_gate(inp)
+            addressed = await self._addressed(inp) if "suggestion" in kinds else None
+            # A pergunta para quem usa o app vira "Diga:", nunca o aviso fixo "ficou sem resposta".
+            asked = {f"question:{key}" for key in self._addressed_tried | ({addressed.id} if addressed else set())}
+            found = [c for c in found if c.key not in asked]
             chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace)
-            if chosen is None:
-                comment = await self._suggestion(session_id, inp, history, kinds) if "suggestion" in kinds else None
-            elif chosen.kind == "outside":
+            comment = None
+            if "suggestion" in kinds and (addressed is not None or chosen is None):
+                tried = self._suggest_tried_ms
+                comment = await self._suggestion(session_id, inp, history, kinds, addressed=addressed)
+                if comment is not None or self._suggest_tried_ms != tried:
+                    chosen = None  # uma chamada de modelo por tique
+            if chosen is not None and chosen.kind == "outside":
                 comment = await self._outside(session_id, chosen, inp, found, history, kinds)
-            elif chosen.record is not None:
+            elif chosen is not None and chosen.record is not None:
                 comment = await self._checked_comment(session_id, inp, chosen, origin="rule")
-            else:
+            elif chosen is not None:
                 comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin="rule")
             if comment is not None:
                 await self._publish(comment, silent=mode == "quiet")

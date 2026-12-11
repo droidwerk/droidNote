@@ -7,9 +7,18 @@ import { AiThinking } from "../../shared/ui/AiThinking";
 import { Icon } from "../../shared/ui/Icon";
 import { Markdown } from "../../shared/ui/Markdown";
 import { AdvisorList } from "./AdvisorList";
-import { capsuleComments, refusedAsk, type AdvisorMode } from "./advisorRules";
+import {
+  capsuleComments,
+  liveAskBody,
+  liveChatKey,
+  QUICK_ASKS,
+  readLiveChat,
+  refusedAsk,
+  saveLiveChat,
+  type AdvisorMode,
+} from "./advisorRules";
 
-const QUICK_ASKS = ["sofar", "decided", "missed", "suggest"] as const;
+const store = (): Storage | undefined => (typeof sessionStorage === "undefined" ? undefined : sessionStorage);
 
 /** Perguntas sobre a gravação em andamento: bolha e tela da gravação.
  *  Só o envio do formulário e o clique num atalho perguntam; nada pergunta sozinho.
@@ -34,7 +43,6 @@ export function LiveAsk({
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [asking, setAsking] = useState(false);
-  const [chatId, setChatId] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
   const [noted, setNoted] = useState<AdvisorComment[] | null>(null);
   const [noteFail, setNoteFail] = useState<string | null>(null);
@@ -66,11 +74,12 @@ export function LiveAsk({
     setAnswer("");
     setQuestion("");
     try {
-      const result = await askChat(
-        { message: cleaned, chat_id: chatId, session_id: sessionId, ui_language: locale },
-        (token) => setAnswer((current) => current + token),
+      // Uma conversa por gravação, mesmo depois de fechar e abrir a bolha.
+      const chatId = readLiveChat(store(), sessionId);
+      const result = await askChat(liveAskBody(cleaned, chatId, sessionId, locale), (token) =>
+        setAnswer((current) => current + token),
       );
-      setChatId(result.chat.id);
+      saveLiveChat(store(), sessionId, result.chat.id);
       // O backend corta citações empilhadas: o texto gravado substitui o que veio em tokens.
       setAnswer(result.message.content);
     } catch (err) {
@@ -81,6 +90,8 @@ export function LiveAsk({
         setAnswer(restored.answer);
         setQuestion(restored.question);
       } else {
+        // Conversa apagada na tela do chat: a próxima pergunta abre outra.
+        if ((err as { status?: unknown } | null)?.status === 404) store()?.removeItem(liveChatKey(sessionId));
         setAnswer(err instanceof Error ? err.message : t("chat.fail"));
       }
     } finally {

@@ -8,7 +8,7 @@ from httpx import AsyncClient
 
 from app.application.bus import EventBus
 from app.application.summarize import render_transcript, voice_label
-from app.application.voices import LiveVoices, VoiceService, _split_named, summarize_voices
+from app.application.voices import LiveVoices, VoiceService, _keep_voices, _split_named, summarize_voices
 from app.infrastructure.voice.tracker import SpeakerTracker
 from app.domain.models import Session, TranscriptSegment
 from app.infrastructure.persistence.sqlite import SqliteStore, new_id
@@ -307,7 +307,7 @@ class _Turns:
         self.store, self.session_id, self.clock = store, session_id, 0
         self.rng = np.random.default_rng(7)
 
-    async def add(self, voice: int, key: str, frames: int = 8) -> None:
+    async def add(self, voice: int, key: str | None, frames: int = 8) -> None:
         segment = TranscriptSegment(
             id=new_id(), session_id=self.session_id, start_ms=self.clock, end_ms=self.clock + 3_000,
             text="x", source="loopback", speaker_cluster=key, speaker_confidence=0.8,
@@ -359,14 +359,197 @@ def _gated_spectral(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_refine_never_drops_a_new_short_voice(voices, monkeypatch) -> None:
+async def test_refine_keeps_a_new_voice_with_enough_speech(voices, monkeypatch) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(4):
+        await turns.add(2, "v3")  # 12 s, acima do piso
+    for _ in range(40):
+        await turns.add(0, "v1")
+        await turns.add(1, "v2")
+    assert set(_panel(await service.refine(session_id, final=True))) == {"v1", "v2", "v3"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+async def test_refine_keeps_a_just_born_short_voice_while_live(voices, monkeypatch, final) -> None:
     service, store = voices
     session_id, turns = await _live_session(service, store, monkeypatch)
     for _ in range(40):
         await turns.add(0, "v1")
         await turns.add(1, "v2")
     await turns.add(2, "v3", frames=2)
-    assert set(_panel(await service.refine(session_id))) == {"v1", "v2", "v3"}
+    panel = set(_panel(await service.refine(session_id, final=final)))
+    assert panel == ({"v1", "v2"} if final else {"v1", "v2", "v3"})
+
+
+async def _tiny_voice_then_talk(turns: _Turns) -> None:
+    """Uma voz sem nome de um turno só, e depois mais de um minuto de conversa."""
+    await turns.add(0, "v1")
+    await turns.add(2, "v3", frames=2)
+    for _ in range(20):
+        await turns.add(0, "v1")
+        await turns.add(1, "v2")
+
+
+@pytest.mark.asyncio
+async def test_refine_folds_a_tiny_unnamed_voice(voices, monkeypatch, caplog) -> None:
+    import logging
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    with caplog.at_level(logging.INFO, logger="droidnote.voices"):
+        refined = await service.refine(session_id)
+    assert "v3" not in _panel(refined)
+    assert refined[1].speaker_cluster in {"v1", "v2"}
+    assert sum("voices folded short key=v3" in r.getMessage() for r in caplog.records) == 1
+    assert "v3" not in _panel(await service.refine(session_id, final=True))
+
+
+@pytest.mark.asyncio
+async def test_auto_recognized_voice_absorbs_its_fragment(voices, monkeypatch) -> None:
+    from dataclasses import replace
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    for _ in range(20):
+        await turns.add(0, "v1")
+        await turns.add(1, "v2")
+    for _ in range(4):
+        await turns.add(0, "v3")  # 12 s da mesma voz da v1, chave à parte
+    ana = await store.create_person("Ana")
+    for item in await store.list_segments(session_id):
+        if item.speaker_cluster == "v1":
+            await store.save_segment(replace(item, speaker_id=ana.id))
+    refined = await service.refine(session_id, final=True)
+    assert set(_panel(refined)) == {"v1", "v2"}
+    assert await store.list_session_voices(session_id) == {"v3": None}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+@pytest.mark.parametrize("how", ["link", "locked"])
+async def test_user_named_short_voice_is_never_folded(voices, monkeypatch, how, final) -> None:
+    from dataclasses import replace
+
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    ana = await store.create_person("Ana")
+    if how == "link":
+        await service.assign(session_id, "v3", ana.id)
+    else:
+        tiny = (await store.list_segments(session_id))[1]
+        await store.save_segment(replace(tiny, speaker_id=ana.id, speaker_locked=True))
+    refined = await service.refine(session_id, final=final)
+    assert (refined[1].speaker_cluster, refined[1].speaker_id) == ("v3", ana.id)
+
+
+async def _auto_name(store: SqliteStore, session_id: str, names: dict[str, str], tiny: str | None = None) -> None:
+    """Nome reconhecido pela impressão ao vivo: speaker_id sem trava."""
+    from dataclasses import replace
+
+    for index, item in enumerate(await store.list_segments(session_id)):
+        person = tiny if index == 1 and tiny else names.get(item.speaker_cluster or "")
+        if person:
+            await store.save_segment(replace(item, speaker_id=person))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+@pytest.mark.parametrize("others_named", [True, False])
+async def test_auto_matched_short_voice_is_not_folded_into_another_person(
+    voices, monkeypatch, final, others_named
+) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    jose, ana, bruno = [await store.create_person(n) for n in ("José", "Ana", "Bruno")]
+    others = {"v1": ana.id, "v2": bruno.id} if others_named else {}
+    await _auto_name(store, session_id, others, tiny=jose.id)
+    refined = await service.refine(session_id, final=final)
+    assert refined[1].speaker_cluster == "v3"  # a pessoa é refeita pela impressão; a chave não some
+
+
+@pytest.mark.parametrize("holder", ["", "v1"])
+def test_auto_matched_short_voice_is_not_folded_into_a_group_with_no_person(holder) -> None:
+    """3 s de v3 reconhecida como José, absorvida por um grupo sem chave ou com
+    chave sem nome: a chave v3 volta, não some no grupo sem pessoa."""
+    by_id = {
+        "a": TranscriptSegment(id="a", session_id="s", start_ms=0, end_ms=30_000, text="", speaker_cluster=holder or None),
+        "b": TranscriptSegment(id="b", session_id="s", start_ms=30_000, end_ms=33_000, text="", speaker_cluster="v3"),
+    }
+    group_of = {"a": 0, "b": 0}
+    key_of = {0: holder} if holder else {}
+    units = np.eye(2, dtype=np.float32)  # vozes diferentes: sem fusão por parecença
+    _keep_voices(units, ["a", "b"], group_of, key_of, by_id, {"v3": "jose"}, {}, final=True, now_ms=33_000)
+    assert group_of["b"] != 0 and key_of[group_of["b"]] == "v3"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+async def test_auto_matched_short_fragment_folds_into_same_person(voices, monkeypatch, final) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await turns.add(0, "v1")
+    await turns.add(0, "v3", frames=2)  # 3 s da voz da v1, chave à parte
+    for _ in range(20):
+        await turns.add(0, "v1")
+        await turns.add(1, "v2")
+    ana, bruno = await store.create_person("Ana"), await store.create_person("Bruno")
+    await _auto_name(store, session_id, {"v1": ana.id, "v2": bruno.id}, tiny=ana.id)
+    refined = await service.refine(session_id, final=final)
+    assert set(_panel(refined)) == {"v1", "v2"}
+    assert refined[1].speaker_cluster == "v1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+async def test_tiny_fragment_folds_into_a_user_named_voice(voices, monkeypatch, final) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    ana, bruno = await store.create_person("Ana"), await store.create_person("Bruno")
+    await service.assign(session_id, "v1", ana.id)
+    await service.assign(session_id, "v2", bruno.id)
+    refined = await service.refine(session_id, final=final)
+    assert set(_panel(refined)) == {"v1", "v2"}
+    people = {"v1": ana.id, "v2": bruno.id}
+    assert refined[1].speaker_id == people[refined[1].speaker_cluster]
+
+
+@pytest.mark.asyncio
+async def test_folded_number_is_not_reused_after_restart(voices, monkeypatch) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    await service.refine(session_id)
+    service._live.pop(session_id)  # backend reiniciado: sem o contador do ao vivo
+    for _ in range(5):
+        await turns.add(3, None)
+    assert set(_panel(await service.refine(session_id, final=True))) == {"v1", "v2", "v4"}
+
+
+@pytest.mark.asyncio
+async def test_folded_number_is_never_reused(voices, monkeypatch) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    await service.refine(session_id)
+    for _ in range(5):
+        await turns.add(3, None)  # voz nova, ainda sem chave
+    refined = await service.refine(session_id)
+    assert set(_panel(refined)) == {"v1", "v2", "v4"}
+
+
+@pytest.mark.asyncio
+async def test_tracker_rebuild_drops_folded_voice(voices, monkeypatch) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    await service.refine(session_id)
+    assert "v3" not in service._live[session_id].tracker.clusters
 
 
 @pytest.mark.asyncio

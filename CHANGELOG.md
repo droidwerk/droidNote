@@ -11,6 +11,19 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+### Added
+- "What do I say now?" in the live bubble. It reads the last 10 minutes of the conversation with who said what, finds the last question asked to you, even when the transcript got your name wrong, and gives you a ready line (Say / Why / If they push back) based on the conversation and the meeting's documents, with sources. Each meeting has one conversation in the bubble. As in Chat, the question, the last 10 minutes of the conversation with speaker names, the document excerpts and the last Advisor comments go to OpenAI, outside Brazil. Works with the OpenAI engine.
+
+### Changed
+- The Advisor now listens along with you. It checks for a suggestion about every 90 seconds (it was about 5 minutes), reads the meeting's documents and, when someone asks you something, suggests your answer within seconds. It talks to you and never gives orders to the group. A question asked to another person is not treated as yours.
+- Cost on your own OpenAI key goes up to about US$ 0.06 per hour of meeting (it was well under 1 cent). Answers to "What do I say now?" think a little longer, 1 to 3 seconds more. Each answer to "What do I say now?" is charged separately on your key, as a Chat question, outside that hourly cost.
+- With the Advisor on, up to 8 minutes of conversation, with who spoke shown as codes ([VOCÊ], [P1]) and not names, and up to 4 excerpts of the meeting's documents go to OpenAI, outside Brazil. Names from your people list and amounts are masked; a name that is not in the list may go along. PRIVACY.md, in the repository, lists everything that goes.
+- Answers that searched the internet show their source again.
+
+### Fixed
+- The Voices panel no longer fills up with short "Voice N" lanes. A short piece of speech goes back to the voice that said it, and the speech of a voice that was recognized or that you named, yours included, no longer passes to someone else.
+- Text documents (.md, .txt) with accents are read correctly.
+
 ## [2.6.3] — 2026-12-10
 
 ### Fixed

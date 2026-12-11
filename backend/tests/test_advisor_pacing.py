@@ -56,6 +56,7 @@ class StreamLlm:
         elif "<conversa>" in prompt:
             kind = "suggest"
             last = prompt.split("<conversa>\n")[1].split("\n</conversa>")[0].splitlines()[-1]
+            last = last.split(": ", 1)[1]  # 2.7: a linha vem como "[-m:ss] [Pn]: fala"
             words = last.split()
             answer = json.dumps({"tipo": "sugestao", "categoria": "proximo_passo",
                                  "texto": "Vale fechar " + " ".join(words[1:]) + ".", "base": last})
@@ -161,7 +162,7 @@ async def _run(env, *, pauses=()):
 def _assert_pacing(rows) -> None:
     kinds = [c.kind for c in rows]
     assert len(rows) <= 37
-    for kind, cap in {"time": 1, "task": 2, "fact": 3, "outside": 5, "suggestion": 6}.items():
+    for kind, cap in {"time": 1, "task": 2, "fact": 3, "outside": 5, "suggestion": 20}.items():  # 2.7: 3 min
         assert kinds.count(kind) <= cap, kind
     assert kinds.count("recall") > 6  # recall e question não têm conta própria
     timed = sorted(c.at_ms for c in rows if c.kind != "time")
@@ -190,11 +191,13 @@ async def _assert_counts(env) -> None:
     assert counts["day"] == len(env.llm.calls)
 
 
-def _assert_once_per_prompt(env) -> None:
-    """A fala mandada à checagem e o registro recusado estão em um prompt só (B-40)."""
+def _assert_once_per_prompt(env, *, refused: bool = False) -> None:
+    """A fala mandada à checagem e o registro recusado estão em um prompt só (B-40). 2.7: com a sugestão a cada
+    3 min o registro recusado pode nem chegar à vez; `refused` exige que chegue (cadência da 2.6)."""
     lines = [c["prompt"].split("<fala>\n")[1].split("\n</fala>")[0] for c in env.llm.calls if c["kind"] == "check"]
     assert len(lines) == len(set(lines))
-    assert sum("ZZREFUSE" in c["prompt"] for c in env.llm.calls) == 1
+    seen = sum("ZZREFUSE" in c["prompt"] for c in env.llm.calls)
+    assert seen == 1 if refused else seen <= 1
 
 
 async def test_a29_a30_b28_sixty_minutes(tmp_path, monkeypatch) -> None:
@@ -216,6 +219,9 @@ async def test_a29_a30_b28_sixty_minutes(tmp_path, monkeypatch) -> None:
 
 
 async def test_a59_b40_five_pauses(tmp_path, monkeypatch) -> None:
+    # Cadência da 2.6 (5 e 10 min): sobra vez ao registro recusado, que tem de passar pela checagem uma vez só.
+    monkeypatch.setattr(rules, "SUGGEST_EVERY_MS", 300_000)
+    monkeypatch.setattr(rules, "SUGGEST_COOLDOWN_MS", 600_000)
     env = await _stream_env(tmp_path, monkeypatch, ask_every=8)  # todo tique tem candidato; sobra vez à sugestão
     resumed = await _run(env, pauses=PAUSES)
     status, _shown = resumed[-1]
@@ -224,7 +230,7 @@ async def test_a59_b40_five_pauses(tmp_path, monkeypatch) -> None:
     _assert_pacing(await env.store.list_advisor_history(env.session.id))
     _assert_calls(env)
     await _assert_counts(env)
-    _assert_once_per_prompt(env)
+    _assert_once_per_prompt(env, refused=True)
     # Um id novo zera os sete itens da gravação.
     other = Session(id=new_id(), title="Nova", started_at=datetime.now(tz=UTC), ended_at=None, status="recording",
                     capture_mode="meeting", language="pt")

@@ -98,8 +98,12 @@ class OpenAIChatEngine:
         if on_progress:
             on_progress(100, "API OpenAI pronta — sem download local")
 
-    async def generate_json(self, prompt: str, *, system: str | None = None, max_tokens: int | None = None) -> str:
-        return await self._complete(prompt, system=system or SYSTEM_PROMPT, json_mode=True, max_tokens=max_tokens)
+    async def generate_json(
+        self, prompt: str, *, system: str | None = None, max_tokens: int | None = None, reasoning: str | None = None
+    ) -> str:
+        return await self._complete(
+            prompt, system=system or SYSTEM_PROMPT, json_mode=True, max_tokens=max_tokens, reasoning=reasoning
+        )
 
     async def generate_json_stream(
         self,
@@ -120,9 +124,11 @@ class OpenAIChatEngine:
         system: str | None = None,
         images: Sequence[bytes] | None = None,
         max_tokens: int | None = None,
+        reasoning: str | None = None,
     ) -> str:
         return await self._complete(
-            prompt, system=system or SYSTEM_PROMPT, json_mode=False, images=images, max_tokens=max_tokens
+            prompt, system=system or SYSTEM_PROMPT, json_mode=False, images=images, max_tokens=max_tokens,
+            reasoning=reasoning,
         )
 
     async def generate_text_stream(
@@ -132,8 +138,9 @@ class OpenAIChatEngine:
         *,
         system: str | None = None,
         images: Sequence[bytes] | None = None,
+        reasoning: str | None = None,
     ) -> str:
-        text = await self.generate_text(prompt, system=system, images=images)
+        text = await self.generate_text(prompt, system=system, images=images, reasoning=reasoning)
         if text:
             on_token(text)
         return text
@@ -149,6 +156,7 @@ class OpenAIChatEngine:
         json_mode: bool,
         images: Sequence[bytes] | None = None,
         max_tokens: int | None = None,
+        reasoning: str | None = None,
     ) -> dict[str, object]:
         user_content: object = prompt
         if images:
@@ -164,6 +172,11 @@ class OpenAIChatEngine:
             ],
             **request_tuning(self.model),
         }
+        if reasoning and "reasoning_effort" in body:
+            # Chat ao vivo e pergunta para quem usa o app (CEO 2026-12-11): "low". Com raciocínio, sem temperature.
+            body["reasoning_effort"] = reasoning
+            if reasoning != "none":
+                body.pop("temperature", None)
         if json_mode:
             body["response_format"] = {"type": "json_object"}
         if max_tokens is not None:
@@ -180,10 +193,13 @@ class OpenAIChatEngine:
         json_mode: bool,
         images: Sequence[bytes] | None = None,
         max_tokens: int | None = None,
+        reasoning: str | None = None,
     ) -> str:
         if not self.is_ready():
             raise RuntimeError("Informe a chave da API OpenAI nas preferências.")
-        body = self.build_body(prompt, system=system, json_mode=json_mode, images=images, max_tokens=max_tokens)
+        body = self.build_body(
+            prompt, system=system, json_mode=json_mode, images=images, max_tokens=max_tokens, reasoning=reasoning
+        )
         async with httpx.AsyncClient(timeout=180.0, verify=ssl_verify()) as client:
             for _attempt in range(len(_TUNING_PARAMS) + 1):
                 response = await client.post(

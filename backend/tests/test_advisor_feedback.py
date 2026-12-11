@@ -65,7 +65,7 @@ def test_a44_caps_untouched() -> None:
     for case in CASES:
         rules.learned(_rows(case))
     assert rules.KIND_MAX == kind_max and rules.KIND_COOLDOWN_MS == cooldown
-    assert advisor.MODEL_CALLS_MAX == 5 and advisor_web.ADVISOR_DAY_CALLS_MAX == 150 and rules.SUGGEST_CALLS_MAX == 12
+    assert advisor.MODEL_CALLS_MAX == 5 and advisor_web.ADVISOR_DAY_CALLS_MAX == 150 and rules.SUGGEST_CALLS_MAX == 60
     assert not {"KIND_MAX", "calls", "max"} & set(rules.Learned.__dataclass_fields__)
 
 
