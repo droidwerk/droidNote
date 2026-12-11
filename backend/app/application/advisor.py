@@ -221,6 +221,7 @@ class AdvisorService:
             "counts": {
                 "check": self._check_calls,
                 "suggest": self._suggest_calls,
+                "addressed": self._addressed_calls,
                 "outside": self._calls,
                 "web_session": self._web_calls,
                 "web_day": advisor_web.used_today(await self._store.get_setting("advisor_web_usage"), today=today,
@@ -231,6 +232,7 @@ class AdvisorService:
             "caps": {
                 "check": CHECK_CALLS_MAX,
                 "suggest": rules.SUGGEST_CALLS_MAX,
+                "addressed": rules.ADDRESSED_CALLS_MAX,
                 "outside": MODEL_CALLS_MAX,
                 "web_session": advisor_web.WEB_SESSION_MAX,
                 "web_day": advisor_web.WEB_DAY_MAX,
@@ -450,12 +452,13 @@ class AdvisorService:
 
     async def _addressed(self, inp: rules.RuleInput) -> TranscriptSegment | None:
         """2.7: a pergunta nova de outra pessoa para quem usa o app (nome, nome mal transcrito ou "você")."""
-        if not inp.can_tell_user:
-            return None
+        if not inp.can_tell_user or self._addressed_calls >= rules.ADDRESSED_CALLS_MAX:
+            return None  # no teto, a pergunta nova não segura a sugestão normal
         self_id = await self._store.get_setting("self_person_id") or ""
         person = await self._store.get_person(self_id) if self_id else None
         tokens = rules.self_tokens(person.name) if person is not None else frozenset()
-        segment = rules.addressed_to_user(inp.segments, inp.mine, tokens, inp.now_ms)
+        others = [name for name in inp.names if person is None or task_key(name) != task_key(person.name)]
+        segment = rules.addressed_to_user(inp.segments, inp.mine, tokens, inp.now_ms, others)
         return segment if segment is not None and segment.id not in self._addressed_tried else None
 
     async def _suggest(
@@ -531,7 +534,7 @@ class AdvisorService:
         for chunk in await talk_chunks(self._store, list(names), window, SUGGEST_DOCS):
             if rules.sensitive(chunk.text):
                 continue
-            head = rules.mask_outbound(names[chunk.document_id], inp.names, inp.lang, self._masks)
+            head = self._masks.value("doc", names[chunk.document_id])  # [doc1]: o nome do arquivo não sai
             body = rules.mask_outbound(chunk.text[:SUGGEST_DOC_CHARS], inp.names, inp.lang, self._masks)
             out.append(f"{head}: {body}")
         return out

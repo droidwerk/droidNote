@@ -117,17 +117,15 @@ def read_answer_why(payload: object, *, locale: str, names: Sequence[str]) -> tu
         return None, "no_text"
     raw = " ".join(texts)
     annotations = [a for part in parts if isinstance(part.get("annotations"), list) for a in part["annotations"]]
-    url = _cited_source(annotations, sources)
-    if url is None:
-        url = _text_source(raw, sources)
-        # Só o endereço que virou a fonte sai do texto; outro endereço no texto continua recusado (clean_plain).
-        raw = _URL_NOTE.sub(" ", raw, count=1) if url else raw
+    url = _cited_source(annotations, sources) or _text_source(raw, sources)
     if url is None:
         return None, "no_cite"
     # Antes do clean_plain: ele troca "_" por espaço e o sentinela some.
     if SENTINEL in raw:
         return None, "sentinel"
-    text = clean_plain(_MD_LINK.sub(" ", raw), locale=locale, names=names)
+    # Só o endereço da fonte sai do texto, com ou sem anotação; outro endereço continua recusado (clean_plain).
+    raw = _URL_NOTE.sub(lambda m: " " if _same_source(m.group(), url) else m.group(), _MD_LINK.sub(" ", raw))
+    text = clean_plain(raw, locale=locale, names=names)
     text = cut_sentence(text, ANSWER_MAX) if text else None  # 2.6.1 S7: um limite para as duas respostas
     return (WebAnswer(text, url), "") if text else (None, "clean")
 
@@ -149,17 +147,23 @@ def _cited_source(annotations: list, sources: list[str]) -> str | None:
     return None
 
 
+def _written(note: str) -> str | None:
+    match = _TEXT_URL.search(note)
+    return safe_url(match.group().rstrip(".,;:!?")) if match else None
+
+
+def _same_source(note: str, url: str) -> bool:
+    written = _written(note)
+    return written is not None and cite_key(written) == cite_key(url)
+
+
 def _text_source(raw: str, sources: list[str]) -> str | None:
     """Advisor 2.7: o primeiro endereço escrito no texto, quando a ferramenta não anotou citação. Vale só se é uma
-    fonte da ferramenta (mesmo cite_key: devolve o endereço da ferramenta) ou do mesmo host de uma delas."""
-    match = _TEXT_URL.search(raw)
-    url = safe_url(match.group().rstrip(".,;:!?")) if match else None
-    if url is None:
-        return None
+    fonte da ferramenta (mesmo cite_key) e devolve o endereço da ferramenta; mesmo host com outro caminho não vale
+    (página de terceiro num host aberto)."""
+    url = _written(raw)
     keys = [cite_key(source) for source in sources]
-    if cite_key(url) in keys:
-        return sources[keys.index(cite_key(url))]
-    return url if cite_key(url)[0] in {key[0] for key in keys} else None
+    return sources[keys.index(cite_key(url))] if url is not None and cite_key(url) in keys else None
 
 
 _USAGE_INTS = ("day_n", "session_n", "fact_n")

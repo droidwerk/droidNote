@@ -496,7 +496,7 @@ class ChatService:
             if len(excerpt) > MAX_DOCUMENT_EXCERPT:
                 excerpt = excerpt[: MAX_DOCUMENT_EXCERPT - 1] + "…"
             where = f" · p. {chunk.page}" if chunk.page else ""
-            line = f"[document] {names[chunk.document_id]}{where}\n{excerpt}"
+            line = f"[document] {names[chunk.document_id]}{where}\n{_unmark(excerpt) if live else excerpt}"
             if used + len(line) > limit or (not coverage and len(out.excerpts) >= (8 if live else 6)):
                 break
             used += len(line)
@@ -563,7 +563,7 @@ class ChatService:
 
         def line(window: _Window, tag: str = "") -> str:
             you = " (você)" if window.is_self else ""
-            return f"{tag}[{ago(now - window.first.start_ms)}] {window.speaker or '?'}{you}: {window.text}"
+            return f"{tag}[{ago(now - window.first.start_ms)}] {window.speaker or '?'}{you}: {_unmark(window.text)}"
 
         windows = _windows(tail, label, mine)
         room = max(0, MAX_CITATIONS - len(docs.excerpts))
@@ -972,6 +972,14 @@ def _session_catalog(sessions: list[Session], scoped: bool = False) -> str:
         )
         lines.append(f"- {item.title} ({mode}, {when})")
     return "\n".join(lines)
+
+
+_LIVE_MARKS = re.compile(r"\[\s*agora\s*\]|\(\s*voc[eê]\s*\)|\[-?\d+:\d\d\]", re.IGNORECASE)
+
+
+def _unmark(text: str) -> str:
+    """Estilo live: documento ou fala não traz [AGORA], (você) nem "[-m:ss]" do prompt (não inventa pergunta)."""
+    return _LIVE_MARKS.sub(" ", text)
 
 
 def _fence(text: str) -> str:

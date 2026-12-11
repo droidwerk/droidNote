@@ -1,12 +1,12 @@
 # Privacidade no DroidNote
 
-[English](PRIVACY.md) · Versão 2.6.1 · Atualizado em 8 de dezembro de 2026
+[English](PRIVACY.md) · Versão 2.7 · Atualizado em 11 de dezembro de 2026
 
 O DroidNote roda no seu computador. Esta página diz o que fica nele, o que sai, quando sai e como desligar.
 
 ## O que fica no computador
 
-- Áudio (o arquivo WAV é opcional), transcrição, atas, anotações, tarefas, mapas mentais e comentários do Conselheiro ficam na pasta de dados do DroidNote, neste computador.
+- Áudio (o arquivo WAV é opcional), transcrição, atas, anotações, tarefas, mapas mentais e comentários do Conselheiro ficam na pasta de dados do DroidNote, neste computador. Durante uma gravação, os últimos comentários do Conselheiro também vão para a OpenAI quando você pergunta no Chat (veja abaixo).
 - Quando você dá nome a uma voz, o DroidNote guarda um registro dessa voz para reconhecer a pessoa nas próximas gravações. Esse registro não sai do computador.
 - A chave da OpenAI e o link da agenda, se você usar, ficam neste computador. No Windows, ficam cifrados pelo próprio Windows. Em outros sistemas, ficam na pasta de dados sem essa cifra.
 - Não há conta nem cadastro. A DroidWerk não recebe o conteúdo das suas reuniões nem a sua chave.
@@ -17,7 +17,7 @@ O DroidNote roda no seu computador. Esta página diz o que fica nele, o que sai,
 **Só com o motor OpenAI, que você escolhe e usa com a sua chave.** Vão para a OpenAI, fora do Brasil:
 
 - o áudio, para transcrever, mesmo sem salvar o WAV;
-- trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data, para escrever a ata, conferir tarefas e responder no Chat;
+- trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data, para escrever a ata, conferir tarefas e responder no Chat; durante uma gravação, o Chat também envia os últimos 10 minutos da conversa, com os nomes de quem fala, e os últimos comentários do Conselheiro;
 - as tarefas abertas, com o nome do responsável;
 - as suas anotações e o que você escreve no Chat;
 - o que você junta à conversa ou ao Chat: trechos de documentos, de páginas da web e de vídeos do YouTube, e as imagens;
@@ -26,11 +26,12 @@ O DroidNote roda no seu computador. Esta página diz o que fica nele, o que sai,
 
 **Conselheiro.** Vem desligado e só funciona com o motor OpenAI. Com ele ligado, durante a reunião, também vão para a OpenAI:
 
-- os últimos minutos do texto da conversa (até 4), sem dizer quem falou, o título da reunião e até 3 sugestões que ele já mostrou nesta reunião;
+- os últimos minutos do texto da conversa (até 8), com quem falou mostrado como códigos ([VOCÊ], [P1]...), não como nomes, o título da reunião e até 3 sugestões que ele já mostrou nesta reunião;
+- até 4 trechos (900 caracteres cada) dos documentos desta gravação e dos Chats focados nela, escolhidos pelo assunto, com a mesma máscara; o nome do documento não vai, só um código ([doc1]);
 - até 3 linhas de reuniões anteriores que podem ser do mesmo assunto, inclusive de reuniões gravadas com modelos locais;
 - perguntas que ficaram sem resposta na conversa, inteiras, com o texto das suas instruções do Conselheiro.
 
-Nos dois primeiros itens, nomes do seu cadastro de pessoas são trocados por [nome]. Uma pergunta que cita alguém do cadastro não é enviada. Um nome que não está no cadastro pode ir junto. Linhas com palavras de saúde, religião, política, sindicato ou vida sexual são barradas por uma lista de palavras. A lista não pega tudo.
+Nos três primeiros itens, nomes do seu cadastro de pessoas são trocados por códigos numerados ([P1], [P2]...), e valores em dinheiro e números longos por [valor1], [número1]... O mapa de volta para os nomes e valores reais fica neste computador, para mostrar a sugestão. Uma pergunta que cita alguém do cadastro não é enviada. Um nome que não está no cadastro pode ir junto. Linhas com palavras de saúde, religião, política, sindicato ou vida sexual são barradas por uma lista de palavras. A lista não pega tudo.
 
 **Pesquisar na internet.** Vem desligada. Com ela ligada, a pergunta vai inteira à OpenAI, que pesquisa na internet a partir dela. O DroidNote não sabe se o assunto é interno: nome de empresa, cliente ou projeto pode ir junto.
 

@@ -549,9 +549,9 @@ async def test_b4_status_idle(tmp_path) -> None:
     status = await env.service.status()
     assert set(status) == {"available", "web", "last", "counts", "caps"}
     assert status["available"] == "needs_openai" and status["web"] == "off" and status["last"] is None
-    keys = {"check", "suggest", "outside", "web_session", "web_day", "day"}
+    keys = {"check", "suggest", "addressed", "outside", "web_session", "web_day", "day"}
     assert status["counts"] == dict.fromkeys(keys, 0)
-    assert status["caps"] == {"check": 20, "suggest": 60, "outside": 5, "web_session": 5, "web_day": 20,
+    assert status["caps"] == {"check": 20, "suggest": 60, "addressed": 30, "outside": 5, "web_session": 5, "web_day": 20,
                               "day": 150}
 
 

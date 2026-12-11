@@ -574,7 +574,7 @@ class AdvisorStatusOut(BaseModel):
     available: Literal["ok", "needs_openai", "needs_key", "needs_notice"] = "needs_openai"
     web: Literal["on", "off"] = "off"
     last: AdvisorLastOut | None = None
-    counts: dict[str, int] = Field(default_factory=dict)  # check, suggest, outside, web_session, web_day, day
+    counts: dict[str, int] = Field(default_factory=dict)  # check, suggest, addressed, outside, web_session, web_day, day
     caps: dict[str, int] = Field(default_factory=dict)  # mesmas seis chaves
 
 

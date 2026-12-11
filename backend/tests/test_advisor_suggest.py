@@ -549,7 +549,7 @@ async def test_a62_upgrade_from_260_calls_with_no_other_write(tmp_path) -> None:
 ASKED_YOU = "O orçamento do Power Automate é R$ 12.000 por mês e usa esse fluxo premium, né, Alessa?"
 DOC_TEXT = "Fluxos de Power Automate premium exigem licença por usuário; 300 licenças hoje."
 REPLY = json.dumps({"tipo": "sugestao", "categoria": "resposta",
-                    "texto": "Diga: sim, o premium de R$ [valor1] cobre 300 licenças hoje (fonte: Log de Governança).",
+                    "texto": "Diga: sim, o premium de R$ [valor1] cobre 300 licenças hoje (fonte: [doc1]).",
                     "base": "exigem licença por usuário"})
 
 
@@ -584,12 +584,22 @@ async def test_pendente_block_on_addressed(tmp_path) -> None:
     assert len(env.llm.calls) == 1  # a mesma pergunta nunca custa duas chamadas
 
 
+async def test_addressed_cap_does_not_hold_the_normal_suggestion(tmp_path) -> None:
+    """No teto de perguntas, a pergunta nova não segura a sugestão normal: ela segue pelos relógios de sempre."""
+    env = await _asked(tmp_path)
+    inp = await env.service._input(env.session.id, asked=False)
+    assert (await env.service._addressed(inp)) is not None
+    env.service._addressed_calls = rules.ADDRESSED_CALLS_MAX
+    assert (await env.service._addressed(inp)) is None
+
+
 async def test_prompt_includes_doc_chunks_by_live_terms(tmp_path) -> None:
     env = await _asked(tmp_path)
     await env.service.tick()
     prompt = env.llm.calls[0]["prompt"]
     docs = prompt.split("<documentos>\n")[1].split("\n</documentos>")[0].splitlines()
-    assert docs[0] == "Log de Governança: " + DOC_TEXT  # o trecho do assunto vem primeiro
+    assert docs[0] == "[doc1]: " + DOC_TEXT  # o trecho do assunto vem primeiro; o nome do arquivo não sai
+    assert "Governança" not in prompt
     assert all(len(line) <= 900 + 40 for line in docs) and len(docs) <= advisor_module.SUGGEST_DOCS
     assert len(prompt) <= 24_000
 
@@ -600,9 +610,9 @@ async def test_base_and_number_from_document_accepted_and_unmasked(tmp_path) -> 
     assert comment.text == "Diga: sim, o premium de R$ 12.000 cobre 300 licenças hoje (fonte: Log de Governança)."
     asked = next(s for s in await env.store.list_segments(env.session.id) if s.text == ASKED_YOU)
     assert comment.dedupe_key == f"suggestion:{asked.id}"  # base no documento: o segmento é a pergunta
-    # Sem o documento, o mesmo "300" não tem de onde vir.
+    # Sem o documento, a mesma resposta não tem de onde vir: o [doc1] não foi enviado (e o "300" também não).
     env = await _asked(tmp_path / "nodoc", docs=False)
-    assert await env.service.tick() is None and (await env.service.status())["last"]["code"] == "suggest:ungrounded"
+    assert await env.service.tick() is None and (await env.service.status())["last"]["code"] == "suggest:clean"
     assert "<documentos>" not in env.llm.calls[0]["prompt"]
 
 

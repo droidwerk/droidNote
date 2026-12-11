@@ -158,7 +158,7 @@ export function commentActions(comment: AdvisorComment, where: "main" | "capsule
   return { primary, more };
 }
 
-const COUNT_KEYS = ["check", "suggest", "outside", "web_session", "web_day", "day"] as const;
+const COUNT_KEYS = ["check", "suggest", "addressed", "outside", "web_session", "web_day", "day"] as const;
 const LAST_KINDS = ["outside", "recall", "fact", "suggestion"];
 
 function countsFrom(value: unknown): Record<string, number> {

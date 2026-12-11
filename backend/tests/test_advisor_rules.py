@@ -460,3 +460,9 @@ def test_group_imperative_dropped(text, group) -> None:
                       "base": "quem fecha a pauta da sexta"})
     _got, code = rules.read_suggestion(raw, ["e quem fecha a pauta da sexta afinal"], [], "pt", [])
     assert (code == "suggest:group") is group
+
+
+def test_addressed_full_name_of_another_person_does_not_call_user() -> None:
+    segments = [_seg(0, "Marina Lessa, pode revisar o contrato?", 40_000, 43_000, source="loopback")]
+    assert rules.addressed_to_user(segments, _mine, LESSA, 60_000, ["Marina Lessa"]) is None
+    assert rules.addressed_to_user(segments, _mine, LESSA, 60_000).id == "s0"  # sem cadastro: como antes

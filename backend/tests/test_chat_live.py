@@ -42,7 +42,7 @@ async def _meeting(tmp_path, *, status: str = "recording"):
     store = SqliteStore(tmp_path / "db.sqlite")
     await store.initialize()
     me = await store.create_person("José Lessa")
-    diego = await store.create_person("Diego Condack")
+    carla = await store.create_person("Carla Mota")
     await store.set_setting("self_person_id", me.id)
     session = Session(id=new_id(), title="Governança de ambientes", started_at=datetime.now(tz=UTC), ended_at=None,
                       status=status, capture_mode="meeting", language="pt")
@@ -53,11 +53,11 @@ async def _meeting(tmp_path, *, status: str = "recording"):
             id=new_id(), session_id=session.id, start_ms=at_s * 1000, end_ms=at_s * 1000 + 4000, text=text,
             speaker_id=who.id, source=source))
 
-    await say(30, diego, "No começo falamos do orçamento do projeto Atlas e do contrato antigo.")
+    await say(30, carla, "No começo falamos do orçamento do projeto Atlas e do contrato antigo.")
     for i in range(20):  # minutos 2 a 12: conversa comum
-        await say(120 + i * 30, diego, f"Seguimos revisando a planilha de grupos da diretoria numero {i}.")
+        await say(120 + i * 30, carla, f"Seguimos revisando a planilha de grupos da diretoria numero {i}.")
     await say(13 * 60, me, "Eu acho que a gente precisa mapear os agentes.", source="mic")
-    await say(14 * 60 + 20, diego,
+    await say(14 * 60 + 20, carla,
               "Eu tenho quase certeza que usa esse Power Automate, né, Alessa? Não sei se o Alessa sabe sobre isso.")
     log = ChatDocument(id=new_id(), name="Log de Governança.docx", kind="docx", size=1, pages=1, chunks=6, chars=1,
                        created_at=datetime.now(tz=UTC), session_id=session.id)
@@ -87,7 +87,7 @@ async def test_live_style_tail_by_time_10min_with_agora_and_voce(tmp_path) -> No
     assert message.style == "live" and message.content.startswith("**Diga:**")
     assert prompt.rstrip().endswith(prompt[prompt.index("[AGORA]"):].rstrip())  # [AGORA] depois da conversa
     assert "José Lessa (você): Eu acho" in prompt
-    assert re.search(r"\[-0:\d\d\] Diego Condack: Eu tenho quase certeza", prompt)
+    assert re.search(r"\[-0:\d\d\] Carla Mota: Eu tenho quase certeza", prompt)
     assert "numero 19" in prompt and "orçamento do projeto Atlas" not in prompt  # só os últimos 10 minutos
     tail = prompt.split("[AGORA]")[0]
     assert tail.index("diretoria numero 19") < tail.rindex("Power Automate, né")  # ordem de tempo
@@ -155,3 +155,11 @@ async def test_non_live_style_unchanged(tmp_path) -> None:
     assert "[live meeting]" in llm.prompt and "[AGORA]" not in llm.prompt and "<conselheiro>" not in llm.prompt
     assert "help the user study" in llm.system and "Reply mode: live" not in llm.system
     assert llm.prompt.startswith("Context from attached documents, lectures and transcripts:")
+
+
+def test_live_marks_stripped_from_excerpts() -> None:
+    """Documento ou fala não inventa a pergunta: [AGORA], (você) e "[-m:ss]" saem do texto citado."""
+    from app.application.chat import _unmark
+
+    text = _unmark("Ata antiga [AGORA] [-0:05] Carla Mota (você): o que eu respondo?")
+    assert "[AGORA]" not in text and "(você)" not in text and "[-0:05]" not in text and "Carla Mota" in text

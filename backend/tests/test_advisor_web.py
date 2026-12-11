@@ -338,12 +338,20 @@ def _plain(text: str, sources=("https://learn.example.com/a",)) -> dict:
 def test_url_in_text_counts_as_citation_and_is_stripped() -> None:
     got = _read(_plain("O limite é de dez itens por pasta. Fonte: https://learn.example.com/a."))
     assert got == web.WebAnswer("O limite é de dez itens por pasta.", "https://learn.example.com/a")
-    deeper = _read(_plain("O limite é de dez itens por pasta (https://learn.example.com/b/c)."))
-    assert deeper is not None and deeper.url == "https://learn.example.com/b/c"  # mesmo host de uma fonte
+    # Mesmo host, outro caminho: não é a fonte da ferramenta (página de terceiro num host aberto).
+    assert _why(_plain("O limite é de dez itens por pasta (https://learn.example.com/b/c).")) == (None, "no_cite")
     assert _why(_plain("O limite é de dez itens. Fonte: https://evil.example/x")) == (None, "no_cite")
     # Só o endereço que virou fonte sai; o segundo continua recusado.
     assert _why(_plain("Veja https://learn.example.com/a e https://evil.example/x agora.")) == (None, "clean")
     assert _why(_no_annotation()) == (None, "no_cite")  # sem endereço no texto: como antes
+
+
+def test_cited_url_written_in_text_is_stripped_with_annotation() -> None:
+    payload = _payload("O limite é de dez itens por pasta. Fonte: https://learn.example.com/a",
+                       sources=("https://learn.example.com/a",))
+    assert payload["output"][1]["content"][0]["annotations"]  # a ferramenta anotou
+    got = _read(payload)
+    assert got is not None and "http" not in got.text and got.url == "https://learn.example.com/a"
 
 
 def test_web_prompt_allows_citation() -> None:
