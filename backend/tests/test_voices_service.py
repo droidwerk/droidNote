@@ -8,7 +8,7 @@ from httpx import AsyncClient
 
 from app.application.bus import EventBus
 from app.application.summarize import render_transcript, voice_label
-from app.application.voices import LiveVoices, VoiceService, _split_named, summarize_voices
+from app.application.voices import LiveVoices, VoiceService, _keep_voices, _split_named, summarize_voices
 from app.infrastructure.voice.tracker import SpeakerTracker
 from app.domain.models import Session, TranscriptSegment
 from app.infrastructure.persistence.sqlite import SqliteStore, new_id
@@ -470,6 +470,21 @@ async def test_auto_matched_short_voice_is_not_folded_into_another_person(
     await _auto_name(store, session_id, others, tiny=jose.id)
     refined = await service.refine(session_id, final=final)
     assert refined[1].speaker_cluster == "v3"  # a pessoa é refeita pela impressão; a chave não some
+
+
+@pytest.mark.parametrize("holder", ["", "v1"])
+def test_auto_matched_short_voice_is_not_folded_into_a_group_with_no_person(holder) -> None:
+    """3 s de v3 reconhecida como José, absorvida por um grupo sem chave ou com
+    chave sem nome: a chave v3 volta, não some no grupo sem pessoa."""
+    by_id = {
+        "a": TranscriptSegment(id="a", session_id="s", start_ms=0, end_ms=30_000, text="", speaker_cluster=holder or None),
+        "b": TranscriptSegment(id="b", session_id="s", start_ms=30_000, end_ms=33_000, text="", speaker_cluster="v3"),
+    }
+    group_of = {"a": 0, "b": 0}
+    key_of = {0: holder} if holder else {}
+    units = np.eye(2, dtype=np.float32)  # vozes diferentes: sem fusão por parecença
+    _keep_voices(units, ["a", "b"], group_of, key_of, by_id, {"v3": "jose"}, {}, final=True, now_ms=33_000)
+    assert group_of["b"] != 0 and key_of[group_of["b"]] == "v3"
 
 
 @pytest.mark.asyncio
