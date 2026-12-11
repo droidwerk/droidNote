@@ -56,6 +56,7 @@ class StreamLlm:
         elif "<conversa>" in prompt:
             kind = "suggest"
             last = prompt.split("<conversa>\n")[1].split("\n</conversa>")[0].splitlines()[-1]
+            last = last.split(": ", 1)[1]  # 2.7: a linha vem como "[-m:ss] [Pn]: fala"
             words = last.split()
             answer = json.dumps({"tipo": "sugestao", "categoria": "proximo_passo",
                                  "texto": "Vale fechar " + " ".join(words[1:]) + ".", "base": last})
@@ -161,7 +162,7 @@ async def _run(env, *, pauses=()):
 def _assert_pacing(rows) -> None:
     kinds = [c.kind for c in rows]
     assert len(rows) <= 37
-    for kind, cap in {"time": 1, "task": 2, "fact": 3, "outside": 5, "suggestion": 6}.items():
+    for kind, cap in {"time": 1, "task": 2, "fact": 3, "outside": 5, "suggestion": 20}.items():  # 2.7: 3 min
         assert kinds.count(kind) <= cap, kind
     assert kinds.count("recall") > 6  # recall e question não têm conta própria
     timed = sorted(c.at_ms for c in rows if c.kind != "time")
@@ -194,7 +195,9 @@ def _assert_once_per_prompt(env) -> None:
     """A fala mandada à checagem e o registro recusado estão em um prompt só (B-40)."""
     lines = [c["prompt"].split("<fala>\n")[1].split("\n</fala>")[0] for c in env.llm.calls if c["kind"] == "check"]
     assert len(lines) == len(set(lines))
-    assert sum("ZZREFUSE" in c["prompt"] for c in env.llm.calls) == 1
+    # 2.7: com a sugestão a cada 3 min o registro recusado pode nem chegar à vez; nunca duas (A-10 e A-14 provam o
+    # recusado sozinho).
+    assert sum("ZZREFUSE" in c["prompt"] for c in env.llm.calls) <= 1
 
 
 async def test_a29_a30_b28_sixty_minutes(tmp_path, monkeypatch) -> None:

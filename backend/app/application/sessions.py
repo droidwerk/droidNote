@@ -164,7 +164,8 @@ _STOPWORDS = frozenset(
     eu tu ele ela nos vos eles elas me mim te voce voces lhe meu minha meus minhas seu sua seus suas
     nosso nossa foi foram era eram sou ser estar esta estao estava tem ter tinha ha havia vai vou fazer
     faca faz fiz quero queria gostaria preciso pode poderia sobre entre ate desde apos depois antes
-    estou estamos esteve estive referindo refiro falando falar
+    estou estamos esteve estive referindo refiro falando falar falo digo respondo responder devo posso
+    contribuir perguntou jogou bola
     ajude ajuda ajudar explique explica explicar resuma resumir resumo liste listar lista diga dizer
     mostre mostrar estudar partir falas fala aqui ali agora entao tambem so apenas cada outro outra
     conversa conversas reuniao reunioes aula aulas video videos chamada chamadas gravacao transcricao

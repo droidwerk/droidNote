@@ -39,19 +39,40 @@ def _due(**kw) -> bool:
     return rules.suggest_due(**{**base, **kw})
 
 
-def test_a18_suggest_due() -> None:
-    assert _due()
-    assert not rules.suggest_due(now_ms=4 * MIN - 1, words=500, calls=0)
-    assert rules.suggest_due(now_ms=4 * MIN, words=500, calls=0)
-    assert not _due(words=619, last_try_words=500)  # 119 palavras novas
-    assert _due(words=620, last_try_words=500)
-    assert not _due(last_try_ms=30 * MIN - 299_000)  # 4 min 59 s depois de uma tentativa
-    assert _due(last_try_ms=30 * MIN - 300_000)
-    assert not _due(last_shown_ms=30 * MIN - 599_000)  # 9 min 59 s depois de uma mostrada
-    assert _due(last_shown_ms=30 * MIN - 600_000)
-    assert not _due(calls=12) and _due(calls=11)
-    assert not _due(picked=True)  # outra regra falou neste tique
-    assert rules.SUGGEST_CALLS_MAX == 12 and not hasattr(rules, "SUGGEST_SHOWN_MAX")
+@pytest.mark.parametrize(("kw", "due"), [
+    ({}, True),
+    ({"words": 559, "last_try_words": 500}, False),  # 59 palavras novas: quieto não custa nada
+    ({"words": 560, "last_try_words": 500}, True),
+    ({"last_try_ms": 30 * MIN - 89_999}, False),  # 1 min 29 s depois de uma tentativa
+    ({"last_try_ms": 30 * MIN - 90_000}, True),
+    ({"last_shown_ms": 30 * MIN - 179_999}, False),  # quase 3 min depois de uma mostrada
+    ({"last_shown_ms": 30 * MIN - 180_000}, True),
+    ({"calls": 60}, False),
+    ({"calls": 59}, True),
+    ({"picked": True}, False),  # outra regra falou neste tique
+])
+def test_suggest_due_new_cadence(kw, due) -> None:
+    """Advisor 2.7 (CEO 2026-12-11): ~90 s, 60 palavras novas, 3 min depois de mostrada, 60 por gravação."""
+    assert _due(**kw) is due
+
+
+def test_suggest_due_first_and_quiet() -> None:
+    assert not rules.suggest_due(now_ms=90_000 - 1, words=500, calls=0)
+    assert rules.suggest_due(now_ms=90_000, words=500, calls=0)
+    # Dois minutos com menos de 60 palavras novas: nenhuma chamada.
+    assert not any(_due(now_ms=30 * MIN + t, words=559, last_try_ms=30 * MIN - 90_000, last_try_words=500)
+                   for t in range(0, 120_001, 10_000))
+    assert rules.SUGGEST_CALLS_MAX == 60 and not hasattr(rules, "SUGGEST_SHOWN_MAX")
+
+
+def test_suggest_due_addressed_bypass_and_30s_floor() -> None:
+    """Pergunta para quem usa o app: fura começo, intervalo e espera depois de mostrada; piso de 30 s, teto 30."""
+    fresh = {"now_ms": 60_000, "words": 10, "calls": 60, "last_try_ms": 30_000, "last_try_words": 10,
+             "last_shown_ms": 50_000, "addressed": True}
+    assert rules.suggest_due(**fresh)
+    assert not rules.suggest_due(**{**fresh, "last_try_ms": 30_001})  # 29,999 s depois da última
+    assert not rules.suggest_due(**{**fresh, "addressed_calls": rules.ADDRESSED_CALLS_MAX})
+    assert not rules.suggest_due(**{**fresh, "picked": True})
 
 
 # ------------------------------------------------------------------------- A-20
@@ -160,7 +181,7 @@ async def test_v5a_good_suggestion_and_base_segment(tmp_path, caplog) -> None:
     got, base, code = await env.service._suggest(env.session.id, inp)
     assert code == "suggest:ok" and got.category == "risco" and base.text.startswith("O lote 12")
     [call] = env.llm.calls
-    assert call["max_tokens"] == advisor_module.SUGGEST_MAX_TOKENS and "no máximo 40 palavras" in call["system"]
+    assert call["max_tokens"] == advisor_module.SUGGEST_MAX_TOKENS and "no máximo 60 palavras" in call["system"]
     assert env.service._suggest_calls == 1 and (await env.service.status())["counts"]["day"] == 1
     [row] = [r.getMessage() for r in caplog.records if "path=suggest" in r.getMessage()]
     assert re.fullmatch(rf"advisor call session={env.session.id} kind=suggestion path=suggest "
@@ -173,10 +194,15 @@ async def test_a23_captured_suggestion_prompt(tmp_path) -> None:
     prompt = env.llm.calls[0]["prompt"]
     for absent in ("ZZMIC", "ZZSYS", "Marina", "Prado", "sindicato", "ZZPREF", "Preferências", "v1", "v9"):
         assert absent not in prompt, absent
-    assert "[nome] abriu" in prompt and "R$ [valor] e o seguro R$ [valor]" in prompt
+    # 2.7: máscara com índice (volta ao original só no PC); quem fala é [Pn] com o tempo relativo.
+    assert re.search(r"\[P\d\] abriu", prompt) and "R$ [valor1] e o seguro R$ [valor2]" in prompt
     assert "<titulo>\nZZ-TITLE-MARK\n</titulo>" in prompt
     conversa = prompt.split("<conversa>\n")[1].split("\n</conversa>")[0]
-    assert len(conversa) <= 6000 and FILLER + " 0." not in conversa  # fora dos 4 minutos
+    assert len(conversa) <= 9000 and len(prompt) <= 24_000
+    assert all(re.match(r"\[-\d+:\d\d\] \[(P\d|VOCÊ)\]: ", line) for line in conversa.splitlines())
+    assert conversa.splitlines()[-1].startswith("[-0:")  # a última fala é de segundos atrás
+    assert "<documentos>" not in prompt  # gravação sem documento: sem o bloco
+    assert "<pendente_para_voce>\n\n</pendente_para_voce>" in prompt
 
 
 async def test_a19_silence_and_next_attempt(tmp_path) -> None:
@@ -515,3 +541,105 @@ async def test_a62_upgrade_from_260_calls_with_no_other_write(tmp_path) -> None:
         assert len(env.llm.calls) == 1
         after = settings(store)
         assert {k: v for k, v in after.items() if k != "advisor_usage"} == before
+
+
+# ================================================ Advisor 2.7, fase 2: pergunta para quem usa o app, documentos,
+# máscara com índice. Store real, modelo falso, nenhuma rede.
+
+ASKED_YOU = "O orçamento do Power Automate é R$ 12.000 por mês e usa esse fluxo premium, né, Alessa?"
+DOC_TEXT = "Fluxos de Power Automate premium exigem licença por usuário; 300 licenças hoje."
+REPLY = json.dumps({"tipo": "sugestao", "categoria": "resposta",
+                    "texto": "Diga: sim, o premium de R$ [valor1] cobre 300 licenças hoje (fonte: Log de Governança).",
+                    "base": "exigem licença por usuário"})
+
+
+async def _asked(tmp_path, answers=(REPLY,), docs=True):
+    lines = (("Bom dia, vamos começar pela revisão dos fluxos.", 2_000, 6_000, "loopback"),
+             (ASKED_YOU, 50_000, 56_000, "loopback"))
+    env = await out._setup(tmp_path, answers=answers, lines=lines)
+    me = await env.store.create_person("José Lessa")
+    await env.store.set_setting("self_person_id", me.id)
+    if docs:
+        from app.domain.models import ChatDocument, DocumentChunk
+
+        log = ChatDocument(id=new_id(), name="Log de Governança.docx", kind="docx", size=1, pages=1, chunks=2, chars=1,
+                           created_at=datetime.now(tz=UTC), session_id=env.session.id)
+        await env.store.save_document(log, [DocumentChunk(log.id, 0, "Introdução e histórico de versões."),
+                                            DocumentChunk(log.id, 1, DOC_TEXT)])
+    return env
+
+
+async def test_pendente_block_on_addressed(tmp_path) -> None:
+    """A pergunta para a pessoa sai no primeiro tique (antes do 1 min 30 s, logo depois de uma mostrada)."""
+    env = await _asked(tmp_path)
+    env.service._suggest_shown_ms, env.service._suggest_tried_ms = 0, 26_000  # 30 s antes do fim da pergunta
+    comment = await env.service.tick()
+    [call] = env.llm.calls
+    pending = call["prompt"].split("<pendente_para_voce>\n")[1].split("\n</pendente_para_voce>")[0]
+    assert re.fullmatch(r"\[-0:0\d\] \[P\d\]: O orçamento do Power Automate é R\$ \[valor1\] .*né, \[VOCÊ\]\?", pending)
+    assert "12.000" not in call["prompt"] and "essa?" not in call["prompt"] and "José" not in call["prompt"]
+    assert comment is not None and comment.kind == "suggestion"
+    assert env.service._addressed_calls == 1 and env.service._suggest_calls == 0
+    await env.service.tick()
+    assert len(env.llm.calls) == 1  # a mesma pergunta nunca custa duas chamadas
+
+
+async def test_prompt_includes_doc_chunks_by_live_terms(tmp_path) -> None:
+    env = await _asked(tmp_path)
+    await env.service.tick()
+    prompt = env.llm.calls[0]["prompt"]
+    docs = prompt.split("<documentos>\n")[1].split("\n</documentos>")[0].splitlines()
+    assert docs[0] == "Log de Governança: " + DOC_TEXT  # o trecho do assunto vem primeiro
+    assert all(len(line) <= 900 + 40 for line in docs) and len(docs) <= advisor_module.SUGGEST_DOCS
+    assert len(prompt) <= 24_000
+
+
+async def test_base_and_number_from_document_accepted_and_unmasked(tmp_path) -> None:
+    env = await _asked(tmp_path)
+    comment = await env.service.tick()
+    assert comment.text == "Diga: sim, o premium de R$ 12.000 cobre 300 licenças hoje (fonte: Log de Governança)."
+    asked = next(s for s in await env.store.list_segments(env.session.id) if s.text == ASKED_YOU)
+    assert comment.dedupe_key == f"suggestion:{asked.id}"  # base no documento: o segmento é a pergunta
+    # Sem o documento, o mesmo "300" não tem de onde vir.
+    env = await _asked(tmp_path / "nodoc", docs=False)
+    assert await env.service.tick() is None and (await env.service.status())["last"]["code"] == "suggest:ungrounded"
+    assert "<documentos>" not in env.llm.calls[0]["prompt"]
+
+
+async def test_addressed_question_not_shown_as_template(tmp_path) -> None:
+    env = await _asked(tmp_path, answers=('{"tipo": "silencio"}',))
+    for _ in range(8):  # 80 s: a regra fixa da pergunta (40 s) teria disparado
+        await env.service.tick()
+        env.clock.t += 10
+    assert [c.kind for c in await env.store.list_advisor_comments(env.session.id)] == []
+
+
+async def test_addressed_retry_after_chat_busy_up_to_3_ticks(tmp_path) -> None:
+    env = await _asked(tmp_path)
+    env.chat.active = 1
+    for _ in range(2):
+        await env.service.tick()
+        env.clock.t += 10
+    env.chat.active = 0
+    assert (await env.service.tick()) is not None and len(env.llm.calls) == 1
+    env = await _asked(tmp_path / "gave_up")
+    env.chat.active = 1
+    for _ in range(advisor_module.ADDRESSED_SKIPS_MAX):
+        await env.service.tick()
+        env.clock.t += 10
+    env.chat.active = 0
+    await env.service.tick()
+    assert env.llm.calls == []  # desistiu depois de 3 tiques pulados
+
+
+async def test_addressed_reasoning_low_only_on_openai_router(tmp_path) -> None:
+    env = await _asked(tmp_path)
+    env.llm.is_cloud = True
+    await env.service.tick()
+    [call] = env.llm.calls
+    assert call["reasoning"] == "low" and call["max_tokens"] == advisor_module.ADDRESSED_MAX_TOKENS
+    env = await _asked(tmp_path / "plain")
+    env.service._suggest_tried_ms = 0
+    env.service._addressed_tried.add("x")
+    await env.service.tick()
+    assert env.llm.calls[0]["reasoning"] is None  # motor sem is_cloud: nada novo vai

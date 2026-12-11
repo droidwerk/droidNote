@@ -151,7 +151,7 @@ def test_a23_shown_rechecked_and_bounded() -> None:
 
 def test_a23_system_formats() -> None:
     system = prompts.advisor_suggest_system("pt", "warm")
-    assert prompts.ADVISOR_SUGGEST_VERSION == 1 and "no máximo 40 palavras" in system
+    assert prompts.ADVISOR_SUGGEST_VERSION == 2 and "no máximo 60 palavras" in system
     assert '{"tipo": "silencio" ou "sugestao"' in system and "Tom: cordial." in system
 
 

@@ -19,6 +19,11 @@ import {
   dropComments,
   focusAfterDelete,
   kindMeta,
+  liveAskBody,
+  liveChatKey,
+  QUICK_ASKS,
+  readLiveChat,
+  saveLiveChat,
   mergeComments,
   modeFrom,
   noticeKey,
@@ -638,4 +643,23 @@ test("F-66 evento do WS: o que cada um pede à tela ao vivo", () => {
   // removed tira; outro tipo é ignorado
   assert.deepEqual(advisorEventEffect({ type: "advisor", session_id: "s1", removed: ["c1", 3] }).removed, ["c1"]);
   assert.equal(advisorEventEffect({ type: "hello" }).ignore, true);
+});
+
+test("2.7 live ask: style live, one chat per recording, still 4 quick asks", () => {
+  assert.deepEqual([...QUICK_ASKS], ["sofar", "decided", "missed", "suggest"]);
+  assert.equal(liveAskBody("o que eu falo agora?", null, "s1", "pt").style, "live");
+  const items = new Map();
+  const storage = { getItem: (k) => items.get(k) ?? null, setItem: (k, v) => items.set(k, v) };
+  assert.equal(readLiveChat(storage, "s1"), null);
+  saveLiveChat(storage, "s1", "chat-a");
+  // Bolha fechada e aberta de novo (remount): a mesma conversa.
+  assert.equal(liveAskBody("e agora?", readLiveChat(storage, "s1"), "s1", "pt").chat_id, "chat-a");
+  assert.equal(readLiveChat(storage, "s2"), null);
+  assert.equal(liveChatKey("s1"), "liveask:s1");
+  assert.equal(readLiveChat(undefined, "s1"), null);
+  const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("full"); } };
+  assert.equal(readLiveChat(broken, "s1"), null);
+  saveLiveChat(broken, "s1", "x");
+  assert.equal(CATALOGS.pt.mini.askLabel_suggest, "O que eu falo agora?");
+  for (const lang of LANGS) assert.ok(CATALOGS[lang].mini.askLabel_suggest.endsWith("?"), lang);
 });

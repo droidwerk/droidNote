@@ -853,7 +853,7 @@ class ChatAskIn(BaseModel):
     # da transcrição. Vem do cliente para não depender de settings desatualizado.
     ui_language: str | None = None
     # Modo da resposta: normal, rápido (curto e com menos contexto), estudar, resolver (problema técnico).
-    style: Literal["normal", "fast", "study", "solve"] = "normal"
+    style: Literal["normal", "fast", "study", "solve", "live"] = "normal"
     # Só o que foi gravado e anexado: sem conhecimento geral quando as fontes não cobrem.
     grounded: bool = False
     # Modo resolver: para qual agente de código o prompt pronto é escrito.

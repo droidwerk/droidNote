@@ -324,3 +324,34 @@ def test_c65_good_fixture_is_not_mutated() -> None:
     before = copy.deepcopy(GOOD)
     _read(GOOD)
     assert GOOD == before
+
+
+# ------------------------------------------------------------------------- advisor 2.7: fonte escrita no texto
+
+
+def _plain(text: str, sources=("https://learn.example.com/a",)) -> dict:
+    payload = _payload(text, sources=sources)
+    payload["output"][1]["content"][0]["annotations"] = []
+    return payload
+
+
+def test_url_in_text_counts_as_citation_and_is_stripped() -> None:
+    got = _read(_plain("O limite é de dez itens por pasta. Fonte: https://learn.example.com/a."))
+    assert got == web.WebAnswer("O limite é de dez itens por pasta.", "https://learn.example.com/a")
+    deeper = _read(_plain("O limite é de dez itens por pasta (https://learn.example.com/b/c)."))
+    assert deeper is not None and deeper.url == "https://learn.example.com/b/c"  # mesmo host de uma fonte
+    assert _why(_plain("O limite é de dez itens. Fonte: https://evil.example/x")) == (None, "no_cite")
+    # Só o endereço que virou fonte sai; o segundo continua recusado.
+    assert _why(_plain("Veja https://learn.example.com/a e https://evil.example/x agora.")) == (None, "clean")
+    assert _why(_no_annotation()) == (None, "no_cite")  # sem endereço no texto: como antes
+
+
+def test_web_prompt_allows_citation() -> None:
+    assert "Cite a fonte da web que usou." in ADVISOR_WEB_SYSTEM and "Não escreva links" not in ADVISOR_WEB_SYSTEM
+
+
+def test_outbound_gate_unchanged() -> None:
+    from app.application.advisor_rules import outbound_question
+
+    assert outbound_question("o que você acha do prazo do contrato novo?", lang="pt", names=[]) is None
+    assert outbound_question("qual é o limite de itens por pasta no Gmail?", lang="pt", names=[]) is not None

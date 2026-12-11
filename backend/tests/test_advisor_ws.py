@@ -132,7 +132,7 @@ async def test_b2_hello_status_and_full_text(app) -> None:
     assert set(status) == STATUS_KEYS and "available" not in hello["advisor"]
     assert status["available"] == "needs_openai" and status["last"] is None
     assert set(status["counts"]) == SIX and set(status["caps"]) == SIX
-    assert status["caps"] == {"check": 20, "suggest": 12, "outside": 5, "web_session": 5, "web_day": 20, "day": 150}
+    assert status["caps"] == {"check": 20, "suggest": 60, "outside": 5, "web_session": 5, "web_day": 20, "day": 150}
     assert set(hello) - {"advisor"} == HELLO_KEYS
 
     store = container.store

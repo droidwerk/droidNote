@@ -250,3 +250,61 @@ async def test_session_material_feeds_minutes_and_chat(client, app) -> None:
     # Apagar a sessao leva o material junto.
     await store.delete_session(session.id)
     assert await store.list_documents(session_id=session.id) == []
+
+
+# ------------------------------------------------------------------------- advisor 2.7: trechos pelo assunto da fala
+
+
+def _said(*texts: str):
+    from app.domain.models import TranscriptSegment
+
+    return [TranscriptSegment(id=f"s{i}", session_id="S", start_ms=i, end_ms=i, text=text) for i, text in enumerate(texts)]
+
+
+def test_live_terms_drops_new_stopwords() -> None:
+    from app.application.documents_pick import live_terms
+
+    terms = live_terms(_said("o que eu falo agora? o que eu respondo? devo contribuir aqui, ele jogou a bola",
+                             "O Power Automate premium usa o Power Automate central", "licenças licenças 300"))
+    words = terms.split(" OR ")
+    assert words[:2] == ["power*", "automate*"]  # nome próprio conta dobrado e repete
+    assert "licenca*" in words and "premium*" in words and "central*" in words
+    for junk in ("falo*", "respondo*", "devo*", "contribuir*", "jogou*", "bola*", "agora*"):
+        assert junk not in words, junk
+    assert live_terms(_said("o que eu falo agora?")) == ""
+
+
+async def _two_docs(tmp_path):
+    from datetime import UTC, datetime
+
+    from app.domain.models import ChatDocument, DocumentChunk
+    from app.infrastructure.persistence.sqlite import new_id
+
+    store = await _store(tmp_path)
+    ids = []
+    for name, texts in (("log.docx", ["Introdução do log.", "Seção de grupos.", "Power Automate premium: 300 licenças."]),
+                        ("tutorial.docx", ["Tutorial de login.", "Power Automate: como criar um fluxo."])):
+        doc = ChatDocument(id=new_id(), name=name, kind="docx", size=1, pages=1, chunks=len(texts), chars=1,
+                           created_at=datetime.now(tz=UTC))
+        await store.save_document(doc, [DocumentChunk(doc.id, n, text) for n, text in enumerate(texts)])
+        ids.append(doc.id)
+    return store, ids
+
+
+async def test_pick_chunks_ranks_across_docs(tmp_path) -> None:
+    from app.application.documents_pick import pick_chunks
+
+    store, ids = await _two_docs(tmp_path)
+    chunks = await pick_chunks(store, ids, "power* OR automate* OR premium*", 8)
+    assert [(c.document_id, c.ord) for c in chunks][:2] == [(ids[0], 2), (ids[1], 1)]
+    assert all(c.ord != 0 for c in chunks)  # o começo do documento não entra quando há acerto
+
+
+async def test_pick_chunks_first_chunk_only_when_zero_hits(tmp_path) -> None:
+    from app.application.documents_pick import pick_chunks
+
+    store, ids = await _two_docs(tmp_path)
+    for query in ("", "inexistente*"):
+        chunks = await pick_chunks(store, ids, query, 8)
+        assert [(c.document_id, c.ord) for c in chunks] == [(ids[0], 0), (ids[1], 0)]
+    assert await pick_chunks(store, [], "power*", 8) == []

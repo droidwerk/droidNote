@@ -29,6 +29,9 @@ URL_MAX = 500
 HOST_MAX = 60
 
 _MD_LINK = re.compile(r"\(?\[[^\]]*\]\(https?://[^)]*\)\)?")
+# 2.7: o prompt pede "cite a fonte"; sem anotação, o primeiro endereço do texto vale, e sai do texto mostrado.
+_TEXT_URL = re.compile(r"https?://[^\s)\]>\"'<]+")
+_URL_NOTE = re.compile(r"\(?\s*(?:(?:fonte|source|fuente|quelle|fonti)\s*:?\s*)?https?://[^\s)\]>\"'<]+\)?", re.IGNORECASE)
 _HOST = re.compile(r"[a-z0-9.-]+")
 _LAST_LABEL = re.compile(r"[a-z]{2,}")
 _SAFE = "/%:@!$&'*+,;=?-._~"  # quote codifica o resto, inclusive ( ) [ ] < >
@@ -116,6 +119,10 @@ def read_answer_why(payload: object, *, locale: str, names: Sequence[str]) -> tu
     annotations = [a for part in parts if isinstance(part.get("annotations"), list) for a in part["annotations"]]
     url = _cited_source(annotations, sources)
     if url is None:
+        url = _text_source(raw, sources)
+        # Só o endereço que virou a fonte sai do texto; outro endereço no texto continua recusado (clean_plain).
+        raw = _URL_NOTE.sub(" ", raw, count=1) if url else raw
+    if url is None:
         return None, "no_cite"
     # Antes do clean_plain: ele troca "_" por espaço e o sentinela some.
     if SENTINEL in raw:
@@ -140,6 +147,19 @@ def _cited_source(annotations: list, sources: list[str]) -> str | None:
         if cite_key(cited) in keys:
             return sources[keys.index(cite_key(cited))]
     return None
+
+
+def _text_source(raw: str, sources: list[str]) -> str | None:
+    """Advisor 2.7: o primeiro endereço escrito no texto, quando a ferramenta não anotou citação. Vale só se é uma
+    fonte da ferramenta (mesmo cite_key: devolve o endereço da ferramenta) ou do mesmo host de uma delas."""
+    match = _TEXT_URL.search(raw)
+    url = safe_url(match.group().rstrip(".,;:!?")) if match else None
+    if url is None:
+        return None
+    keys = [cite_key(source) for source in sources]
+    if cite_key(url) in keys:
+        return sources[keys.index(cite_key(url))]
+    return url if cite_key(url)[0] in {key[0] for key in keys} else None
 
 
 _USAGE_INTS = ("day_n", "session_n", "fact_n")
