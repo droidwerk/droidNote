@@ -546,10 +546,10 @@ async def test_a62_upgrade_from_260_calls_with_no_other_write(tmp_path) -> None:
 # ================================================ Advisor 2.7, fase 2: pergunta para quem usa o app, documentos,
 # máscara com índice. Store real, modelo falso, nenhuma rede.
 
-ASKED_YOU = "O orçamento do Power Automate é R$ 12.000 por mês e usa esse fluxo premium, né, Alessa?"
-DOC_TEXT = "Fluxos de Power Automate premium exigem licença por usuário; 300 licenças hoje."
+ASKED_YOU = "O orçamento do Nimbo Flow é R$ 9.400 por mês e usa esse fluxo premium, né, Atessa?"
+DOC_TEXT = "Fluxos do Nimbo Flow premium exigem licença por usuário; 250 licenças hoje."
 REPLY = json.dumps({"tipo": "sugestao", "categoria": "resposta",
-                    "texto": "Diga: sim, o premium de R$ [valor1] cobre 300 licenças hoje (fonte: [doc1]).",
+                    "texto": "Diga: sim, o premium de R$ [valor1] cobre 250 licenças hoje (fonte: [doc1]).",
                     "base": "exigem licença por usuário"})
 
 
@@ -557,12 +557,12 @@ async def _asked(tmp_path, answers=(REPLY,), docs=True):
     lines = (("Bom dia, vamos começar pela revisão dos fluxos.", 2_000, 6_000, "loopback"),
              (ASKED_YOU, 50_000, 56_000, "loopback"))
     env = await out._setup(tmp_path, answers=answers, lines=lines)
-    me = await env.store.create_person("José Lessa")
+    me = await env.store.create_person("Raul Tessa")
     await env.store.set_setting("self_person_id", me.id)
     if docs:
         from app.domain.models import ChatDocument, DocumentChunk
 
-        log = ChatDocument(id=new_id(), name="Log de Governança.docx", kind="docx", size=1, pages=1, chunks=2, chars=1,
+        log = ChatDocument(id=new_id(), name="Manual Interno.docx", kind="docx", size=1, pages=1, chunks=2, chars=1,
                            created_at=datetime.now(tz=UTC), session_id=env.session.id)
         await env.store.save_document(log, [DocumentChunk(log.id, 0, "Introdução e histórico de versões."),
                                             DocumentChunk(log.id, 1, DOC_TEXT)])
@@ -576,8 +576,8 @@ async def test_pendente_block_on_addressed(tmp_path) -> None:
     comment = await env.service.tick()
     [call] = env.llm.calls
     pending = call["prompt"].split("<pendente_para_voce>\n")[1].split("\n</pendente_para_voce>")[0]
-    assert re.fullmatch(r"\[-0:0\d\] \[P\d\]: O orçamento do Power Automate é R\$ \[valor1\] .*né, \[VOCÊ\]\?", pending)
-    assert "12.000" not in call["prompt"] and "essa?" not in call["prompt"] and "José" not in call["prompt"]
+    assert re.fullmatch(r"\[-0:0\d\] \[P\d\]: O orçamento do Nimbo Flow é R\$ \[valor1\] .*né, \[VOCÊ\]\?", pending)
+    assert "9.400" not in call["prompt"] and "essa?" not in call["prompt"] and "Raul" not in call["prompt"]
     assert comment is not None and comment.kind == "suggestion"
     assert env.service._addressed_calls == 1 and env.service._suggest_calls == 0
     await env.service.tick()
@@ -599,7 +599,7 @@ async def test_prompt_includes_doc_chunks_by_live_terms(tmp_path) -> None:
     prompt = env.llm.calls[0]["prompt"]
     docs = prompt.split("<documentos>\n")[1].split("\n</documentos>")[0].splitlines()
     assert docs[0] == "[doc1]: " + DOC_TEXT  # o trecho do assunto vem primeiro; o nome do arquivo não sai
-    assert "Governança" not in prompt
+    assert "Manual Interno" not in prompt
     assert all(len(line) <= 900 + 40 for line in docs) and len(docs) <= advisor_module.SUGGEST_DOCS
     assert len(prompt) <= 24_000
 
@@ -607,7 +607,7 @@ async def test_prompt_includes_doc_chunks_by_live_terms(tmp_path) -> None:
 async def test_base_and_number_from_document_accepted_and_unmasked(tmp_path) -> None:
     env = await _asked(tmp_path)
     comment = await env.service.tick()
-    assert comment.text == "Diga: sim, o premium de R$ 12.000 cobre 300 licenças hoje (fonte: Log de Governança)."
+    assert comment.text == "Diga: sim, o premium de R$ 9.400 cobre 250 licenças hoje (fonte: Manual Interno)."
     asked = next(s for s in await env.store.list_segments(env.session.id) if s.text == ASKED_YOU)
     assert comment.dedupe_key == f"suggestion:{asked.id}"  # base no documento: o segmento é a pergunta
     # Sem o documento, a mesma resposta não tem de onde vir: o [doc1] não foi enviado (e o "300" também não).

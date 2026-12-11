@@ -265,9 +265,9 @@ def test_live_terms_drops_new_stopwords() -> None:
     from app.application.documents_pick import live_terms
 
     terms = live_terms(_said("o que eu falo agora? o que eu respondo? devo contribuir aqui, ele jogou a bola",
-                             "O Power Automate premium usa o Power Automate central", "licenças licenças 300"))
+                             "O Nimbo Flow premium usa o Nimbo Flow central", "licenças licenças 250"))
     words = terms.split(" OR ")
-    assert words[:2] == ["power*", "automate*"]  # nome próprio conta dobrado e repete
+    assert words[:2] == ["nimbo*", "flow*"]  # nome próprio conta dobrado e repete
     assert "licenca*" in words and "premium*" in words and "central*" in words
     for junk in ("falo*", "respondo*", "devo*", "contribuir*", "jogou*", "bola*", "agora*"):
         assert junk not in words, junk
@@ -282,8 +282,8 @@ async def _two_docs(tmp_path):
 
     store = await _store(tmp_path)
     ids = []
-    for name, texts in (("log.docx", ["Introdução do log.", "Seção de grupos.", "Power Automate premium: 300 licenças."]),
-                        ("tutorial.docx", ["Tutorial de login.", "Power Automate: como criar um fluxo."])):
+    for name, texts in (("log.docx", ["Introdução do log.", "Seção de grupos.", "Nimbo Flow premium: 250 licenças."]),
+                        ("tutorial.docx", ["Tutorial de login.", "Nimbo Flow: como criar um fluxo."])):
         doc = ChatDocument(id=new_id(), name=name, kind="docx", size=1, pages=1, chunks=len(texts), chars=1,
                            created_at=datetime.now(tz=UTC))
         await store.save_document(doc, [DocumentChunk(doc.id, n, text) for n, text in enumerate(texts)])
@@ -295,7 +295,7 @@ async def test_pick_chunks_ranks_across_docs(tmp_path) -> None:
     from app.application.documents_pick import pick_chunks
 
     store, ids = await _two_docs(tmp_path)
-    chunks = await pick_chunks(store, ids, "power* OR automate* OR premium*", 8)
+    chunks = await pick_chunks(store, ids, "nimbo* OR flow* OR premium*", 8)
     assert [(c.document_id, c.ord) for c in chunks][:2] == [(ids[0], 2), (ids[1], 1)]
     assert all(c.ord != 0 for c in chunks)  # o começo do documento não entra quando há acerto
 
@@ -307,4 +307,4 @@ async def test_pick_chunks_first_chunk_only_when_zero_hits(tmp_path) -> None:
     for query in ("", "inexistente*"):
         chunks = await pick_chunks(store, ids, query, 8)
         assert [(c.document_id, c.ord) for c in chunks] == [(ids[0], 0), (ids[1], 0)]
-    assert await pick_chunks(store, [], "power*", 8) == []
+    assert await pick_chunks(store, [], "nimbo*", 8) == []

@@ -23,7 +23,7 @@ MIN = 60_000
 class _Llm:
     """Guarda o prompt e o system; responde no formato pedido. `is_cloud` liga o "reasoning"."""
 
-    def __init__(self, reply: str = "**Diga:** Uso o Power Automate premium [1].\n**Por quê:** Está no log [1].") -> None:
+    def __init__(self, reply: str = "**Diga:** Uso o Nimbo Flow premium [1].\n**Por quê:** Está no log [1].") -> None:
         self.prompt = self.system = ""
         self.reply = reply
         self.kwargs: dict = {}
@@ -41,10 +41,10 @@ class _Llm:
 async def _meeting(tmp_path, *, status: str = "recording"):
     store = SqliteStore(tmp_path / "db.sqlite")
     await store.initialize()
-    me = await store.create_person("José Lessa")
+    me = await store.create_person("Raul Tessa")
     carla = await store.create_person("Carla Mota")
     await store.set_setting("self_person_id", me.id)
-    session = Session(id=new_id(), title="Governança de ambientes", started_at=datetime.now(tz=UTC), ended_at=None,
+    session = Session(id=new_id(), title="Revisão de compras", started_at=datetime.now(tz=UTC), ended_at=None,
                       status=status, capture_mode="meeting", language="pt")
     await store.create_session(session)
 
@@ -55,16 +55,16 @@ async def _meeting(tmp_path, *, status: str = "recording"):
 
     await say(30, carla, "No começo falamos do orçamento do projeto Atlas e do contrato antigo.")
     for i in range(20):  # minutos 2 a 12: conversa comum
-        await say(120 + i * 30, carla, f"Seguimos revisando a planilha de grupos da diretoria numero {i}.")
-    await say(13 * 60, me, "Eu acho que a gente precisa mapear os agentes.", source="mic")
+        await say(120 + i * 30, carla, f"Seguimos revisando a planilha de fornecedores do lote numero {i}.")
+    await say(13 * 60, me, "Eu acho que a gente precisa revisar os contratos.", source="mic")
     await say(14 * 60 + 20, carla,
-              "Eu tenho quase certeza que usa esse Power Automate, né, Alessa? Não sei se o Alessa sabe sobre isso.")
-    log = ChatDocument(id=new_id(), name="Log de Governança.docx", kind="docx", size=1, pages=1, chunks=6, chars=1,
+              "Acho que vocês ainda usam esse Nimbo Flow, né, Atessa? Não sei se o Atessa conhece isso.")
+    log = ChatDocument(id=new_id(), name="Manual Interno.docx", kind="docx", size=1, pages=1, chunks=6, chars=1,
                        created_at=datetime.now(tz=UTC), session_id=session.id)
     await store.save_document(log, [
-        DocumentChunk(log.id, 0, "Introdução geral do documento de governança e histórico de versões."),
-        *[DocumentChunk(log.id, n, f"Seção {n} sobre cadastro de usuários e diretorias.") for n in range(1, 5)],
-        DocumentChunk(log.id, 5, "Fluxos de Power Automate premium exigem licença por usuário; 300 licenças hoje."),
+        DocumentChunk(log.id, 0, "Introdução geral do documento interno e histórico de versões."),
+        *[DocumentChunk(log.id, n, f"Seção {n} sobre cadastro de fornecedores e lotes.") for n in range(1, 5)],
+        DocumentChunk(log.id, 5, "Fluxos do Nimbo Flow premium exigem licença por usuário; 250 licenças hoje."),
     ])
     other = ChatDocument(id=new_id(), name="Tutoriais.docx", kind="docx", size=1, pages=1, chunks=1, chars=1,
                          created_at=datetime.now(tz=UTC), session_id=session.id)
@@ -86,11 +86,11 @@ async def test_live_style_tail_by_time_10min_with_agora_and_voce(tmp_path) -> No
     prompt = llm.prompt
     assert message.style == "live" and message.content.startswith("**Diga:**")
     assert prompt.rstrip().endswith(prompt[prompt.index("[AGORA]"):].rstrip())  # [AGORA] depois da conversa
-    assert "José Lessa (você): Eu acho" in prompt
-    assert re.search(r"\[-0:\d\d\] Carla Mota: Eu tenho quase certeza", prompt)
+    assert "Raul Tessa (você): Eu acho" in prompt
+    assert re.search(r"\[-0:\d\d\] Carla Mota: Acho que vocês ainda usam", prompt)
     assert "numero 19" in prompt and "orçamento do projeto Atlas" not in prompt  # só os últimos 10 minutos
     tail = prompt.split("[AGORA]")[0]
-    assert tail.index("diretoria numero 19") < tail.rindex("Power Automate, né")  # ordem de tempo
+    assert tail.index("lote numero 19") < tail.rindex("Nimbo Flow, né")  # ordem de tempo
 
 
 async def test_live_style_rules_not_study(tmp_path) -> None:
@@ -123,9 +123,9 @@ async def test_live_docs_from_talk_not_question(tmp_path) -> None:
     llm = _Llm()
     _chat, _msg, cites = await ChatService(llm, store).ask("o que eu respondo?", session_id=session.id,
                                                            style="live", ui_language="pt")
-    assert "300 licenças hoje" in llm.prompt  # o trecho que casa com a conversa, não o começo do documento
+    assert "250 licenças hoje" in llm.prompt  # o trecho que casa com a conversa, não o começo do documento
     assert "Introdução geral" not in llm.prompt and "Tutorial de login" not in llm.prompt
-    assert any(c.document_name == "Log de Governança.docx" for c in cites)
+    assert any(c.document_name == "Manual Interno.docx" for c in cites)
 
 
 async def test_live_conselheiro_block(tmp_path) -> None:
@@ -138,7 +138,7 @@ async def test_live_conselheiro_block(tmp_path) -> None:
     await ChatService(llm, store).ask("o que eu respondo?", session_id=session.id, style="live", ui_language="pt")
     block = llm.prompt.split("<conselheiro>\n")[1].split("\n</conselheiro>")[0]
     assert "Pergunte quem fecha a lista de grupos." in block and "<" not in block
-    assert "Waiting for the user:" in block and "né, Alessa?" in block
+    assert "Waiting for the user:" in block and "né, Atessa?" in block
 
 
 async def test_live_reasoning_low_only_on_openai(tmp_path) -> None:

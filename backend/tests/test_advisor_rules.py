@@ -401,20 +401,20 @@ def test_b1_record_key() -> None:
 
 # ------------------------------------------------------------------------- advisor 2.7: pergunta para quem usa o app
 
-LESSA = rules.self_tokens("José Lessa")
-ASKED = "Eu tenho quase certeza que usa esse Power Automate, né, Alessa? Não sei se o Alessa sabe sobre isso."
+TESSA = rules.self_tokens("Raul Tessa")
+ASKED = "Acho que vocês ainda usam esse Nimbo Flow, né, Atessa? Não sei se o Atessa conhece isso."
 
 
 def _addressed(rows, now_ms=60_000):
     segments = [_seg(i, text, start, start + 3000, source=source) for i, (text, start, source) in enumerate(rows)]
-    return rules.addressed_to_user(segments, _mine, LESSA, now_ms)
+    return rules.addressed_to_user(segments, _mine, TESSA, now_ms)
 
 
-def test_addressed_fuzzy_alessa_matches_lessa() -> None:
+def test_addressed_fuzzy_atessa_matches_tessa() -> None:
     assert _addressed([(ASKED, 40_000, "loopback")]).id == "s0"
-    assert _addressed([("Lesa, pode mandar o relatório amanhã", 40_000, "loopback")]) is None  # 4 letras: não
-    assert _addressed([("Lesse, pode mandar o relatório amanhã", 40_000, "loopback")]).id == "s0"  # 1 letra
-    assert _addressed([("A Alessa abriu a reunião de hoje.", 40_000, "loopback")]) is None  # sem pergunta
+    assert _addressed([("Tesa, pode mandar o relatório amanhã", 40_000, "loopback")]) is None  # 4 letras: não
+    assert _addressed([("Tesse, pode mandar o relatório amanhã", 40_000, "loopback")]).id == "s0"  # 1 letra
+    assert _addressed([("A Atessa abriu a reunião de hoje.", 40_000, "loopback")]) is None  # sem pergunta
     assert _addressed([(ASKED, 40_000, "loopback")], now_ms=40_000 + 3000 + 120_001) is None  # mais de 2 min
 
 
@@ -432,7 +432,7 @@ def test_addressed_cleared_after_user_speaks_8_words() -> None:
 
 
 def test_addressed_ignores_user_own_lines() -> None:
-    assert _addressed([("Lessa, você pode ver isso aqui?", 40_000, "mic")]) is None
+    assert _addressed([("Tessa, você pode ver isso aqui?", 40_000, "mic")]) is None
 
 
 def test_tag_question_ta_bom_not_question() -> None:
@@ -463,22 +463,22 @@ def test_group_imperative_dropped(text, group) -> None:
 
 
 def test_addressed_full_name_of_another_person_does_not_call_user() -> None:
-    segments = [_seg(0, "Marina Lessa, pode revisar o contrato?", 40_000, 43_000, source="loopback")]
-    assert rules.addressed_to_user(segments, _mine, LESSA, 60_000, ["Marina Lessa"]) is None
-    assert rules.addressed_to_user(segments, _mine, LESSA, 60_000).id == "s0"  # sem cadastro: como antes
+    segments = [_seg(0, "Marina Tessa, pode revisar o contrato?", 40_000, 43_000, source="loopback")]
+    assert rules.addressed_to_user(segments, _mine, TESSA, 60_000, ["Marina Tessa"]) is None
+    assert rules.addressed_to_user(segments, _mine, TESSA, 60_000).id == "s0"  # sem cadastro: como antes
 
 
 # Teste ao vivo 2.7, com falas e nomes inventados (nada da chamada real).
-OTHERS = ["Carla Mota - Orion", "Renato - Orion", "Marina Lessa", "José Ramos", "Sofia Reis", "Poliana Dias"]
+OTHERS = ["Carla Mota - Orion", "Renato - Orion", "Marina Tessa", "Raul Ramos", "Sofia Reis", "Poliana Dias"]
 
 
 def _to_user(text: str, others=OTHERS):
     segments = [_seg(0, text, 40_000, 43_000, source="loopback")]
-    return rules.addressed_to_user(segments, _mine, LESSA, 60_000, others)
+    return rules.addressed_to_user(segments, _mine, TESSA, 60_000, others)
 
 
 def test_addressed_misheard_name_next_to_common_word() -> None:
-    line = "Acho que vocês já usam esse painel de custos, né, Alessa? Não sei se o Alessa sabe disso, dessa ou daquela."
+    line = "Acho que vocês já usam esse painel de custos, né, Atessa? Não sei se o Atessa sabe disso, dessa ou daquela."
     assert _to_user(line).id == "s0"
 
 
@@ -501,20 +501,20 @@ def test_addressed_voce_to_someone_else(text) -> None:
     "Orion pediu que você mande o contrato, consegue?",  # empresa não é candidata
     "Você consegue mandar isso, pô?",  # minúscula: não vale como começo de "Poliana"
     "Você pode mandar, só?",  # minúscula: não vale como começo de "Sofia"
-    "Você pode mandar o número, Lessa?",  # o nome de quem usa o app
+    "Você pode mandar o número, Tessa?",  # o nome de quem usa o app
     "Você usa o fluxo de aprovação, SharePoint?",  # maiúscula que não é nome do cadastro
     "Você pode mandar, Carla Mota?",  # dois tokens no fim: regra (b) pede um só
     "Você já falou com o Renato sobre isso?",
     "E você, consegue mandar a planilha hoje",
     "Você pode ver isso, né?",
-    "José, você pode revisar o contrato?",  # "José" de "José Ramos" é também de quem usa o app
+    "Raul, você pode revisar o contrato?",  # "Raul" de "Raul Ramos" é também de quem usa o app
 ])
 def test_addressed_voce_still_to_user(text) -> None:
     assert _to_user(text).id == "s0"
 
 
 @pytest.mark.parametrize("text", [
-    "Essa equipe nova, a gente consegue criar um grupo maior?",  # "essa" dentro de "lessa"
+    "Essa equipe nova, a gente consegue criar um grupo maior?",  # "essa" dentro de "tessa"
     "Nessa parte a gente consegue fechar hoje?",
     "Quem cuida dessa parte do contrato?",
 ])
