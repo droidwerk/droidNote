@@ -11,6 +11,8 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+## [2.7.0] — 2026-12-11
+
 ### Added
 - "What do I say now?" in the live bubble. It reads the last 10 minutes of the conversation with who said what, finds the last question asked to you, even when the transcript got your name wrong, and gives you a ready line (Say / Why / If they push back) based on the conversation and the meeting's documents, with sources. Each meeting has one conversation in the bubble. As in Chat, the question, the last 10 minutes of the conversation with speaker names, the document excerpts and the last Advisor comments go to OpenAI, outside Brazil. Works with the OpenAI engine.
 
@@ -341,7 +343,8 @@ _No notes were written for this release._
 ### Added
 - First version of the DroidNote Windows app: capture, local transcription, minutes.
 
-[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.6.3...HEAD
+[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/droidwerk/droidNote/compare/v2.6.3...v2.7.0
 [2.6.3]: https://github.com/droidwerk/droidNote/compare/v2.6.2...v2.6.3
 [2.6.2]: https://github.com/droidwerk/droidNote/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/droidwerk/droidNote/compare/v2.6.0...v2.6.1
