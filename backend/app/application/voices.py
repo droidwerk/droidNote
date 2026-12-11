@@ -33,6 +33,7 @@ from app.infrastructure.voice.embedder import normalize
 from app.infrastructure.voice.tracker import (
     KNOWN_THRESHOLD,
     MERGE_THRESHOLD,
+    PENDING_MAX_GAP_MS,
     SpeakerTracker,
     VoiceCluster,
     blend_voiceprint,
@@ -51,6 +52,11 @@ MAX_REFINE_FRAMES = 1200
 # tem pelo menos isto de fala, e cujas impressões são mesmo distintas, é
 # separado de novo.
 NAMED_SHARE_MIN_S = 5.0
+# Voz sem nome dado pelo usuário com menos fala que isto é pedaço de outra voz
+# (o ao vivo parte quem fala em janelas curtas), não uma pessoa: numa reanálise
+# ela volta para o grupo que a absorveu. Ao vivo, só depois de PENDING_MAX_GAP_MS
+# sem falar, para dar tempo de o usuário nomeá-la.
+MIN_KEEP_S = 10.0
 SELF_ENROLL_MIN_S = 20.0
 PROBE_THRESHOLD = 0.45
 # "Falando agora" por impressão vocal guardada: 1,5 s de áudio contra as pessoas
@@ -389,12 +395,20 @@ class VoiceService:
                     key_of[group] = key
                     taken.add(key)
                     break
-        _keep_voices(units, owners, group_of, key_of, by_id, named)
+        # Só nome dado pelo usuário prende a voz; o reconhecido pela impressão
+        # reserva a chave acima, mas não impede um pedaço de voltar para ela.
+        pinned = {key: person for key, person in links.items() if person}
+        pinned.update(
+            {s.speaker_cluster: s.speaker_id for s in segments if s.speaker_locked and s.speaker_cluster and s.speaker_id}
+        )
+        now_ms = max(s.end_ms for s in segments)
+        _keep_voices(units, owners, group_of, key_of, by_id, named, pinned, final=final, now_ms=now_ms)
         _fold_splits(units, owners, group_of, key_of, by_id)
         _return_named(units, owners, group_of, key_of, by_id, named)
         # Chaves estáveis: nada é renumerado. Grupo novo ganha um número que a
         # sessão nunca usou, nem o de uma voz fundida antes.
-        numbers = [int(k[1:]) for k in {*(s.speaker_cluster or "" for s in segments), *links} if k[1:].isdigit()]
+        seen = {*(s.speaker_cluster for s in segments if s.speaker_cluster), *links}
+        numbers = [int(k[1:]) for k in seen if k[1:].isdigit()]
         fresh = sorted(
             {g for g in group_of.values() if g not in key_of},
             key=lambda item: min(by_id[s].start_ms for s, g in group_of.items() if g == item),
@@ -434,7 +448,10 @@ class VoiceService:
         # Só os nomes dados pelo usuário ficam gravados como vínculo da voz. Os
         # reconhecidos pela impressão vocal são refeitos a cada rodada a partir
         # dos centróides: gravá-los fazia um acerto frágil virar permanente.
-        await self._store.replace_session_voices(session_id, dict(chosen_link))  # type: ignore[attr-defined]
+        # Chave fundida fica gravada sem pessoa: o número dela não volta nem
+        # numa reanálise depois de reiniciar, sem o contador do ao vivo.
+        retired = {key: None for key in seen if key not in kept}
+        await self._store.replace_session_voices(session_id, {**retired, **chosen_link})  # type: ignore[attr-defined]
 
         if live is not None:
             with live.lock:
@@ -853,12 +870,19 @@ def _keep_voices(
     key_of: dict[int, str],
     by_id: dict[str, TranscriptSegment],
     named: dict[str, str],
+    pinned: dict[str, str],
+    *,
+    final: bool,
+    now_ms: int,
 ) -> None:
     """Uma voz que já estava na tela e tem fala não some numa reanálise. Se ela
-    não tem o mesmo nome (ou a mesma falta de nome) do grupo que a absorveu, ou
-    se esse grupo não parece com ela (centróides abaixo do limiar de fusão), ela
-    volta com a mesma chave. Só se funde quem é mesmo a mesma voz e tem o mesmo
-    nome, ou nenhum dos dois tem; aí a chave dela não volta mais."""
+    não tem o mesmo nome dado pelo usuário (ou a mesma falta dele) do grupo que
+    a absorveu, ou se esse grupo não parece com ela (centróides abaixo do limiar
+    de fusão), ela volta com a mesma chave. Só se funde quem é mesmo a mesma voz
+    e tem o mesmo nome, ou nenhum dos dois tem; aí a chave dela não volta mais.
+    Voz sem nome do usuário com menos de MIN_KEEP_S de fala é pedaço de outra:
+    fica no grupo que a absorveu (ao vivo, só depois de um minuto calada); num
+    grupo com nome do usuário, só se fala menos que ele."""
     lost: dict[str, list[str]] = defaultdict(list)
     kept = set(key_of.values())
     for segment_id in group_of:
@@ -871,13 +895,26 @@ def _keep_voices(
     next_group = max(group_of.values()) + 1
     for key, segment_ids in lost.items():
         absorber = Counter(group_of[s] for s in segment_ids).most_common(1)[0][0]
+        holder = key_of.get(absorber, "")
         mates = [s for s, g in group_of.items() if g == absorber and by_id[s].speaker_cluster != key]
+        talk = sum(by_id[s].end_ms - by_id[s].start_ms for s in segment_ids) / 1000.0
+        rest_talk = sum(by_id[s].end_ms - by_id[s].start_ms for s in mates) / 1000.0
+        # Pedaço curto sem nome do usuário volta para quem o absorveu. Se esse
+        # grupo tem nome do usuário, só quando o pedaço fala menos que ele: um
+        # pedaço maior é a voz de verdade, e o nome não se espalha para ela.
+        if key not in pinned and (holder not in pinned or talk < rest_talk):
+            recent = not final and now_ms - max(by_id[s].end_ms for s in segment_ids) < PENDING_MAX_GAP_MS
+            if talk < MIN_KEEP_S and not recent:
+                log.info("voices folded short key=%s talk=%.1fs", key, talk)
+                continue
         own = [i for s in segment_ids for i in rows[s]]
         rest = [i for s in mates for i in rows[s]]
         same = bool(rest) and float(normalize(units[own].sum(axis=0)) @ normalize(units[rest].sum(axis=0))) >= MERGE_THRESHOLD
-        # Só se fundem duas vozes sem nome ou duas da mesma pessoa (no ditado,
-        # todas são de quem grava). Nada entra numa voz com nome de outro jeito.
-        if same and named.get(key) == named.get(key_of.get(absorber, "")):
+        # Só se fundem duas vozes sem nome do usuário ou duas da mesma pessoa
+        # (no ditado, todas são de quem grava). Nada entra numa voz com nome
+        # dado pelo usuário de outro jeito. Nome reconhecido pela impressão só
+        # segura quem fala mais que o grupo que a absorveu: aí não é pedaço.
+        if same and pinned.get(key) == pinned.get(holder) and (named.get(key) == named.get(holder) or talk < rest_talk):
             continue
         for segment_id in segment_ids:
             group_of[segment_id] = next_group
