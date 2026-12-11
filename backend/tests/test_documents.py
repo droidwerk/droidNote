@@ -88,6 +88,15 @@ def test_readers_handle_pdf_word_and_excel(tmp_path) -> None:
         read_document(broken, "quebrado.pdf")
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252"])
+def test_text_files_keep_accents(tmp_path, encoding) -> None:
+    text = "Ágora e Índice: ação, coração."
+    note = tmp_path / "nota.md"
+    note.write_bytes(text.encode(encoding))
+    pieces, _ = read_document(note, "nota.md")
+    assert pieces[0].text == text
+
+
 class _CaptureLlm:
     def __init__(self) -> None:
         self.prompt = ""

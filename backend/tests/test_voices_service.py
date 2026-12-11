@@ -446,6 +446,49 @@ async def test_user_named_short_voice_is_never_folded(voices, monkeypatch, how, 
     assert (refined[1].speaker_cluster, refined[1].speaker_id) == ("v3", ana.id)
 
 
+async def _auto_name(store: SqliteStore, session_id: str, names: dict[str, str], tiny: str | None = None) -> None:
+    """Nome reconhecido pela impressão ao vivo: speaker_id sem trava."""
+    from dataclasses import replace
+
+    for index, item in enumerate(await store.list_segments(session_id)):
+        person = tiny if index == 1 and tiny else names.get(item.speaker_cluster or "")
+        if person:
+            await store.save_segment(replace(item, speaker_id=person))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+@pytest.mark.parametrize("others_named", [True, False])
+async def test_auto_matched_short_voice_is_not_folded_into_another_person(
+    voices, monkeypatch, final, others_named
+) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    jose, ana, bruno = [await store.create_person(n) for n in ("José", "Ana", "Bruno")]
+    others = {"v1": ana.id, "v2": bruno.id} if others_named else {}
+    await _auto_name(store, session_id, others, tiny=jose.id)
+    refined = await service.refine(session_id, final=final)
+    assert refined[1].speaker_cluster == "v3"  # a pessoa é refeita pela impressão; a chave não some
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+async def test_auto_matched_short_fragment_folds_into_same_person(voices, monkeypatch, final) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await turns.add(0, "v1")
+    await turns.add(0, "v3", frames=2)  # 3 s da voz da v1, chave à parte
+    for _ in range(20):
+        await turns.add(0, "v1")
+        await turns.add(1, "v2")
+    ana, bruno = await store.create_person("Ana"), await store.create_person("Bruno")
+    await _auto_name(store, session_id, {"v1": ana.id, "v2": bruno.id}, tiny=ana.id)
+    refined = await service.refine(session_id, final=final)
+    assert set(_panel(refined)) == {"v1", "v2"}
+    assert refined[1].speaker_cluster == "v1"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("final", [False, True])
 async def test_tiny_fragment_folds_into_a_user_named_voice(voices, monkeypatch, final) -> None:
