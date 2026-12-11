@@ -574,7 +574,7 @@ class AdvisorStatusOut(BaseModel):
     available: Literal["ok", "needs_openai", "needs_key", "needs_notice"] = "needs_openai"
     web: Literal["on", "off"] = "off"
     last: AdvisorLastOut | None = None
-    counts: dict[str, int] = Field(default_factory=dict)  # check, suggest, outside, web_session, web_day, day
+    counts: dict[str, int] = Field(default_factory=dict)  # check, suggest, addressed, outside, web_session, web_day, day
     caps: dict[str, int] = Field(default_factory=dict)  # mesmas seis chaves
 
 
@@ -853,7 +853,7 @@ class ChatAskIn(BaseModel):
     # da transcrição. Vem do cliente para não depender de settings desatualizado.
     ui_language: str | None = None
     # Modo da resposta: normal, rápido (curto e com menos contexto), estudar, resolver (problema técnico).
-    style: Literal["normal", "fast", "study", "solve"] = "normal"
+    style: Literal["normal", "fast", "study", "solve", "live"] = "normal"
     # Só o que foi gravado e anexado: sem conhecimento geral quando as fontes não cobrem.
     grounded: bool = False
     # Modo resolver: para qual agente de código o prompt pronto é escrito.

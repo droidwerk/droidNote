@@ -298,6 +298,11 @@
   line-height: 1.55;
 }
 
+/* "Diga: ..." é a linha lida em 5 s no meio da chamada: um pouco maior que o resto. */
+.mini-answer > .md > p:first-child {
+  font-size: 14px;
+}
+
 .mini-link {
   justify-self: start;
   padding: 0;

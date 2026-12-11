@@ -532,7 +532,7 @@ export interface ChatMessage {
 }
 
 /** Modo da resposta escolhido no chat. */
-export type ChatStyle = "normal" | "fast" | "study" | "solve";
+export type ChatStyle = "normal" | "fast" | "study" | "solve" | "live";
 
 /** Para qual agente de código o modo Resolver escreve o prompt pronto. */
 export type SolveTarget = "generic" | "claude" | "codex" | "cursor";

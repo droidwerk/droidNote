@@ -397,3 +397,72 @@ def test_b1_record_key() -> None:
     partial = rules.record_key("B", None, "Erro de exportação volta na sprintar")
     assert rules._cites(old, same) and not rules._cites(old, other) and not rules._cites(old, partial)
     assert not rules._cites(old, rules.record_key("C", None, "Erro de exportação volta na sprint 12"))
+
+
+# ------------------------------------------------------------------------- advisor 2.7: pergunta para quem usa o app
+
+LESSA = rules.self_tokens("José Lessa")
+ASKED = "Eu tenho quase certeza que usa esse Power Automate, né, Alessa? Não sei se o Alessa sabe sobre isso."
+
+
+def _addressed(rows, now_ms=60_000):
+    segments = [_seg(i, text, start, start + 3000, source=source) for i, (text, start, source) in enumerate(rows)]
+    return rules.addressed_to_user(segments, _mine, LESSA, now_ms)
+
+
+def test_addressed_fuzzy_alessa_matches_lessa() -> None:
+    assert _addressed([(ASKED, 40_000, "loopback")]).id == "s0"
+    assert _addressed([("Lesa, pode mandar o relatório amanhã", 40_000, "loopback")]) is None  # 4 letras: não
+    assert _addressed([("Lesse, pode mandar o relatório amanhã", 40_000, "loopback")]).id == "s0"  # 1 letra
+    assert _addressed([("A Alessa abriu a reunião de hoje.", 40_000, "loopback")]) is None  # sem pergunta
+    assert _addressed([(ASKED, 40_000, "loopback")], now_ms=40_000 + 3000 + 120_001) is None  # mais de 2 min
+
+
+def test_addressed_voce_question() -> None:
+    assert _addressed([("E você, consegue mandar a planilha hoje", 40_000, "loopback")]).id == "s0"
+    assert _addressed([("Vocês mandam a planilha hoje?", 40_000, "loopback")]) is None  # o grupo
+    assert _addressed([("O que vocês acham do prazo da entrega?", 40_000, "loopback")]) is None
+
+
+def test_addressed_cleared_after_user_speaks_8_words() -> None:
+    rows = [(ASKED, 30_000, "loopback"), ("Sim, é isso mesmo, tem essa função", 40_000, "mic")]
+    assert _addressed(rows).id == "s0"  # 7 palavras: ainda não respondeu
+    rows.append(("Lá no portal.", 50_000, "mic"))
+    assert _addressed(rows) is None
+
+
+def test_addressed_ignores_user_own_lines() -> None:
+    assert _addressed([("Lessa, você pode ver isso aqui?", 40_000, "mic")]) is None
+
+
+def test_tag_question_ta_bom_not_question() -> None:
+    line = "Tá, gente, eu mandei um e-mail com a planilha para todos ontem, tá bom?"
+    assert rules.untag(line) == "Tá, gente, eu mandei um e-mail com a planilha para todos ontem"
+    assert not rules._is_question(line)
+    inp = _inp([_seg(0, line, 0, 3000)], 60_000)
+    assert [c for c in candidates(inp) if c.kind == "question"] == []
+    assert _addressed([(line, 40_000, "loopback")]) is None
+    assert rules._is_question("Quem fecha a pauta da sexta-feira? Tá bom?")
+
+
+@pytest.mark.parametrize(("text", "group"), [
+    ("Definam quem fecha a pauta da sexta.", True),
+    ("Confirmem o prazo do lote com o fornecedor.", True),
+    ("Alinhem a lista de grupos antes da migração.", True),
+    ("Diga: eu fecho a pauta até sexta.", False),
+    ("Pergunte quem fecha a pauta da sexta.", False),
+    ("Também vale conferir o prazo do lote.", False),
+    ("Mensagem do fornecedor ainda não chegou, confirme.", False),
+])
+def test_group_imperative_dropped(text, group) -> None:
+    assert rules.group_order(text) is group
+    raw = json.dumps({"tipo": "sugestao", "categoria": "proximo_passo", "texto": text,
+                      "base": "quem fecha a pauta da sexta"})
+    _got, code = rules.read_suggestion(raw, ["e quem fecha a pauta da sexta afinal"], [], "pt", [])
+    assert (code == "suggest:group") is group
+
+
+def test_addressed_full_name_of_another_person_does_not_call_user() -> None:
+    segments = [_seg(0, "Marina Lessa, pode revisar o contrato?", 40_000, 43_000, source="loopback")]
+    assert rules.addressed_to_user(segments, _mine, LESSA, 60_000, ["Marina Lessa"]) is None
+    assert rules.addressed_to_user(segments, _mine, LESSA, 60_000).id == "s0"  # sem cadastro: como antes
