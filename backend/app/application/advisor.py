@@ -60,7 +60,6 @@ SUGGEST_MAX_TOKENS = 300
 # Pergunta para quem usa o app (CEO 2026-12-11): raciocínio "low" na OpenAI. max_completion_tokens conta também o
 # raciocínio, por isso o teto maior.
 ADDRESSED_MAX_TOKENS = 1_200
-ADDRESSED_SKIPS_MAX = 3  # tiques pulados (ASR ou chat ocupado) antes de desistir da pergunta
 SUGGEST_BUDGET_S = 12.0  # lido na hora da chamada (os testes trocam)
 SUGGEST_WINDOW_MS = 480_000  # últimos 8 minutos de transcrição
 SUGGEST_DOCS = 4  # trechos de documento da gravação, pelo assunto da conversa
@@ -177,7 +176,6 @@ class AdvisorService:
         self._masks = rules.Masks()  # 2.7: [Pn] estável na gravação; o mapa de volta nunca sai do PC
         self._addressed_calls = 0
         self._addressed_tried: set[str] = set()  # falas para quem usa o app já respondidas (ou desistidas)
-        self._addressed_skips: dict[str, int] = {}
         self._last: dict[str, Any] | None = None  # 7
         self._aside: set[str] = set()  # espécies com teto de custo atingido (ASIDE)
 
@@ -493,11 +491,8 @@ class AdvisorService:
             code = "capped:fails"
         else:
             return await self._suggest_call(session_id, inp, segments, words, locale, addressed)
-        if addressed is not None and code.startswith("skipped:"):
-            # A pergunta espera o próximo tique, até ADDRESSED_SKIPS_MAX vezes.
-            skips = self._addressed_skips[addressed.id] = self._addressed_skips.get(addressed.id, 0) + 1
-            if skips >= ADDRESSED_SKIPS_MAX:
-                self._addressed_tried.add(addressed.id)
+        # Pulo (chat aberto, ASR atrasado) não gasta a pergunta: ela espera o próximo tique enquanto
+        # addressed_to_user a der por pendente (até 2 min, ou até a pessoa falar 8 palavras). Teste ao vivo 2.7.
         self._note("suggestion", code, inp.now_ms)
         return None, None, code
 
@@ -603,9 +598,10 @@ class AdvisorService:
         self, session_id: str, inp: rules.RuleInput, history, kinds, addressed: TranscriptSegment | None = None
     ) -> AdvisorComment | None:
         """S3 no tique: espaço e intervalo da espécie antes da chamada; depois dela, a releitura (suggest:stale) e o
-        insert com a chave do segmento base. Pergunta para quem usa o app: só o teto de tela (30 s, 3 em 5 min)."""
+        insert com a chave do segmento base. Pergunta para quem usa o app: só os 30 s desde o último comentário;
+        o teto de 3 em 5 min não segura (teste ao vivo 2.7: a pergunta passava dos 2 min esperando a vaga)."""
         if addressed is not None:
-            if not rules.room(history, now_ms=inp.now_ms):
+            if not rules.room(history, now_ms=inp.now_ms, burst=False):
                 return None
         else:
             probe = rules.Candidate("suggestion", "suggestion:", {})

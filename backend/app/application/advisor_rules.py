@@ -272,10 +272,12 @@ ADDRESSED_LOOKBACK_MS = 120_000
 ADDRESSED_USER_WORDS = 8  # a pessoa já falou isso depois da pergunta: respondeu
 _YOU = frozenset({"voce", "vc", "tu"})  # singular; "vocês" é o grupo
 _ASK_VERBS = frozenset({"pode", "podia", "poderia", "consegue", "acha", "explica", "comenta", "manda"})
+# ponytail: palavras comuns fora de _STOPWORDS que ficam a uma letra de um nome; crescer pelo log.
+_NEAR_NAME = frozenset({"dessa", "desse"})
 
 
 def self_tokens(name: str) -> frozenset[str]:
-    """Palavras do nome de quem usa o app que valem como chamado ("José Lessa" -> {"jose", "lessa"})."""
+    """Palavras do nome de quem usa o app que valem como chamado ("Raul Tessa" -> {"raul", "tessa"})."""
     return frozenset(word for word in task_key(name).split() if len(word) >= 3 and word not in _STOPWORDS)
 
 
@@ -290,7 +292,10 @@ def _one_edit(left: str, right: str) -> bool:
 
 
 def _calls_user(word: str, tokens: frozenset[str]) -> bool:
-    """O nome dito, ou como a transcrição costuma errar: contido ("alessa" tem "lessa") ou a uma letra (5+)."""
+    """O nome dito, ou como a transcrição costuma errar: contido ("atessa" tem "tessa") ou a uma letra (5+).
+    Palavra comum nunca é o nome mal ouvido ("essa", "dessa" perto de "tessa": teste ao vivo 2.7)."""
+    if word not in tokens and (word in _STOPWORDS or word in _NEAR_NAME):
+        return False
     for token in tokens:
         if word == token:
             return True
@@ -302,7 +307,7 @@ def _calls_user(word: str, tokens: frozenset[str]) -> bool:
 
 
 def _sounds_like(word: str, tokens: frozenset[str]) -> bool:
-    """Para a máscara, mais estreito que _calls_user: igual, ou contém o nome com até 2 letras a mais ("alessa").
+    """Para a máscara, mais estreito que _calls_user: igual, ou contém o nome com até 2 letras a mais ("atessa").
     # ponytail: palavra comum que contém o nome ("prosa" por "Rosa") também vira [VOCÊ]; lista de exceções se
     aparecer no log."""
     return any(
@@ -316,8 +321,16 @@ def addressed_to_user(
 ) -> TranscriptSegment | None:
     """A última fala de outra pessoa nos últimos 2 minutos que chama quem usa o app (nome ou "você") e pergunta ou
     pede algo ("?" ou pode, consegue, acha...), sem que a pessoa tenha falado 8 palavras desde então. O nome inteiro
-    de outra pessoa do cadastro (`others`) sai antes: "Marina Lessa, pode revisar?" não chama José Lessa."""
+    de outra pessoa do cadastro (`others`) sai antes: "Marina Tessa, pode revisar?" não chama Raul Tessa."""
     others_keys = [f" {task_key(name)} " for name in others if task_key(name)]
+    # (primeiro nome, nome cadastrado sem a empresa depois de " - ") de cada outra pessoa; nunca o nome de quem usa
+    # o app ("José Ramos" não vale quando quem usa o app é José).
+    others_names = []
+    for name in others:
+        key = task_key(name.split(" - ")[0])
+        first = key.split()[0] if key else ""
+        if len(first) >= 2 and first not in tokens:
+            others_names.append((first, key))
     said = 0
     for segment in reversed(segments):
         if now_ms - segment.end_ms > ADDRESSED_LOOKBACK_MS:
@@ -332,10 +345,34 @@ def addressed_to_user(
         for other in others_keys:
             key = key.replace(other, " ")
         words = key.split()
-        named = bool(_YOU.intersection(words)) or any(_calls_user(word, tokens) for word in words)
+        named = any(_calls_user(word, tokens) for word in words)
+        if not named and _YOU.intersection(words) and not _other_addressee(text, others_names, tokens):
+            named = True  # "você" sem outra pessoa nomeada na fala
         if named and ("?" in text or bool(_ASK_VERBS.intersection(words))):
             return segment
     return None
+
+
+def _other_addressee(text: str, others_names: Sequence[tuple[str, str]], tokens: frozenset[str]) -> bool:
+    """O "você" é de outra pessoa só com vocativo de alguém do cadastro: (a) a fala começa com o primeiro nome ou o
+    nome cadastrado e vírgula ("Fábio, você...", "Fábio Amaral, você..."); (b) o último trecho entre vírgulas antes
+    do último "?" é uma palavra só: o primeiro nome, ou o começo dele escrito com maiúscula (", Bê?" -> Bernardo;
+    ", pô?" e ", só?" em minúscula não). Nome como sujeito ou no meio ("Fábio disse que você...") não tira a pergunta
+    de quem usa o app. Sobrenome e empresa nunca contam.
+    # ponytail: vocativo fora do cadastro (", Carlos?") ainda conta como pergunta ao usuário; cadastro resolve."""
+    head, comma, _ = text.partition(",")
+    if comma and task_key(head) in {key for pair in others_names for key in pair}:
+        return True
+    end = text.rfind("?")
+    chunks = text[:end].split(",") if end > 0 else []
+    if len(chunks) < 2:
+        return False
+    raw = chunks[-1].strip()
+    word = task_key(raw)
+    if not word or " " in word or _calls_user(word, tokens):
+        return False
+    firsts = {first for first, _key in others_names}
+    return word in firsts or (len(word) >= 2 and raw[:1].isupper() and any(f.startswith(word) for f in firsts))
 
 
 # ------------------------------------------------------------------ S4: registros de outras conversas
@@ -858,7 +895,7 @@ def mask_outbound(text: str, names: Sequence[str], lang: str = "", masks: Masks 
     controle, < e >, nomes do cadastro e rótulos de voz, links, dinheiro (três línguas sempre), números longos.
     `lang` fica na assinatura da spec; as tabelas das três línguas valem sempre. Com `masks` (sugestão, 2.7) o
     token tem índice e volta ao original na tela; sem, [nome], [valor] e [número]. O nome completo do cadastro vale
-    antes da palavra solta; palavra de nome de duas pessoas ("José" de José Lessa e José Prado) vira [nome], que não
+    antes da palavra solta; palavra de nome de duas pessoas ("Raul" de Raul Tessa e Raul Prado) vira [nome], que não
     volta (o modelo que a repete é recusado); o nome mal ouvido de quem usa o app só vale para palavra sem dono."""
     line = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
     line = " ".join(line.replace("<", " ").replace(">", " ").split())  # espaço: "<b>Bo</b>" ainda mostra "Bo"
@@ -879,7 +916,7 @@ def mask_outbound(text: str, names: Sequence[str], lang: str = "", masks: Masks 
             owned = owners.get(word, set())
             return person(next(iter(owned))) if len(owned) == 1 else "[nome]"
         if masks is not None and "[VOCÊ]" in masks.back and _sounds_like(word, masks.me):
-            return "[VOCÊ]"  # "Alessa" por "Lessa": o nome mal ouvido também não sai
+            return "[VOCÊ]"  # "Atessa" por "Tessa": o nome mal ouvido também não sai
         return raw
 
     spans = list(re.finditer(r"[^\W_]+", line))
@@ -1187,10 +1224,12 @@ def pick(
     return None
 
 
-def room(history: Sequence[AdvisorComment], *, now_ms: int) -> bool:
-    """Teto de tela: 30 s desde o último comentário automático e no máximo 3 em 5 minutos."""
+def room(history: Sequence[AdvisorComment], *, now_ms: int, burst: bool = True) -> bool:
+    """Teto de tela: 30 s desde o último comentário automático e no máximo 3 em 5 minutos (`burst`)."""
     ages = [now_ms - c.at_ms for c in history if c.origin == "rule"]
-    return not any(age < MIN_GAP_MS for age in ages) and sum(age < BURST_WINDOW_MS for age in ages) < BURST_MAX
+    if any(age < MIN_GAP_MS for age in ages):
+        return False
+    return not burst or sum(age < BURST_WINDOW_MS for age in ages) < BURST_MAX
 
 
 def pick_asked(found: Sequence[Candidate], history: Sequence[AdvisorComment], *, kinds) -> list[Candidate]:

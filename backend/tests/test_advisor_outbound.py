@@ -149,9 +149,9 @@ def test_clean_plain_joins_punctuation() -> None:
 
 def test_mask_reversible_roundtrip() -> None:
     masks = rules.Masks()
-    masks.people["jose lessa"] = 0  # quem usa o app
-    line = "A Marina Prado disse que o frete custa R$ 8.500 e o seguro R$ 50; o Lessa confirma 12345678."
-    out = rules.mask_outbound(line, ["Marina Prado", "José Lessa"], "pt", masks)
+    masks.people["raul tessa"] = 0  # quem usa o app
+    line = "A Marina Prado disse que o frete custa R$ 8.500 e o seguro R$ 50; o Tessa confirma 12345678."
+    out = rules.mask_outbound(line, ["Marina Prado", "Raul Tessa"], "pt", masks)
     assert out == ("A [P1] disse que o frete custa R$ [valor1] e o seguro R$ [valor2]; o [VOCÊ] confirma "
                    "[valor3].")
     again = rules.mask_outbound("O seguro R$ 50 continua com a Marina.", ["Marina Prado"], "pt", masks)
@@ -183,17 +183,17 @@ def test_speaker_labels_voce_and_pn_never_names() -> None:
     from app.domain.models import TranscriptSegment
 
     masks = rules.Masks()
-    masks.people["jose lessa"] = 0
+    masks.people["raul tessa"] = 0
     window = [TranscriptSegment(id=f"s{i}", session_id="S", start_ms=i * 10_000, end_ms=i * 10_000 + 5000,
                                 text=text, source="loopback") for i, text in enumerate(
-        ["Carla Mota abriu a pauta do projeto.", "José, você consegue mandar a planilha?"])]
+        ["Carla Mota abriu a pauta do projeto.", "Raul, você consegue mandar a planilha?"])]
     labels = [masks.person("carla mota", "Carla Mota"), "[VOCÊ]"]
-    prompt, _sent = advisor_suggest_prompt(window, title="Pauta", shown=[], names=["Carla Mota", "José Lessa"],
+    prompt, _sent = advisor_suggest_prompt(window, title="Pauta", shown=[], names=["Carla Mota", "Raul Tessa"],
                                            locale="pt", masks=masks, labels=labels, now_ms=20_000, pending=1)
     conversa = prompt.split("<conversa>\n")[1].split("\n</conversa>")[0].splitlines()
     assert conversa == ["[-0:20] [P1]: [P1] abriu a pauta do projeto.",
                         "[-0:10] [VOCÊ]: [VOCÊ], você consegue mandar a planilha?"]
-    assert "Carla" not in prompt and "José" not in prompt and "Lessa" not in prompt
+    assert "Carla" not in prompt and "Raul" not in prompt and "Tessa" not in prompt
     assert prompt.split("<pendente_para_voce>\n")[1].startswith("[-0:10] [VOCÊ]: ")
 
 
@@ -207,7 +207,7 @@ def test_bracketed_money_and_numbers_still_masked() -> None:
     assert "11987654321" not in rules.mask_outbound("Telefone [11987654321] do suporte", [], "pt", rules.Masks())
 
 
-def _me(names_first: str = "José Lessa") -> rules.Masks:
+def _me(names_first: str = "Raul Tessa") -> rules.Masks:
     masks = rules.Masks()
     masks.people[rules.task_key(names_first)] = 0
     masks.back["[VOCÊ]"] = names_first
@@ -217,23 +217,23 @@ def _me(names_first: str = "José Lessa") -> rules.Masks:
 
 def test_full_name_of_another_person_wins_over_user_name_word() -> None:
     masks = _me()
-    out = rules.mask_outbound("José Prado vai mandar amanhã.", ["José Lessa", "José Prado"], "pt", masks)
-    assert out == "[P1] vai mandar amanhã." and masks.unmask(out) == "José Prado vai mandar amanhã."
+    out = rules.mask_outbound("Raul Prado vai mandar amanhã.", ["Raul Tessa", "Raul Prado"], "pt", masks)
+    assert out == "[P1] vai mandar amanhã." and masks.unmask(out) == "Raul Prado vai mandar amanhã."
     masks = _me()
-    out = rules.mask_outbound("Marina Lessa, pode revisar?", ["José Lessa", "Marina Lessa"], "pt", masks)
-    assert out == "[P1], pode revisar?" and masks.unmask(out) == "Marina Lessa, pode revisar?"
+    out = rules.mask_outbound("Marina Tessa, pode revisar?", ["Raul Tessa", "Marina Tessa"], "pt", masks)
+    assert out == "[P1], pode revisar?" and masks.unmask(out) == "Marina Tessa, pode revisar?"
     # O nome inteiro de quem usa o app continua [VOCÊ].
-    assert rules.mask_outbound("José Lessa, pode revisar?", ["José Lessa", "Marina Lessa"], "pt", _me()) == (
+    assert rules.mask_outbound("Raul Tessa, pode revisar?", ["Raul Tessa", "Marina Tessa"], "pt", _me()) == (
         "[VOCÊ], pode revisar?")
 
 
 def test_word_shared_by_two_people_never_unmasks_to_the_wrong_one() -> None:
     masks = _me()
-    out = rules.mask_outbound("José, pode revisar?", ["José Lessa", "José Prado"], "pt", masks)
+    out = rules.mask_outbound("Raul, pode revisar?", ["Raul Tessa", "Raul Prado"], "pt", masks)
     assert out == "[nome], pode revisar?" and "[nome]" not in masks.back
     assert masks.unknown("Diga: [nome], está revisado.")  # o modelo que repete [nome] é recusado
     # Palavra de uma pessoa só: o token dela.
-    assert rules.mask_outbound("O Prado confirma.", ["José Lessa", "José Prado"], "pt", masks) == "O [P1] confirma."
+    assert rules.mask_outbound("O Prado confirma.", ["Raul Tessa", "Raul Prado"], "pt", masks) == "O [P1] confirma."
 
 
 def test_person_token_only_as_the_listener() -> None:
@@ -273,7 +273,7 @@ def test_group_order_rule_is_portuguese_only() -> None:
 
 
 def test_calls_user_known_wide_matches() -> None:
-    """Risco aceito (spec advisor-2.7): o nome contido numa palavra maior também chama ("Alessandra" por "Lessa",
-    "Joseph" por "José"). Se mudar, mude de propósito."""
-    tokens = rules.self_tokens("José Lessa")
-    assert rules._calls_user("alessandra", tokens) and rules._calls_user("joseph", tokens)
+    """Risco aceito (spec advisor-2.7): o nome contido numa palavra maior também chama ("Contessa" por "Tessa",
+    "Raulino" por "Raul"). Se mudar, mude de propósito."""
+    tokens = rules.self_tokens("Raul Tessa")
+    assert rules._calls_user("contessa", tokens) and rules._calls_user("raulino", tokens)
