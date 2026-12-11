@@ -551,3 +551,12 @@ def test_addressed_dropped_when_asker_moves_on() -> None:
     assert _turns(ask, ("Carla, você tem o número do contrato?", 50_000, "v1"), now_ms=70_000) is None
     assert _turns(ask, ("E vocês, o que acham do prazo?", 50_000, "v1"), now_ms=70_000) is None
     assert _turns(ask, ("Tem o número aí?", 50_000, "v1"), now_ms=70_000).id == "s0"  # seguimento, ainda para Tessa
+
+
+def test_addressed_kept_when_asker_follows_up_after_short_reply() -> None:
+    # Achado csq-testes rodada 4: a continuação de quem perguntou não conta como resposta de outra voz.
+    ask = ("Tessa, você sabe qual é o prazo do lote?", 40_000, "v1")
+    rows = (ask, ("Não sei não", 50_000, "v2"), ("Tem o número aí?", 53_000, "v1"))
+    assert _turns(*rows, now_ms=70_000).id == "s0"
+    # Nome do cadastro só citado (não vocativo) na pergunta seguinte não tira a pergunta do usuário.
+    assert _turns(ask, ("O Renato já mandou o contrato?", 50_000, "v1"), now_ms=70_000).id == "s0"

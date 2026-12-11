@@ -322,8 +322,9 @@ def addressed_to_user(
 ) -> TranscriptSegment | None:
     """A última fala de outra pessoa nos últimos 2 minutos que chama quem usa o app (nome ou "você") e pergunta ou
     pede algo ("?" ou pode, consegue, acha...) e ainda pendente: a pessoa não falou 8 palavras desde então, nenhuma
-    outra voz falou 4 palavras (alguém respondeu) e quem perguntou não perguntou depois ao grupo ou a outra pessoa
-    do cadastro (seguiu adiante). Fala sem
+    outra voz falou 4 palavras (alguém respondeu) e quem perguntou não perguntou depois ao grupo ou, com vocativo,
+    a outra pessoa do cadastro (seguiu adiante). Essas duas contas valem só contra a voz da pergunta achada: fala
+    mais velha de outra voz não encerra a busca. Fala sem
     voz (speaker_id e speaker_cluster vazios) não conta como outra voz. O nome inteiro de outra pessoa do cadastro
     (`others`) sai antes: "Marina Tessa, pode revisar?" não chama Raul Tessa."""
     others_keys = [f" {task_key(name)} " for name in others if task_key(name)]
@@ -347,10 +348,6 @@ def addressed_to_user(
                 return None
             continue
         voice = segment.speaker_id or segment.speaker_cluster
-        if voice and (voice in asked_again or any(n >= ADDRESSED_OTHER_WORDS for v, n in later.items() if v != voice)):
-            return None  # outra voz respondeu, ou quem perguntou seguiu; as falas mais velhas também já passaram
-        if voice:
-            later[voice] = later.get(voice, 0) + _word_count(segment.text)
         text = untag(segment.text)
         key = f" {task_key(text)} "
         for other in others_keys:
@@ -360,12 +357,13 @@ def addressed_to_user(
         if not named and _YOU.intersection(words) and not _other_addressee(text, others_names, tokens):
             named = True  # "você" sem outra pessoa nomeada na fala
         if named and ("?" in text or bool(_ASK_VERBS.intersection(words))):
+            if voice and (voice in asked_again or any(n >= ADDRESSED_OTHER_WORDS for v, n in later.items() if v != voice)):
+                return None  # outra voz respondeu, ou quem perguntou seguiu; as perguntas mais velhas também já passaram
             return segment
-        if voice and "?" in text and (
-            "voces" in words or _other_addressee(text, others_names, tokens)
-            or any(first in words for first, _key in others_names)
-        ):
-            asked_again.add(voice)  # pergunta nova ao grupo ou a outra pessoa
+        if voice:
+            later[voice] = later.get(voice, 0) + _word_count(segment.text)
+            if "?" in text and ("voces" in words or _other_addressee(text, others_names, tokens)):
+                asked_again.add(voice)  # pergunta nova ao grupo ou vocativo a outra pessoa
     return None
 
 
