@@ -21,7 +21,7 @@ notes on GitHub are built from them.
 - Answers that searched the internet show their source again.
 
 ### Fixed
-- The Voices panel no longer fills up with short "Voice N" lanes. A short piece of speech goes back to the voice that said it, a voice recognized as a person, yours included, never goes to someone else, and a voice you named stays.
+- The Voices panel no longer fills up with short "Voice N" lanes. A short piece of speech goes back to the voice that said it, and the speech of a voice that was recognized or that you named, yours included, no longer passes to someone else.
 - Text documents (.md, .txt) with accents are read correctly.
 
 ## [2.6.3] — 2026-12-10
