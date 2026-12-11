@@ -16,7 +16,7 @@ import pytest
 
 from app.application import advisor as advisor_module
 from app.application import advisor_rules as rules
-from app.domain.models import TranscriptSegment
+from app.domain.models import AdvisorComment, TranscriptSegment
 from app.infrastructure.llm import openai_chat
 from app.infrastructure.persistence.sqlite import new_id
 from tests import test_advisor_outside as out
@@ -624,22 +624,35 @@ async def test_addressed_question_not_shown_as_template(tmp_path) -> None:
     assert [c.kind for c in await env.store.list_advisor_comments(env.session.id)] == []
 
 
-async def test_addressed_retry_after_chat_busy_up_to_3_ticks(tmp_path) -> None:
+async def test_addressed_waits_out_a_long_chat(tmp_path) -> None:
+    """Teste ao vivo 2.7: a pessoa ficou 35 s na bolha e a pergunta caía no 3º tique. Agora espera o chat."""
     env = await _asked(tmp_path)
     env.chat.active = 1
-    for _ in range(2):
+    for _ in range(5):  # 50 s de chat aberto
         await env.service.tick()
         env.clock.t += 10
+    assert env.llm.calls == []
     env.chat.active = 0
     assert (await env.service.tick()) is not None and len(env.llm.calls) == 1
-    env = await _asked(tmp_path / "gave_up")
+    env = await _asked(tmp_path / "expired")
     env.chat.active = 1
-    for _ in range(advisor_module.ADDRESSED_SKIPS_MAX):
+    for _ in range(13):  # 130 s: passou dos 2 min da pergunta
         await env.service.tick()
         env.clock.t += 10
     env.chat.active = 0
     await env.service.tick()
-    assert env.llm.calls == []  # desistiu depois de 3 tiques pulados
+    assert env.llm.calls == []
+
+
+async def test_addressed_not_held_by_burst_cap(tmp_path) -> None:
+    """Teste ao vivo 2.7: 3 comentários nos 5 min seguravam a pergunta até ela passar dos 2 min."""
+    env = await _asked(tmp_path)
+    for n, at in enumerate((0, 10_000, 20_000)):
+        await env.store.add_advisor_comment(AdvisorComment(
+            id=new_id(), session_id=env.session.id, at_ms=at, kind="time", text=f"Aviso {n}.",
+            dedupe_key=f"time:{n}", origin="rule", created_at=datetime.now(tz=UTC)))
+    assert not rules.room(await env.store.list_advisor_history(env.session.id), now_ms=56_000)
+    assert (await env.service.tick()) is not None and len(env.llm.calls) == 1
 
 
 async def test_addressed_reasoning_low_only_on_openai_router(tmp_path) -> None:

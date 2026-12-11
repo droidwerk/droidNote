@@ -272,6 +272,12 @@ ADDRESSED_LOOKBACK_MS = 120_000
 ADDRESSED_USER_WORDS = 8  # a pessoa já falou isso depois da pergunta: respondeu
 _YOU = frozenset({"voce", "vc", "tu"})  # singular; "vocês" é o grupo
 _ASK_VERBS = frozenset({"pode", "podia", "poderia", "consegue", "acha", "explica", "comenta", "manda"})
+# ponytail: palavras comuns fora de _STOPWORDS que ficam a uma letra de um nome; crescer pelo log.
+_NEAR_NAME = frozenset({"dessa", "desse"})
+# Vocativo no fim (", Bê?"): palavra com maiúscula depois da vírgula. Muletas comuns não são nome.
+_VOCATIVE_END = re.compile(r",\s*([^\W\d_]+)\W*$")
+_NOT_VOCATIVE = frozenset({"ne", "ta", "ok", "sabe", "certo", "cara", "hein", "entendeu", "beleza", "viu", "gente",
+                           "pessoal", "galera", "sim", "nao", "isso", "tudo", "ai", "la", "aqui"})
 
 
 def self_tokens(name: str) -> frozenset[str]:
@@ -290,7 +296,10 @@ def _one_edit(left: str, right: str) -> bool:
 
 
 def _calls_user(word: str, tokens: frozenset[str]) -> bool:
-    """O nome dito, ou como a transcrição costuma errar: contido ("alessa" tem "lessa") ou a uma letra (5+)."""
+    """O nome dito, ou como a transcrição costuma errar: contido ("alessa" tem "lessa") ou a uma letra (5+).
+    Palavra comum nunca é o nome mal ouvido ("essa", "dessa" perto de "lessa": teste ao vivo 2.7)."""
+    if word not in tokens and (word in _STOPWORDS or word in _NEAR_NAME):
+        return False
     for token in tokens:
         if word == token:
             return True
@@ -318,6 +327,11 @@ def addressed_to_user(
     pede algo ("?" ou pode, consegue, acha...), sem que a pessoa tenha falado 8 palavras desde então. O nome inteiro
     de outra pessoa do cadastro (`others`) sai antes: "Marina Lessa, pode revisar?" não chama José Lessa."""
     others_keys = [f" {task_key(name)} " for name in others if task_key(name)]
+    # Primeiro nome de cada outra pessoa do cadastro ("Fabio Amaral - Poliedro" -> "fabio"); nunca o de quem usa o app.
+    others_first = {
+        word for word in (next((w for w in task_key(n).split() if len(w) >= 3 and w not in _STOPWORDS), "")
+                          for n in others) if word and word not in tokens
+    }
     said = 0
     for segment in reversed(segments):
         if now_ms - segment.end_ms > ADDRESSED_LOOKBACK_MS:
@@ -332,10 +346,27 @@ def addressed_to_user(
         for other in others_keys:
             key = key.replace(other, " ")
         words = key.split()
-        named = bool(_YOU.intersection(words)) or any(_calls_user(word, tokens) for word in words)
+        named = any(_calls_user(word, tokens) for word in words)
+        if not named and _YOU.intersection(words) and not _other_addressee(text, words, others_first, tokens):
+            named = True  # "você" sem outra pessoa nomeada na fala
         if named and ("?" in text or bool(_ASK_VERBS.intersection(words))):
             return segment
     return None
+
+
+def _other_addressee(text: str, words: Sequence[str], others_first: set[str], tokens: frozenset[str]) -> bool:
+    """O "você" é de outra pessoa: a fala cita o primeiro nome de alguém do cadastro ("Fábio, você...") ou termina
+    num vocativo que não é quem usa o app (", Bê?"; com maiúscula, ou começo de um primeiro nome do cadastro)."""
+    if others_first.intersection(words):
+        return True
+    match = _VOCATIVE_END.search(text.strip())
+    if match is None:
+        return False
+    raw = match.group(1)
+    word = task_key(raw)
+    if not word or word in _NOT_VOCATIVE or _calls_user(word, tokens):
+        return False
+    return raw[0].isupper() or any(name.startswith(word) for name in others_first)
 
 
 # ------------------------------------------------------------------ S4: registros de outras conversas
@@ -1187,10 +1218,12 @@ def pick(
     return None
 
 
-def room(history: Sequence[AdvisorComment], *, now_ms: int) -> bool:
-    """Teto de tela: 30 s desde o último comentário automático e no máximo 3 em 5 minutos."""
+def room(history: Sequence[AdvisorComment], *, now_ms: int, burst: bool = True) -> bool:
+    """Teto de tela: 30 s desde o último comentário automático e no máximo 3 em 5 minutos (`burst`)."""
     ages = [now_ms - c.at_ms for c in history if c.origin == "rule"]
-    return not any(age < MIN_GAP_MS for age in ages) and sum(age < BURST_WINDOW_MS for age in ages) < BURST_MAX
+    if any(age < MIN_GAP_MS for age in ages):
+        return False
+    return not burst or sum(age < BURST_WINDOW_MS for age in ages) < BURST_MAX
 
 
 def pick_asked(found: Sequence[Candidate], history: Sequence[AdvisorComment], *, kinds) -> list[Candidate]:

@@ -104,6 +104,20 @@ async def test_live_style_rules_not_study(tmp_path) -> None:
     assert "Live format:" in llm.prompt.splitlines()[-1]
 
 
+async def test_live_answer_states_fact_and_cites_why(tmp_path) -> None:
+    """Teste ao vivo 2.7: "Posso verificar..." sem fato e "Por quê" sem [n]. As regras pedem o fato com [n]."""
+    store, session = await _meeting(tmp_path)
+    llm = _Llm()
+    await ChatService(llm, store).ask("o que eu respondo?", session_id=session.id, style="live", ui_language="pt")
+    live = llm.system.split("Reply mode: live copilot.")[1]
+    assert "numbers, names of systems, decisions" in live and "Do not hedge" in live
+    assert '"**Por quê:** " and one sentence that always ends with the [n]' in live
+    assert "Only if no excerpt and no transcript line has the answer" in live
+    reminder = llm.prompt.splitlines()[-1]
+    assert "concrete fact" in reminder and "always with [n]" in reminder and "No hedging" in reminder
+    assert "at most 45 words" in reminder and "at most 80 words" in reminder
+
+
 async def test_live_docs_from_talk_not_question(tmp_path) -> None:
     store, session = await _meeting(tmp_path)
     llm = _Llm()

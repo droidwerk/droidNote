@@ -466,3 +466,46 @@ def test_addressed_full_name_of_another_person_does_not_call_user() -> None:
     segments = [_seg(0, "Marina Lessa, pode revisar o contrato?", 40_000, 43_000, source="loopback")]
     assert rules.addressed_to_user(segments, _mine, LESSA, 60_000, ["Marina Lessa"]) is None
     assert rules.addressed_to_user(segments, _mine, LESSA, 60_000).id == "s0"  # sem cadastro: como antes
+
+
+# Teste ao vivo 2.7. Nomes inventados; a fala real do banco de teste vem com a mesma forma.
+OTHERS = ["Fabio Prado - Atlas", "Bernardo - Atlas", "Marina Lessa", "José Ramos"]
+
+
+def _to_user(text: str, others=OTHERS):
+    segments = [_seg(0, text, 40_000, 43_000, source="loopback")]
+    return rules.addressed_to_user(segments, _mine, LESSA, 60_000, others)
+
+
+def test_addressed_real_live_line_with_misheard_name() -> None:
+    line = "Eu tenho quase certeza que usa esse Power Automate, né, Alessa? Não sei se o Alessa sabe sobre isso, dessa ou Tiles."
+    assert _to_user(line).id == "s0"
+
+
+@pytest.mark.parametrize("text", [
+    "Tá. E aí, você tava amarrado nesse SG Copilot que o Fábio falou, Bê?",  # vocativo curto no fim
+    "Fábio, você lembra qual que é esse SG?",  # primeiro nome do cadastro no começo
+    "O Fábio falou de um SG. Você lembra qual que é esse SG?",
+    "E você, consegue ver isso amanhã, Carlos?",  # vocativo fora do cadastro, com maiúscula
+])
+def test_addressed_voce_to_someone_else(text) -> None:
+    assert _to_user(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "E você, consegue mandar a planilha hoje",
+    "Você pode ver isso, né?",  # muleta, não vocativo
+    "Fábio falou do SG; você lembra qual é, Lessa?",  # o nome de quem usa o app ganha
+    "José, você pode revisar o contrato?",  # o primeiro nome de "José Ramos" é também de quem usa o app
+])
+def test_addressed_voce_still_to_user(text) -> None:
+    assert _to_user(text).id == "s0"
+
+
+@pytest.mark.parametrize("text", [
+    "Essa diretoria executiva, a gente consegue criar um grupo maior?",  # "essa" perto de "lessa"
+    "Nessa parte a gente consegue fechar hoje?",
+    "Quem cuida dessa parte do contrato?",
+])
+def test_addressed_common_word_is_not_the_misheard_name(text) -> None:
+    assert _to_user(text) is None
