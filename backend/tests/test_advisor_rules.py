@@ -468,8 +468,8 @@ def test_addressed_full_name_of_another_person_does_not_call_user() -> None:
     assert rules.addressed_to_user(segments, _mine, LESSA, 60_000).id == "s0"  # sem cadastro: como antes
 
 
-# Teste ao vivo 2.7. Nomes inventados; a fala real do banco de teste vem com a mesma forma.
-OTHERS = ["Fabio Prado - Atlas", "Bernardo - Atlas", "Marina Lessa", "José Ramos"]
+# Teste ao vivo 2.7, com falas e nomes inventados (nada da chamada real).
+OTHERS = ["Carla Mota - Orion", "Renato - Orion", "Marina Lessa", "José Ramos", "Sofia Reis", "Poliana Dias"]
 
 
 def _to_user(text: str, others=OTHERS):
@@ -477,38 +477,44 @@ def _to_user(text: str, others=OTHERS):
     return rules.addressed_to_user(segments, _mine, LESSA, 60_000, others)
 
 
-def test_addressed_real_live_line_with_misheard_name() -> None:
-    line = "Eu tenho quase certeza que usa esse Power Automate, né, Alessa? Não sei se o Alessa sabe sobre isso, dessa ou Tiles."
+def test_addressed_misheard_name_next_to_common_word() -> None:
+    line = "Acho que vocês já usam esse painel de custos, né, Alessa? Não sei se o Alessa sabe disso, dessa ou daquela."
     assert _to_user(line).id == "s0"
 
 
 @pytest.mark.parametrize("text", [
-    "Tá. E aí, você tava amarrado nesse SG Copilot que o Fábio falou, Bê?",  # vocativo curto no fim
-    "Fábio, você lembra qual que é esse SG?",  # primeiro nome do cadastro no começo
-    "Fabio Prado, você pode mandar o número?",  # nome inteiro do cadastro como vocativo
-    "E você, consegue ver isso amanhã, Fábio?",  # nome do cadastro no fim
+    "Carla Mota, você pode mandar o número?",  # nome cadastrado inteiro + vírgula no começo
+    "Carla, você consegue?",  # primeiro nome + vírgula no começo
+    "Você consegue, Rê?",  # começo do primeiro nome, com maiúscula, no último trecho antes do "?"
+    "E você, consegue ver isso amanhã, Carla?",
+    "Você pode mandar, Carla? Eu espero aqui.",  # o "?" final da fala é o último "?"
 ])
 def test_addressed_voce_to_someone_else(text) -> None:
     assert _to_user(text) is None
 
 
 @pytest.mark.parametrize("text", [
-    "O Fábio falou de um SG. Você lembra qual que é esse SG?",  # nome no meio, não vocativo
-    "Como o Fábio disse, você pode mandar o número?",
-    "Você já falou com o Bernardo sobre isso?",
-    "Você consegue mandar o que o Fábio pediu?",
-    "Você usa o Power Automate, SharePoint?",  # maiúscula no fim que não é nome
+    "Como a Carla disse, você pode mandar o número?",  # nome no meio
+    "Carla disse que você pode mandar o número?",  # nome como sujeito, sem vírgula
+    "Renato falou que você ia mandar, consegue?",
+    "Mota comentou que você tem o número, pode mandar?",  # sobrenome não é candidato
+    "Orion pediu que você mande o contrato, consegue?",  # empresa não é candidata
+    "Você consegue mandar isso, pô?",  # minúscula: não vale como começo de "Poliana"
+    "Você pode mandar, só?",  # minúscula: não vale como começo de "Sofia"
+    "Você pode mandar o número, Lessa?",  # o nome de quem usa o app
+    "Você usa o fluxo de aprovação, SharePoint?",  # maiúscula que não é nome do cadastro
+    "Você pode mandar, Carla Mota?",  # dois tokens no fim: regra (b) pede um só
+    "Você já falou com o Renato sobre isso?",
     "E você, consegue mandar a planilha hoje",
-    "Você pode ver isso, né?",  # muleta, não vocativo
-    "Fábio falou do SG; você lembra qual é, Lessa?",  # o nome de quem usa o app ganha
-    "José, você pode revisar o contrato?",  # o primeiro nome de "José Ramos" é também de quem usa o app
+    "Você pode ver isso, né?",
+    "José, você pode revisar o contrato?",  # "José" de "José Ramos" é também de quem usa o app
 ])
 def test_addressed_voce_still_to_user(text) -> None:
     assert _to_user(text).id == "s0"
 
 
 @pytest.mark.parametrize("text", [
-    "Essa diretoria executiva, a gente consegue criar um grupo maior?",  # "essa" perto de "lessa"
+    "Essa equipe nova, a gente consegue criar um grupo maior?",  # "essa" dentro de "lessa"
     "Nessa parte a gente consegue fechar hoje?",
     "Quem cuida dessa parte do contrato?",
 ])

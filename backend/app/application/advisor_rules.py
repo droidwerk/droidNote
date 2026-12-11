@@ -274,10 +274,6 @@ _YOU = frozenset({"voce", "vc", "tu"})  # singular; "vocês" é o grupo
 _ASK_VERBS = frozenset({"pode", "podia", "poderia", "consegue", "acha", "explica", "comenta", "manda"})
 # ponytail: palavras comuns fora de _STOPWORDS que ficam a uma letra de um nome; crescer pelo log.
 _NEAR_NAME = frozenset({"dessa", "desse"})
-# Vocativo no fim (", Bê?"): palavra depois da última vírgula. Muletas comuns não são nome.
-_VOCATIVE_END = re.compile(r",\s*([^\W\d_]+)\W*$")
-_NOT_VOCATIVE = frozenset({"ne", "ta", "ok", "sabe", "certo", "cara", "hein", "entendeu", "beleza", "viu", "gente",
-                           "pessoal", "galera", "sim", "nao", "isso", "tudo", "ai", "la", "aqui"})
 
 
 def self_tokens(name: str) -> frozenset[str]:
@@ -327,10 +323,14 @@ def addressed_to_user(
     pede algo ("?" ou pode, consegue, acha...), sem que a pessoa tenha falado 8 palavras desde então. O nome inteiro
     de outra pessoa do cadastro (`others`) sai antes: "Marina Lessa, pode revisar?" não chama José Lessa."""
     others_keys = [f" {task_key(name)} " for name in others if task_key(name)]
-    # Palavras do nome de cada outra pessoa do cadastro ("Fabio Amaral" -> fabio, amaral); nunca as de quem usa o app.
-    others_names = {
-        w for n in others for w in task_key(n).split() if len(w) >= 3 and w not in _STOPWORDS and w not in tokens
-    }
+    # (primeiro nome, nome cadastrado sem a empresa depois de " - ") de cada outra pessoa; nunca o nome de quem usa
+    # o app ("José Ramos" não vale quando quem usa o app é José).
+    others_names = []
+    for name in others:
+        key = task_key(name.split(" - ")[0])
+        first = key.split()[0] if key else ""
+        if len(first) >= 2 and first not in tokens:
+            others_names.append((first, key))
     said = 0
     for segment in reversed(segments):
         if now_ms - segment.end_ms > ADDRESSED_LOOKBACK_MS:
@@ -353,23 +353,26 @@ def addressed_to_user(
     return None
 
 
-def _other_addressee(text: str, others_names: set[str], tokens: frozenset[str]) -> bool:
-    """O "você" é de outra pessoa só com vocativo: a fala começa com o nome de alguém do cadastro ("Fábio Amaral,
-    você...") ou termina nele (", Fábio?"), num apelido que começa um nome do cadastro (", Bê?") ou numa palavra
-    curta com maiúscula. Nome no meio ("como o Fábio disse, você...") não tira a pergunta de quem usa o app.
-    # ponytail: vocativo longo fora do cadastro (", Carlos?") ainda conta como pergunta ao usuário; lista de nomes
-    comuns se aparecer no log."""
-    first = task_key(text).split()[:1]
-    if first and first[0] in others_names:
+def _other_addressee(text: str, others_names: Sequence[tuple[str, str]], tokens: frozenset[str]) -> bool:
+    """O "você" é de outra pessoa só com vocativo de alguém do cadastro: (a) a fala começa com o primeiro nome ou o
+    nome cadastrado e vírgula ("Fábio, você...", "Fábio Amaral, você..."); (b) o último trecho entre vírgulas antes
+    do último "?" é uma palavra só: o primeiro nome, ou o começo dele escrito com maiúscula (", Bê?" -> Bernardo;
+    ", pô?" e ", só?" em minúscula não). Nome como sujeito ou no meio ("Fábio disse que você...") não tira a pergunta
+    de quem usa o app. Sobrenome e empresa nunca contam.
+    # ponytail: vocativo fora do cadastro (", Carlos?") ainda conta como pergunta ao usuário; cadastro resolve."""
+    head, comma, _ = text.partition(",")
+    if comma and task_key(head) in {key for pair in others_names for key in pair}:
         return True
-    match = _VOCATIVE_END.search(text.strip())
-    if match is None:
+    end = text.rfind("?")
+    chunks = text[:end].split(",") if end > 0 else []
+    if len(chunks) < 2:
         return False
-    raw = match.group(1)
+    raw = chunks[-1].strip()
     word = task_key(raw)
-    if not word or word in _NOT_VOCATIVE or _calls_user(word, tokens):
+    if not word or " " in word or _calls_user(word, tokens):
         return False
-    return any(name.startswith(word) for name in others_names) or (raw[0].isupper() and len(word) <= 3)
+    firsts = {first for first, _key in others_names}
+    return word in firsts or (len(word) >= 2 and raw[:1].isupper() and any(f.startswith(word) for f in firsts))
 
 
 # ------------------------------------------------------------------ S4: registros de outras conversas
