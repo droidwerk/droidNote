@@ -407,7 +407,8 @@ class VoiceService:
         _return_named(units, owners, group_of, key_of, by_id, named)
         # Chaves estáveis: nada é renumerado. Grupo novo ganha um número que a
         # sessão nunca usou, nem o de uma voz fundida antes.
-        numbers = [int(k[1:]) for k in {*(s.speaker_cluster or "" for s in segments), *links} if k[1:].isdigit()]
+        seen = {*(s.speaker_cluster for s in segments if s.speaker_cluster), *links}
+        numbers = [int(k[1:]) for k in seen if k[1:].isdigit()]
         fresh = sorted(
             {g for g in group_of.values() if g not in key_of},
             key=lambda item: min(by_id[s].start_ms for s, g in group_of.items() if g == item),
@@ -447,7 +448,10 @@ class VoiceService:
         # Só os nomes dados pelo usuário ficam gravados como vínculo da voz. Os
         # reconhecidos pela impressão vocal são refeitos a cada rodada a partir
         # dos centróides: gravá-los fazia um acerto frágil virar permanente.
-        await self._store.replace_session_voices(session_id, dict(chosen_link))  # type: ignore[attr-defined]
+        # Chave fundida fica gravada sem pessoa: o número dela não volta nem
+        # numa reanálise depois de reiniciar, sem o contador do ao vivo.
+        retired = {key: None for key in seen if key not in kept}
+        await self._store.replace_session_voices(session_id, {**retired, **chosen_link})  # type: ignore[attr-defined]
 
         if live is not None:
             with live.lock:
@@ -877,7 +881,8 @@ def _keep_voices(
     de fusão), ela volta com a mesma chave. Só se funde quem é mesmo a mesma voz
     e tem o mesmo nome, ou nenhum dos dois tem; aí a chave dela não volta mais.
     Voz sem nome do usuário com menos de MIN_KEEP_S de fala é pedaço de outra:
-    fica no grupo que a absorveu (ao vivo, só depois de um minuto calada)."""
+    fica no grupo que a absorveu (ao vivo, só depois de um minuto calada); num
+    grupo com nome do usuário, só se fala menos que ele."""
     lost: dict[str, list[str]] = defaultdict(list)
     kept = set(key_of.values())
     for segment_id in group_of:
@@ -891,13 +896,17 @@ def _keep_voices(
     for key, segment_ids in lost.items():
         absorber = Counter(group_of[s] for s in segment_ids).most_common(1)[0][0]
         holder = key_of.get(absorber, "")
-        if key not in pinned and holder not in pinned:
-            talk = sum(by_id[s].end_ms - by_id[s].start_ms for s in segment_ids) / 1000.0
+        mates = [s for s, g in group_of.items() if g == absorber and by_id[s].speaker_cluster != key]
+        talk = sum(by_id[s].end_ms - by_id[s].start_ms for s in segment_ids) / 1000.0
+        rest_talk = sum(by_id[s].end_ms - by_id[s].start_ms for s in mates) / 1000.0
+        # Pedaço curto sem nome do usuário volta para quem o absorveu. Se esse
+        # grupo tem nome do usuário, só quando o pedaço fala menos que ele: um
+        # pedaço maior é a voz de verdade, e o nome não se espalha para ela.
+        if key not in pinned and (holder not in pinned or talk < rest_talk):
             recent = not final and now_ms - max(by_id[s].end_ms for s in segment_ids) < PENDING_MAX_GAP_MS
             if talk < MIN_KEEP_S and not recent:
                 log.info("voices folded short key=%s talk=%.1fs", key, talk)
                 continue
-        mates = [s for s, g in group_of.items() if g == absorber and by_id[s].speaker_cluster != key]
         own = [i for s in segment_ids for i in rows[s]]
         rest = [i for s in mates for i in rows[s]]
         same = bool(rest) and float(normalize(units[own].sum(axis=0)) @ normalize(units[rest].sum(axis=0))) >= MERGE_THRESHOLD
@@ -905,7 +914,7 @@ def _keep_voices(
         # (no ditado, todas são de quem grava). Nada entra numa voz com nome
         # dado pelo usuário de outro jeito. Nome reconhecido pela impressão só
         # segura quem fala mais que o grupo que a absorveu: aí não é pedaço.
-        if same and pinned.get(key) == pinned.get(holder) and (named.get(key) == named.get(holder) or len(own) < len(rest)):
+        if same and pinned.get(key) == pinned.get(holder) and (named.get(key) == named.get(holder) or talk < rest_talk):
             continue
         for segment_id in segment_ids:
             group_of[segment_id] = next_group

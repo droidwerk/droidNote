@@ -424,7 +424,7 @@ async def test_auto_recognized_voice_absorbs_its_fragment(voices, monkeypatch) -
             await store.save_segment(replace(item, speaker_id=ana.id))
     refined = await service.refine(session_id, final=True)
     assert set(_panel(refined)) == {"v1", "v2"}
-    assert await store.list_session_voices(session_id) == {}
+    assert await store.list_session_voices(session_id) == {"v3": None}
 
 
 @pytest.mark.asyncio
@@ -444,6 +444,33 @@ async def test_user_named_short_voice_is_never_folded(voices, monkeypatch, how, 
         await store.save_segment(replace(tiny, speaker_id=ana.id, speaker_locked=True))
     refined = await service.refine(session_id, final=final)
     assert (refined[1].speaker_cluster, refined[1].speaker_id) == ("v3", ana.id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+async def test_tiny_fragment_folds_into_a_user_named_voice(voices, monkeypatch, final) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    ana, bruno = await store.create_person("Ana"), await store.create_person("Bruno")
+    await service.assign(session_id, "v1", ana.id)
+    await service.assign(session_id, "v2", bruno.id)
+    refined = await service.refine(session_id, final=final)
+    assert set(_panel(refined)) == {"v1", "v2"}
+    people = {"v1": ana.id, "v2": bruno.id}
+    assert refined[1].speaker_id == people[refined[1].speaker_cluster]
+
+
+@pytest.mark.asyncio
+async def test_folded_number_is_not_reused_after_restart(voices, monkeypatch) -> None:
+    service, store = voices
+    session_id, turns = await _live_session(service, store, monkeypatch)
+    await _tiny_voice_then_talk(turns)
+    await service.refine(session_id)
+    service._live.pop(session_id)  # backend reiniciado: sem o contador do ao vivo
+    for _ in range(5):
+        await turns.add(3, None)
+    assert set(_panel(await service.refine(session_id, final=True))) == {"v1", "v2", "v4"}
 
 
 @pytest.mark.asyncio
