@@ -274,7 +274,7 @@ _YOU = frozenset({"voce", "vc", "tu"})  # singular; "vocês" é o grupo
 _ASK_VERBS = frozenset({"pode", "podia", "poderia", "consegue", "acha", "explica", "comenta", "manda"})
 # ponytail: palavras comuns fora de _STOPWORDS que ficam a uma letra de um nome; crescer pelo log.
 _NEAR_NAME = frozenset({"dessa", "desse"})
-# Vocativo no fim (", Bê?"): palavra com maiúscula depois da vírgula. Muletas comuns não são nome.
+# Vocativo no fim (", Bê?"): palavra depois da última vírgula. Muletas comuns não são nome.
 _VOCATIVE_END = re.compile(r",\s*([^\W\d_]+)\W*$")
 _NOT_VOCATIVE = frozenset({"ne", "ta", "ok", "sabe", "certo", "cara", "hein", "entendeu", "beleza", "viu", "gente",
                            "pessoal", "galera", "sim", "nao", "isso", "tudo", "ai", "la", "aqui"})
@@ -327,10 +327,9 @@ def addressed_to_user(
     pede algo ("?" ou pode, consegue, acha...), sem que a pessoa tenha falado 8 palavras desde então. O nome inteiro
     de outra pessoa do cadastro (`others`) sai antes: "Marina Lessa, pode revisar?" não chama José Lessa."""
     others_keys = [f" {task_key(name)} " for name in others if task_key(name)]
-    # Primeiro nome de cada outra pessoa do cadastro ("Fabio Amaral - Poliedro" -> "fabio"); nunca o de quem usa o app.
-    others_first = {
-        word for word in (next((w for w in task_key(n).split() if len(w) >= 3 and w not in _STOPWORDS), "")
-                          for n in others) if word and word not in tokens
+    # Palavras do nome de cada outra pessoa do cadastro ("Fabio Amaral" -> fabio, amaral); nunca as de quem usa o app.
+    others_names = {
+        w for n in others for w in task_key(n).split() if len(w) >= 3 and w not in _STOPWORDS and w not in tokens
     }
     said = 0
     for segment in reversed(segments):
@@ -347,17 +346,21 @@ def addressed_to_user(
             key = key.replace(other, " ")
         words = key.split()
         named = any(_calls_user(word, tokens) for word in words)
-        if not named and _YOU.intersection(words) and not _other_addressee(text, words, others_first, tokens):
+        if not named and _YOU.intersection(words) and not _other_addressee(text, others_names, tokens):
             named = True  # "você" sem outra pessoa nomeada na fala
         if named and ("?" in text or bool(_ASK_VERBS.intersection(words))):
             return segment
     return None
 
 
-def _other_addressee(text: str, words: Sequence[str], others_first: set[str], tokens: frozenset[str]) -> bool:
-    """O "você" é de outra pessoa: a fala cita o primeiro nome de alguém do cadastro ("Fábio, você...") ou termina
-    num vocativo que não é quem usa o app (", Bê?"; com maiúscula, ou começo de um primeiro nome do cadastro)."""
-    if others_first.intersection(words):
+def _other_addressee(text: str, others_names: set[str], tokens: frozenset[str]) -> bool:
+    """O "você" é de outra pessoa só com vocativo: a fala começa com o nome de alguém do cadastro ("Fábio Amaral,
+    você...") ou termina nele (", Fábio?"), num apelido que começa um nome do cadastro (", Bê?") ou numa palavra
+    curta com maiúscula. Nome no meio ("como o Fábio disse, você...") não tira a pergunta de quem usa o app.
+    # ponytail: vocativo longo fora do cadastro (", Carlos?") ainda conta como pergunta ao usuário; lista de nomes
+    comuns se aparecer no log."""
+    first = task_key(text).split()[:1]
+    if first and first[0] in others_names:
         return True
     match = _VOCATIVE_END.search(text.strip())
     if match is None:
@@ -366,7 +369,7 @@ def _other_addressee(text: str, words: Sequence[str], others_first: set[str], to
     word = task_key(raw)
     if not word or word in _NOT_VOCATIVE or _calls_user(word, tokens):
         return False
-    return raw[0].isupper() or any(name.startswith(word) for name in others_first)
+    return any(name.startswith(word) for name in others_names) or (raw[0].isupper() and len(word) <= 3)
 
 
 # ------------------------------------------------------------------ S4: registros de outras conversas

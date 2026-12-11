@@ -485,14 +485,19 @@ def test_addressed_real_live_line_with_misheard_name() -> None:
 @pytest.mark.parametrize("text", [
     "Tá. E aí, você tava amarrado nesse SG Copilot que o Fábio falou, Bê?",  # vocativo curto no fim
     "Fábio, você lembra qual que é esse SG?",  # primeiro nome do cadastro no começo
-    "O Fábio falou de um SG. Você lembra qual que é esse SG?",
-    "E você, consegue ver isso amanhã, Carlos?",  # vocativo fora do cadastro, com maiúscula
+    "Fabio Prado, você pode mandar o número?",  # nome inteiro do cadastro como vocativo
+    "E você, consegue ver isso amanhã, Fábio?",  # nome do cadastro no fim
 ])
 def test_addressed_voce_to_someone_else(text) -> None:
     assert _to_user(text) is None
 
 
 @pytest.mark.parametrize("text", [
+    "O Fábio falou de um SG. Você lembra qual que é esse SG?",  # nome no meio, não vocativo
+    "Como o Fábio disse, você pode mandar o número?",
+    "Você já falou com o Bernardo sobre isso?",
+    "Você consegue mandar o que o Fábio pediu?",
+    "Você usa o Power Automate, SharePoint?",  # maiúscula no fim que não é nome
     "E você, consegue mandar a planilha hoje",
     "Você pode ver isso, né?",  # muleta, não vocativo
     "Fábio falou do SG; você lembra qual é, Lessa?",  # o nome de quem usa o app ganha
