@@ -112,6 +112,8 @@ export function WelcomeModal({
           </li>
         ) : null}
       </ol>
+      {/* welcome-company: mesma nota pequena com respiro do rodapé, sem CSS novo. */}
+      <p className="welcome-company muted">{t("onboarding.tourHint")}</p>
       <div className="confirm-actions">
         <Button onClick={onTour}>{t("onboarding.takeTour")}</Button>
         <Button variant="primary" className="welcome-start" onClick={onClose}>

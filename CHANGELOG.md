@@ -11,6 +11,41 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+## [2.7.0] — 2026-12-11
+
+### Added
+- "What do I say now?" in the live bubble. It reads the last 10 minutes of the conversation with who said what, finds the last question asked to you, even when the transcript got your name wrong, and gives you a ready line (Say / Why / If they push back) based on the conversation and the meeting's documents, with sources. Each meeting has one conversation in the bubble. As in Chat, the question, the last 10 minutes of the conversation with speaker names, the document excerpts and the last Advisor comments go to OpenAI, outside Brazil. Works with the OpenAI engine.
+
+### Changed
+- The Advisor now listens along with you. It checks for a suggestion about every 90 seconds (it was about 5 minutes), reads the meeting's documents and, when someone asks you something, suggests your answer within seconds. It talks to you and never gives orders to the group. A question asked to another person is not treated as yours.
+- Cost on your own OpenAI key goes up to about US$ 0.06 per hour of meeting (it was well under 1 cent). Answers to "What do I say now?" think a little longer, 1 to 3 seconds more. Each answer to "What do I say now?" is charged separately on your key, as a Chat question, outside that hourly cost.
+- With the Advisor on, up to 8 minutes of conversation, with who spoke shown as codes ([VOCÊ], [P1]) and not names, and up to 4 excerpts of the meeting's documents go to OpenAI, outside Brazil. Names from your people list and amounts are masked; a name that is not in the list may go along. PRIVACY.md, in the repository, lists everything that goes.
+- Answers that searched the internet show their source again.
+
+### Fixed
+- The Voices panel no longer fills up with short "Voice N" lanes. A short piece of speech goes back to the voice that said it, and the speech of a voice that was recognized or that you named, yours included, no longer passes to someone else.
+- Text documents (.md, .txt) with accents are read correctly.
+
+## [2.6.3] — 2026-12-10
+
+### Fixed
+- Voices panel while you record: no voice drops off mid-conversation, after a new analysis or when you stop. A voice split in two by mistake no longer shows up as an extra speaker that then vanishes, and the names in the transcript no longer switch with each new analysis.
+- A voice you named, or one DroidNote recognized from a saved voice, keeps all of its speech in every new analysis. It no longer merges into another voice, and its speech comes back to it even when a new analysis groups it with another named person or folds part of it into a new group.
+- The menu for naming who speaks, in the transcript, now stays open, keeps its place and keeps what you typed while you scroll its list, resize the window or new live speech arrives. It opens with keyboard focus inside and gives focus back to the speaker label when it closes.
+- "Apply to the whole voice" in that menu now works. Checked, naming a turn names every part of that voice and DroidNote learns the voice; unchecked, it names only that turn.
+
+## [2.6.2] — 2026-12-10
+
+### Fixed
+- The app no longer fails to start on some Windows PCs after installing. The background engine could crash with "Unable to configure formatter 'default'" when it was started outside the app, for example by an antivirus that checks new programs.
+- Preferences: Refresh list no longer discards a model choice you have not saved yet.
+
+### Changed
+- Setup now says, where it installs Ollama and while it installs, that you need no Ollama account and no terminal, and that you can close the Ollama window if it opens. DroidNote installs Ollama and downloads the model by itself.
+- On a PC with less than 8 GB of free memory or no NVIDIA graphics card, setup now says that the OpenAI API with your own paid key is usually faster and more accurate there, and that the audio and text then go to OpenAI. Local models stay selected, without the Recommended label on that PC.
+- The tour step about recording says the tour records and downloads nothing. The message about the missing transcription model now says DroidNote downloads it by itself in the background and that you do not need to record or click anything.
+- The welcome window says where to open the tour again: the full tour is in Help, and the ? at the top of each screen shows the tour of that screen.
+
 ## [2.6.1] — 2026-12-08
 
 ### Added
@@ -308,7 +343,10 @@ _No notes were written for this release._
 ### Added
 - First version of the DroidNote Windows app: capture, local transcription, minutes.
 
-[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.6.1...HEAD
+[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/droidwerk/droidNote/compare/v2.6.3...v2.7.0
+[2.6.3]: https://github.com/droidwerk/droidNote/compare/v2.6.2...v2.6.3
+[2.6.2]: https://github.com/droidwerk/droidNote/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/droidwerk/droidNote/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/droidwerk/droidNote/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/droidwerk/droidNote/compare/v2.4.2...v2.5.0

@@ -35,7 +35,7 @@ type Block =
   | { kind: "table"; header: string[]; align: Align[]; rows: string[][] }
   | { kind: "list"; ordered: boolean; items: { text: string; level: number }[] };
 
-/** "[01:29 José Lessa]" ou "[6:58]": os colchetes vão junto com a marca; o resto fica como texto. */
+/** "[01:29 Raul Tessa]" ou "[6:58]": os colchetes vão junto com a marca; o resto fica como texto. */
 const BRACKET_STAMP = /\[(\d{1,2}:\d{2}(?::\d{2})?)([^\]\[\n]{0,60})\]|\b(\d{1,2}:\d{2}(?::\d{2})?)\b/g;
 // Ordem importa: fórmula e código antes de negrito/itálico, para "$a*b$" não virar itálico.
 const INLINE =

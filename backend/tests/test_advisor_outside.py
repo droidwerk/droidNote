@@ -76,8 +76,10 @@ class FakeLlm:
         self.cancelled = False
         self.on_call = None
 
-    async def generate_json(self, prompt: str, *, system: str | None = None, max_tokens: int | None = None) -> str:
-        self.calls.append({"prompt": prompt, "system": system, "max_tokens": max_tokens})
+    async def generate_json(
+        self, prompt: str, *, system: str | None = None, max_tokens: int | None = None, reasoning: str | None = None
+    ) -> str:
+        self.calls.append({"prompt": prompt, "system": system, "max_tokens": max_tokens, "reasoning": reasoning})
         if self.on_call:
             await self.on_call()
         if self.delay:

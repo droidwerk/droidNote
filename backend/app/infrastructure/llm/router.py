@@ -43,8 +43,16 @@ class LlmRouter:
     def set_api_key(self, key: str) -> None:
         self.openai.api_key = key
 
-    async def generate_json(self, prompt: str, *, system: str | None = None, max_tokens: int | None = None) -> str:
-        return await self._engine().generate_json(prompt, system=system, max_tokens=max_tokens)
+    def _reasoning(self, reasoning: str | None) -> dict[str, str]:
+        """Esforço de raciocínio só vai para a OpenAI; o motor local não conhece o argumento."""
+        return {"reasoning": reasoning} if reasoning and self.is_cloud else {}
+
+    async def generate_json(
+        self, prompt: str, *, system: str | None = None, max_tokens: int | None = None, reasoning: str | None = None
+    ) -> str:
+        return await self._engine().generate_json(
+            prompt, system=system, max_tokens=max_tokens, **self._reasoning(reasoning)
+        )
 
     async def generate_json_stream(
         self,
@@ -62,8 +70,11 @@ class LlmRouter:
         system: str | None = None,
         images: Sequence[bytes] | None = None,
         max_tokens: int | None = None,
+        reasoning: str | None = None,
     ) -> str:
-        return await self._engine().generate_text(prompt, system=system, images=images, max_tokens=max_tokens)
+        return await self._engine().generate_text(
+            prompt, system=system, images=images, max_tokens=max_tokens, **self._reasoning(reasoning)
+        )
 
     async def generate_text_stream(
         self,
@@ -72,8 +83,11 @@ class LlmRouter:
         *,
         system: str | None = None,
         images: Sequence[bytes] | None = None,
+        reasoning: str | None = None,
     ) -> str:
-        return await self._engine().generate_text_stream(prompt, on_token, system=system, images=images)
+        return await self._engine().generate_text_stream(
+            prompt, on_token, system=system, images=images, **self._reasoning(reasoning)
+        )
 
     async def supports_images(self) -> bool:
         return await self._engine().supports_images()

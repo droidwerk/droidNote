@@ -97,7 +97,13 @@ def _loader(kind: str, path: Path):
     if kind == "text":
         from langchain_community.document_loaders.text import TextLoader
 
-        return TextLoader(str(path), autodetect_encoding=True)
+        # Sem chardet o autodetect falha: UTF-8 (com ou sem BOM), senão o ANSI do Windows.
+        try:
+            path.read_bytes().decode("utf-8-sig")
+            encoding = "utf-8-sig"
+        except UnicodeDecodeError:
+            encoding = "cp1252"
+        return TextLoader(str(path), encoding=encoding)
     if kind == "excel":
         return _excel_loader(path)
     raise DocumentError("unsupported")

@@ -397,3 +397,166 @@ def test_b1_record_key() -> None:
     partial = rules.record_key("B", None, "Erro de exportação volta na sprintar")
     assert rules._cites(old, same) and not rules._cites(old, other) and not rules._cites(old, partial)
     assert not rules._cites(old, rules.record_key("C", None, "Erro de exportação volta na sprint 12"))
+
+
+# ------------------------------------------------------------------------- advisor 2.7: pergunta para quem usa o app
+
+TESSA = rules.self_tokens("Raul Tessa")
+ASKED = "Acho que vocês ainda usam esse Nimbo Flow, né, Atessa? Não sei se o Atessa conhece isso."
+
+
+def _addressed(rows, now_ms=60_000):
+    segments = [_seg(i, text, start, start + 3000, source=source) for i, (text, start, source) in enumerate(rows)]
+    return rules.addressed_to_user(segments, _mine, TESSA, now_ms)
+
+
+def test_addressed_fuzzy_atessa_matches_tessa() -> None:
+    assert _addressed([(ASKED, 40_000, "loopback")]).id == "s0"
+    assert _addressed([("Tesa, pode mandar o relatório amanhã", 40_000, "loopback")]) is None  # 4 letras: não
+    assert _addressed([("Tesse, pode mandar o relatório amanhã", 40_000, "loopback")]).id == "s0"  # 1 letra
+    assert _addressed([("A Atessa abriu a reunião de hoje.", 40_000, "loopback")]) is None  # sem pergunta
+    assert _addressed([(ASKED, 40_000, "loopback")], now_ms=40_000 + 3000 + 120_001) is None  # mais de 2 min
+
+
+def test_addressed_voce_question() -> None:
+    assert _addressed([("E você, consegue mandar a planilha hoje", 40_000, "loopback")]).id == "s0"
+    assert _addressed([("Vocês mandam a planilha hoje?", 40_000, "loopback")]) is None  # o grupo
+    assert _addressed([("O que vocês acham do prazo da entrega?", 40_000, "loopback")]) is None
+
+
+def test_addressed_cleared_after_user_speaks_8_words() -> None:
+    rows = [(ASKED, 30_000, "loopback"), ("Sim, é isso mesmo, tem essa função", 40_000, "mic")]
+    assert _addressed(rows).id == "s0"  # 7 palavras: ainda não respondeu
+    rows.append(("Lá no portal.", 50_000, "mic"))
+    assert _addressed(rows) is None
+
+
+def test_addressed_ignores_user_own_lines() -> None:
+    assert _addressed([("Tessa, você pode ver isso aqui?", 40_000, "mic")]) is None
+
+
+def test_tag_question_ta_bom_not_question() -> None:
+    line = "Tá, gente, eu mandei um e-mail com a planilha para todos ontem, tá bom?"
+    assert rules.untag(line) == "Tá, gente, eu mandei um e-mail com a planilha para todos ontem"
+    assert not rules._is_question(line)
+    inp = _inp([_seg(0, line, 0, 3000)], 60_000)
+    assert [c for c in candidates(inp) if c.kind == "question"] == []
+    assert _addressed([(line, 40_000, "loopback")]) is None
+    assert rules._is_question("Quem fecha a pauta da sexta-feira? Tá bom?")
+
+
+@pytest.mark.parametrize(("text", "group"), [
+    ("Definam quem fecha a pauta da sexta.", True),
+    ("Confirmem o prazo do lote com o fornecedor.", True),
+    ("Alinhem a lista de grupos antes da migração.", True),
+    ("Diga: eu fecho a pauta até sexta.", False),
+    ("Pergunte quem fecha a pauta da sexta.", False),
+    ("Também vale conferir o prazo do lote.", False),
+    ("Mensagem do fornecedor ainda não chegou, confirme.", False),
+])
+def test_group_imperative_dropped(text, group) -> None:
+    assert rules.group_order(text) is group
+    raw = json.dumps({"tipo": "sugestao", "categoria": "proximo_passo", "texto": text,
+                      "base": "quem fecha a pauta da sexta"})
+    _got, code = rules.read_suggestion(raw, ["e quem fecha a pauta da sexta afinal"], [], "pt", [])
+    assert (code == "suggest:group") is group
+
+
+def test_addressed_full_name_of_another_person_does_not_call_user() -> None:
+    segments = [_seg(0, "Marina Tessa, pode revisar o contrato?", 40_000, 43_000, source="loopback")]
+    assert rules.addressed_to_user(segments, _mine, TESSA, 60_000, ["Marina Tessa"]) is None
+    assert rules.addressed_to_user(segments, _mine, TESSA, 60_000).id == "s0"  # sem cadastro: como antes
+
+
+# Teste ao vivo 2.7, com falas e nomes inventados (nada da chamada real).
+OTHERS = ["Carla Mota - Orion", "Renato - Orion", "Marina Tessa", "Raul Ramos", "Sofia Reis", "Poliana Dias"]
+
+
+def _to_user(text: str, others=OTHERS):
+    segments = [_seg(0, text, 40_000, 43_000, source="loopback")]
+    return rules.addressed_to_user(segments, _mine, TESSA, 60_000, others)
+
+
+def test_addressed_misheard_name_next_to_common_word() -> None:
+    line = "Acho que vocês já usam esse painel de custos, né, Atessa? Não sei se o Atessa sabe disso, dessa ou daquela."
+    assert _to_user(line).id == "s0"
+
+
+@pytest.mark.parametrize("text", [
+    "Carla Mota, você pode mandar o número?",  # nome cadastrado inteiro + vírgula no começo
+    "Carla, você consegue?",  # primeiro nome + vírgula no começo
+    "Você consegue, Rê?",  # começo do primeiro nome, com maiúscula, no último trecho antes do "?"
+    "E você, consegue ver isso amanhã, Carla?",
+    "Você pode mandar, Carla? Eu espero aqui.",  # o "?" final da fala é o último "?"
+])
+def test_addressed_voce_to_someone_else(text) -> None:
+    assert _to_user(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "Como a Carla disse, você pode mandar o número?",  # nome no meio
+    "Carla disse que você pode mandar o número?",  # nome como sujeito, sem vírgula
+    "Renato falou que você ia mandar, consegue?",
+    "Mota comentou que você tem o número, pode mandar?",  # sobrenome não é candidato
+    "Orion pediu que você mande o contrato, consegue?",  # empresa não é candidata
+    "Você consegue mandar isso, pô?",  # minúscula: não vale como começo de "Poliana"
+    "Você pode mandar, só?",  # minúscula: não vale como começo de "Sofia"
+    "Você pode mandar o número, Tessa?",  # o nome de quem usa o app
+    "Você usa o fluxo de aprovação, SharePoint?",  # maiúscula que não é nome do cadastro
+    "Você pode mandar, Carla Mota?",  # dois tokens no fim: regra (b) pede um só
+    "Você já falou com o Renato sobre isso?",
+    "E você, consegue mandar a planilha hoje",
+    "Você pode ver isso, né?",
+    "Raul, você pode revisar o contrato?",  # "Raul" de "Raul Ramos" é também de quem usa o app
+])
+def test_addressed_voce_still_to_user(text) -> None:
+    assert _to_user(text).id == "s0"
+
+
+@pytest.mark.parametrize("text", [
+    "Essa equipe nova, a gente consegue criar um grupo maior?",  # "essa" dentro de "tessa"
+    "Nessa parte a gente consegue fechar hoje?",
+    "Quem cuida dessa parte do contrato?",
+])
+def test_addressed_common_word_is_not_the_misheard_name(text) -> None:
+    assert _to_user(text) is None
+
+
+# Teste ao vivo 2.7, rodada 4: vocativo no meio da fala; pergunta já respondida por outra voz.
+@pytest.mark.parametrize("text", [
+    "O Renato falou de um grupo, Renato, que a gente criou ontem... Você lembra qual que é esse grupo? É um só?",
+    "Sobre o painel de custos, Sofia, você consegue mandar o link hoje?",
+])
+def test_addressed_mid_line_vocative_is_someone_else(text) -> None:
+    assert _to_user(text) is None
+
+
+def _turns(*rows, now_ms):
+    segments = [_seg(i, text, start, start + 3000, cluster=voice, source="mic" if voice == "me" else "loopback")
+                for i, (text, start, voice) in enumerate(rows)]
+    return rules.addressed_to_user(segments, _mine, TESSA, now_ms, OTHERS)
+
+
+def test_addressed_dropped_after_another_voice_answers() -> None:
+    ask = ("Tessa, você sabe qual é o prazo do lote?", 40_000, "v1")
+    assert _turns(ask, now_ms=70_000).id == "s0"
+    assert _turns(ask, ("É sexta, eu vi no portal.", 52_000, "v2"), now_ms=70_000) is None  # t+12 s; card em t+30 s
+    assert _turns(ask, ("Ah, sim.", 52_000, "v2"), now_ms=70_000).id == "s0"  # 2 palavras: não respondeu
+    assert _turns(ask, ("Porque o fornecedor ainda não confirmou nada.", 52_000, "v1"), now_ms=70_000).id == "s0"
+    assert _turns(ask, ("É sexta, eu vi no portal.", 52_000, None), now_ms=70_000).id == "s0"  # voz desconhecida
+
+
+def test_addressed_dropped_when_asker_moves_on() -> None:
+    ask = ("Tessa, você sabe qual é o prazo do lote?", 40_000, "v1")
+    assert _turns(ask, ("Carla, você tem o número do contrato?", 50_000, "v1"), now_ms=70_000) is None
+    assert _turns(ask, ("E vocês, o que acham do prazo?", 50_000, "v1"), now_ms=70_000) is None
+    assert _turns(ask, ("Tem o número aí?", 50_000, "v1"), now_ms=70_000).id == "s0"  # seguimento, ainda para Tessa
+
+
+def test_addressed_kept_when_asker_follows_up_after_short_reply() -> None:
+    # Achado csq-testes rodada 4: a continuação de quem perguntou não conta como resposta de outra voz.
+    ask = ("Tessa, você sabe qual é o prazo do lote?", 40_000, "v1")
+    rows = (ask, ("Não sei não", 50_000, "v2"), ("Tem o número aí?", 53_000, "v1"))
+    assert _turns(*rows, now_ms=70_000).id == "s0"
+    # Nome do cadastro só citado (não vocativo) na pergunta seguinte não tira a pergunta do usuário.
+    assert _turns(ask, ("O Renato já mandou o contrato?", 50_000, "v1"), now_ms=70_000).id == "s0"

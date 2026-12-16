@@ -204,10 +204,10 @@ def test_c51_no_search_by_person() -> None:
     assert recall_for("o que a Marina decidiu sobre o prazo da proposta?", [prazo], names)[:1] == [prazo]
 
 
-# ------------------------------------------------------------------------- teste ao vivo de 2026-12-04
+# ------------------------------------------------------------------------- falas inventadas (caso do teste ao vivo de 2026-12-04)
 
-GATEWAY = ("Foi levantada a possibilidade de criar futuramente um AI gateway para centralizar APIs e apoiar o controle "
-           "de custos; Diego considerou que o passado recente mostra gasto alto com chamadas repetidas.")
+GATEWAY = ("Foi levantada a possibilidade de criar futuramente um portal único de fornecedores para reunir os pedidos "
+           "e apoiar o controle de custos; Rui considerou que o passado recente mostra gasto alto com pedidos repetidos.")
 BUSINESS = [Record("minutes", "G", None, text, T0, raw=text) for text in (
     GATEWAY,
     "Consultoria virtual contratada para o projeto de dados",
@@ -249,7 +249,7 @@ def test_quote_never_cut_mid_sentence() -> None:
     long_end = "Fim. " + "palavra " * 100
     assert rules._one_line(long_end).endswith("…")  # fim de frase cedo demais: corta na palavra
     assert rules._one_line("  curta   linha. ") == "curta linha."
-    found = _found("recall", _inp([_seg("Vamos criar um AI gateway para centralizar as APIs?")], 25,
+    found = _found("recall", _inp([_seg("Vamos criar um portal único de fornecedores para reunir os pedidos?")], 25,
                                   records={"q1": BUSINESS}))
     assert found and found[0].params["quote"] == quote
 

@@ -19,6 +19,11 @@ import {
   dropComments,
   focusAfterDelete,
   kindMeta,
+  liveAskBody,
+  liveChatKey,
+  QUICK_ASKS,
+  readLiveChat,
+  saveLiveChat,
   mergeComments,
   modeFrom,
   noticeKey,
@@ -466,11 +471,11 @@ const PT = {
   "consent.advisorCloudWeb":
     "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, trechos do texto desta conversa e de reuniões anteriores são enviados à OpenAI, fora do Brasil, durante a reunião. Perguntas feitas na conversa podem ser pesquisadas na internet.",
   "advisor.lead":
-    "Comentários curtos sobre a conversa, durante a gravação. Ele lembra o que já foi tratado em outras reuniões, quando o assunto é o mesmo, mostra de onde veio e sugere o que fazer a partir da conversa. Funciona com o motor OpenAI: durante a reunião, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa, sem dizer quem falou, o título da reunião, até 3 sugestões que ele já mostrou nesta reunião e algumas linhas de reuniões anteriores, também das gravadas com modelos locais. Nomes do seu cadastro de pessoas são trocados por [nome]; um nome que não está no cadastro pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
+    "Comentários curtos sobre a conversa, durante a gravação. Ele lembra o que já foi tratado em outras reuniões, quando o assunto é o mesmo, mostra de onde veio e sugere o que fazer a partir da conversa. Funciona com o motor OpenAI: durante a reunião, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes, e até 4 trechos dos documentos desta gravação, escolhidos pelo assunto, o título da reunião, até 3 sugestões que ele já mostrou nesta reunião e algumas linhas de reuniões anteriores, também das gravadas com modelos locais. Nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome que não está no cadastro pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
   "about.controlHint":
-    "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa, sem dizer quem falou; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por [nome] ou barram o envio; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais.",
+    "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat e, durante uma gravação, os últimos 10 minutos da conversa e os últimos comentários do Conselheiro; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes, e até 4 trechos dos documentos desta gravação, escolhidos pelo assunto; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...) ou barram o envio, e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais.",
   "privacy.openaiBody":
-    "Se você ligar a API OpenAI, saem deste computador e vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa, sem dizer quem falou; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por [nome] ou barram o envio; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais. O DroidNote não é o provedor do modelo. Vale a política de privacidade e os termos da OpenAI. Apagar algo no DroidNote não apaga o que já foi enviado.",
+    "Se você ligar a API OpenAI, saem deste computador e vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat e, durante uma gravação, os últimos 10 minutos da conversa e os últimos comentários do Conselheiro; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes, e até 4 trechos dos documentos desta gravação, escolhidos pelo assunto; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...) ou barram o envio, e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais. O DroidNote não é o provedor do modelo. Vale a política de privacidade e os termos da OpenAI. Apagar algo no DroidNote não apaga o que já foi enviado.",
   "privacy.localBody":
     "Áudio, transcrição e notas permanecem neste computador. O arquivo WAV é opcional e pode ser desligado em Preferências. Se depois você ligar a API OpenAI, textos dessas reuniões podem ir para a OpenAI quando o app os consulta: no Chat, na ata, na conferência de tarefas e, com o Conselheiro ligado, como linhas de reuniões anteriores.",
   "advisor.webHint":
@@ -638,4 +643,23 @@ test("F-66 evento do WS: o que cada um pede à tela ao vivo", () => {
   // removed tira; outro tipo é ignorado
   assert.deepEqual(advisorEventEffect({ type: "advisor", session_id: "s1", removed: ["c1", 3] }).removed, ["c1"]);
   assert.equal(advisorEventEffect({ type: "hello" }).ignore, true);
+});
+
+test("2.7 live ask: style live, one chat per recording, still 4 quick asks", () => {
+  assert.deepEqual([...QUICK_ASKS], ["sofar", "decided", "missed", "suggest"]);
+  assert.equal(liveAskBody("o que eu falo agora?", null, "s1", "pt").style, "live");
+  const items = new Map();
+  const storage = { getItem: (k) => items.get(k) ?? null, setItem: (k, v) => items.set(k, v) };
+  assert.equal(readLiveChat(storage, "s1"), null);
+  saveLiveChat(storage, "s1", "chat-a");
+  // Bolha fechada e aberta de novo (remount): a mesma conversa.
+  assert.equal(liveAskBody("e agora?", readLiveChat(storage, "s1"), "s1", "pt").chat_id, "chat-a");
+  assert.equal(readLiveChat(storage, "s2"), null);
+  assert.equal(liveChatKey("s1"), "liveask:s1");
+  assert.equal(readLiveChat(undefined, "s1"), null);
+  const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("full"); } };
+  assert.equal(readLiveChat(broken, "s1"), null);
+  saveLiveChat(broken, "s1", "x");
+  assert.equal(CATALOGS.pt.mini.askLabel_suggest, "O que eu falo agora?");
+  for (const lang of LANGS) assert.ok(CATALOGS[lang].mini.askLabel_suggest.endsWith("?"), lang);
 });

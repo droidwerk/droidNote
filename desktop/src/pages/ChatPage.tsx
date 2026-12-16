@@ -271,7 +271,9 @@ export function ChatPage({ recipes = [], focus, onOpenSession, onFocusConsumed, 
     setActiveId(detail.chat.id);
     setActiveThread(detail.chat);
     setMessages(detail.messages);
-    setStyle([...detail.messages].reverse().find((item) => item.role === "assistant")?.style ?? "normal");
+    // "live" é só da bolha da gravação: aqui a conversa segue no modo normal.
+    const last = [...detail.messages].reverse().find((item) => item.role === "assistant")?.style ?? "normal";
+    setStyle(last === "live" ? "normal" : last);
     setPendingFocus(null);
     setFailures({});
     // Os chips da última pergunta voltam todos. Conversa apagada some da lista.

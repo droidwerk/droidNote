@@ -81,6 +81,36 @@ export function refusedAsk(
   return { answer: before, question: typed ? question : "" };
 }
 
+/** Atalhos da bolha (advisor 2.7: "suggest" é "O que eu falo agora?"). Quatro, nunca mais. */
+export const QUICK_ASKS = ["sofar", "decided", "missed", "suggest"] as const;
+
+/** Uma conversa por gravação: a bolha e a tela da gravação, montadas de novo, seguem a mesma (sessionStorage). */
+export function liveChatKey(sessionId: string): string {
+  return `liveask:${sessionId}`;
+}
+
+export function readLiveChat(storage: Pick<Storage, "getItem"> | undefined, sessionId: string | null): string | null {
+  if (!storage || !sessionId) return null;
+  try {
+    return storage.getItem(liveChatKey(sessionId)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLiveChat(storage: Pick<Storage, "setItem"> | undefined, sessionId: string, chatId: string): void {
+  try {
+    storage?.setItem(liveChatKey(sessionId), chatId);
+  } catch {
+    // Armazenamento cheio ou bloqueado: a próxima pergunta abre outra conversa, nada quebra.
+  }
+}
+
+/** Corpo do /chat/ask da bolha: estilo "live" sempre (o backend volta ao normal se a gravação parou). */
+export function liveAskBody(message: string, chatId: string | null, sessionId: string, locale: string) {
+  return { message, chat_id: chatId, session_id: sessionId, ui_language: locale, style: "live" as const };
+}
+
 /** Tipos na ordem da tela; a sugestão vem logo depois da pergunta. "Você falando há muito tempo" vem desligado. */
 export const ADVISOR_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "suggestion", "talk_time", "recall", "fact", "outside"];
 export const DEFAULT_KINDS: readonly AdvisorKind[] = ["task", "time", "question", "suggestion", "recall", "fact", "outside"];
@@ -128,7 +158,7 @@ export function commentActions(comment: AdvisorComment, where: "main" | "capsule
   return { primary, more };
 }
 
-const COUNT_KEYS = ["check", "suggest", "outside", "web_session", "web_day", "day"] as const;
+const COUNT_KEYS = ["check", "suggest", "addressed", "outside", "web_session", "web_day", "day"] as const;
 const LAST_KINDS = ["outside", "recall", "fact", "suggestion"];
 
 function countsFrom(value: unknown): Record<string, number> {

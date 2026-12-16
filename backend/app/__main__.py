@@ -1,4 +1,16 @@
+import os
 import sys
+
+
+def ensure_std_streams() -> None:
+    # O build sem console (sidecar.spec, console=False) abre o sidecar com
+    # sys.stdout e sys.stderr = None quando ninguém passa os handles. Logging e
+    # uvicorn chamam .isatty() neles e o app morre na subida ("Unable to configure
+    # formatter 'default'"). Sem console, a saída vai para o nulo.
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
 
 # Módulos carregados só quando alguém usa a função (documentos do chat, fusos do
 # calendário, upload). O PyInstaller pode deixá-los de fora sem ninguém notar:
@@ -44,6 +56,7 @@ def selfcheck() -> int:
 
 
 if __name__ == "__main__":
+    ensure_std_streams()
     if "--selfcheck" in sys.argv:
         sys.exit(selfcheck())
     from app.main import run

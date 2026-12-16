@@ -9,14 +9,17 @@ from datetime import UTC, datetime, timedelta
 from itertools import zip_longest
 from typing import Protocol
 
+from app.application import advisor_rules
+from app.application.documents_pick import live_terms, pick_chunks
 from app.application.prompts import (
     CHAT_MAP_SYSTEM,
+    ago,
     chat_grounded_rules,
     chat_identity,
     chat_map_prompt,
     chat_style_rules,
-    chat_turn_reminder,
     chat_system,
+    chat_turn_reminder,
 )
 from app.application.sessions import _STOPWORDS, _fold, _fts_query
 from app.application.summarize import voice_label
@@ -43,7 +46,18 @@ SCOPE_NOTE_SESSIONS = 8
 SCOPE_NOTE_CHARS = 700
 MAX_IMAGES = 3
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
-STYLES = ("normal", "fast", "study", "solve")
+STYLES = ("normal", "fast", "study", "solve", "live")
+# Estilo "live" (advisor 2.7): a bolha da gravação em andamento. Fim da conversa por tempo, documentos pelo assunto
+# dos últimos 2 minutos, o que o Conselheiro já mostrou. Gravação parada: vira "normal".
+LIVE_TAIL_MS = 600_000
+LIVE_TAIL_CHARS = 12_000
+LIVE_EARLIER_CHARS = 3_000
+LIVE_TERMS_MS = 120_000
+LIVE_DOCUMENT_CHARS = 10_000
+LIVE_DOCUMENT_EXCERPTS = 8
+LIVE_MEMORY_CHARS = 1_200
+LIVE_HISTORY_TURNS = 6
+LIVE_ADVISOR_COMMENTS = 5
 # Comandos "/" do chat (ChatPage COMMANDS): o texto do comando é instrução, não assunto, então não
 # vira busca; a resposta vê o conteúdo inteiro (cobertura). Os de estudo usam as regras do modo estudo.
 COMMANDS = ("summary", "tasks", "decisions", "glossary", "flashcards", "exercises", "onepage", "exam")
@@ -247,29 +261,38 @@ class ChatService:
             # Chamada escolhida e escopo automático: só ela entra na busca e no catálogo.
             scope = ChatScope(session_ids=(focus,))
         fast = style == "fast"
+        live = False
+        if style == "live":
+            focused = await self._store.get_session(focus) if focus else None
+            live = focused is not None and focused.status == "recording" and not command
+            style = "live" if live else "normal"
         # Cobertura: pedido sem assunto ("me ajude a estudar esse vídeo") ou modo estudo vê o
         # conteúdo inteiro em baixa resolução, não só o começo.
-        coverage = bool(command) or style == "study" or not _fts_query(cleaned)
-        # Comando "/": o texto é instrução ("Crie flashcards..."), não assunto; não entra na busca.
-        # Ele segue valendo para o map-reduce ("Liste as tarefas" numa reunião longa).
-        query = "" if command else cleaned
-        # Material de conversa na lixeira não entra (get_session já esconde a lixeira).
-        docs_focus = focus if focus and await self._store.get_session(focus) else None
-        docs = await self._retrieve_documents(
-            query, chat.id, docs_focus, limit=FAST_DOCUMENT_CHARS if fast else MAX_DOCUMENT_CHARS, coverage=coverage
-        )
-        talk = await self._retrieve(
-            cleaned,
-            search=not command,
-            session_id=focus,
-            segment_ids=segment_ids or [],
-            scope=scope,
-            limit=FAST_CONTEXT_CHARS if fast else MAX_CONTEXT_CHARS,
-            coverage=coverage,
-            fast=fast,
-            # O corte das citações acontece aqui, antes da ordem de tempo: senão cairia o fim da reunião.
-            max_excerpts=max(0, MAX_CITATIONS - len(docs.excerpts)),
-        )
+        coverage = not live and (bool(command) or style == "study" or not _fts_query(cleaned))
+        if live and focus:
+            docs, talk = await self._live_context(cleaned, chat.id, focus)
+        else:
+            # Comando "/": o texto é instrução ("Crie flashcards..."), não assunto; não entra na busca.
+            # Ele segue valendo para o map-reduce ("Liste as tarefas" numa reunião longa).
+            query = "" if command else cleaned
+            # Material de conversa na lixeira não entra (get_session já esconde a lixeira).
+            docs_focus = focus if focus and await self._store.get_session(focus) else None
+            docs = await self._retrieve_documents(
+                query, chat.id, docs_focus, limit=FAST_DOCUMENT_CHARS if fast else MAX_DOCUMENT_CHARS,
+                coverage=coverage,
+            )
+            talk = await self._retrieve(
+                cleaned,
+                search=not command,
+                session_id=focus,
+                segment_ids=segment_ids or [],
+                scope=scope,
+                limit=FAST_CONTEXT_CHARS if fast else MAX_CONTEXT_CHARS,
+                coverage=coverage,
+                fast=fast,
+                # O corte das citações acontece aqui, antes da ordem de tempo: senão cairia o fim da reunião.
+                max_excerpts=max(0, MAX_CITATIONS - len(docs.excerpts)),
+            )
         history = await self._store.list_chat_messages(chat.id)
         if retry and history and history[-1].role == "user" and history[-1].content == cleaned:
             # Tentar de novo depois de um erro: a pergunta já está gravada e sem resposta.
@@ -298,18 +321,19 @@ class ChatService:
         # Trechos numerados: o modelo cita [n] e a tela liga o número à fonte.
         pairs = (docs.excerpts + talk.excerpts)[:MAX_CITATIONS]
         numbered = [f"[{index}] {text}" for index, (_citation, text) in enumerate(pairs, start=1)]
-        context = "\n\n".join(docs.headers + talk.headers + numbered)
+        context = "\n\n".join(docs.headers + talk.headers + numbered + (["[AGORA]"] if live else []))
         citations = [citation for citation, _text in pairs]
-        recent = history[-HISTORY_TURNS:]
+        recent = history[-(LIVE_HISTORY_TURNS if live else HISTORY_TURNS):]
         # Resolver: plano completo só no primeiro turno com fonte. O aviso "sem fonte" não conta,
         # nem um plano que já saiu da janela do histórico.
         follow_up = any(item.role == "assistant" and item.style == "solve" and item.citations for item in recent)
         has_sources = bool(pairs) or bool(images) or bool(docs.headers) or talk.noted
         rules = chat_style_rules(style, solve_target, follow_up=follow_up, question=cleaned, has_sources=has_sources)
-        system = chat_system(ui_language) + rules + chat_grounded_rules(grounded)
+        system = chat_system(ui_language, live=live) + rules + chat_grounded_rules(grounded)
         # Modelo local pequeno segue melhor a última linha do turno: o lembrete vai depois dos trechos.
         prompt = _build_prompt(
-            cleaned, context, recent, images=len(images), reminder=chat_turn_reminder(rules, notes=talk.mapped)
+            cleaned, context, recent, images=len(images), reminder=chat_turn_reminder(rules, notes=talk.mapped),
+            heading="Context from the meeting happening now and the user's documents:" if live else "",
         )
         # Rastro sem texto: modo, comando e quantos trechos entraram.
         log.info(
@@ -318,6 +342,8 @@ class ChatService:
         )
         # Só manda `images` quando há imagem: motores antigos não conhecem o argumento.
         extra: dict[str, object] = {"images": [item.data for item in images]} if images else {}
+        if live and getattr(self._llm, "is_cloud", False):
+            extra["reasoning"] = "low"  # CEO 2026-12-11: o chat ao vivo pensa um pouco antes (+1 a 3 s)
         parts: list[str] = []
 
         def reply(content: str, interrupted: bool = False) -> ChatMessage:
@@ -421,9 +447,12 @@ class ChatService:
         *,
         limit: int = MAX_DOCUMENT_CHARS,
         coverage: bool = False,
+        live: bool = False,
     ) -> _Context:
         """Trechos dos documentos anexados ao chat e do material da reunião em foco: os que casam com a
-        pergunta e, se faltar, o começo de cada um. Em cobertura, partes espalhadas por todas as páginas."""
+        pergunta e, se faltar, o começo de cada um. Em cobertura, partes espalhadas por todas as páginas.
+        `live`: `query` já é a consulta FTS (pergunta + assunto da conversa); até 8 trechos, e o começo de cada
+        documento só quando nada casa."""
         out = _Context()
         lister = getattr(self._store, "list_documents", None)
         if not callable(lister):
@@ -436,9 +465,15 @@ class ChatService:
             return out
         names = {item.id: item.name for item in documents}
         ids = list(names)
-        chunks = await self._store.search_document_chunks(ids, _fts_query(query), limit=10)
+        chunks = (
+            await pick_chunks(self._store, ids, query, LIVE_DOCUMENT_EXCERPTS)
+            if live
+            else await self._store.search_document_chunks(ids, _fts_query(query), limit=10)
+        )
         seen = {(chunk.document_id, chunk.ord) for chunk in chunks}
-        if coverage:
+        if live:
+            extra = []
+        elif coverage:
             # ponytail: lê até 2000 partes por documento; paginar se aparecer documento maior.
             spread = []
             for document_id in ids:
@@ -461,8 +496,8 @@ class ChatService:
             if len(excerpt) > MAX_DOCUMENT_EXCERPT:
                 excerpt = excerpt[: MAX_DOCUMENT_EXCERPT - 1] + "…"
             where = f" · p. {chunk.page}" if chunk.page else ""
-            line = f"[document] {names[chunk.document_id]}{where}\n{excerpt}"
-            if used + len(line) > limit or (not coverage and len(out.excerpts) >= 6):
+            line = f"[document] {names[chunk.document_id]}{where}\n{_unmark(excerpt) if live else excerpt}"
+            if used + len(line) > limit or (not coverage and len(out.excerpts) >= (8 if live else 6)):
                 break
             used += len(line)
             out.excerpts.append(
@@ -479,6 +514,94 @@ class ChatService:
                 )
             )
         return out
+
+    async def _speakers(
+        self,
+    ) -> tuple[Callable[[TranscriptSegment], str], Callable[[TranscriptSegment], bool], str]:
+        """Rótulo de quem fala, "é a própria pessoa?" e o nome dela (vazio sem dono do microfone)."""
+        people = {item.id: item.name for item in await self._store.list_people()}
+        self_id = await self._store.get_setting("self_person_id") or ""
+        self_name = people.get(self_id, "")
+
+        def label(segment: TranscriptSegment) -> str:
+            name = people.get(segment.speaker_id or "", "")
+            if not name and segment.speaker_cluster:
+                name = voice_label(segment.speaker_cluster, segment.language)
+            if not name and segment.source == "mic":
+                name = "Você"  # mesma regra da ata (render_transcript)
+            return name
+
+        def mine(segment: TranscriptSegment) -> bool:
+            return segment.speaker_id == self_id if self_name else segment.source == "mic"
+
+        return label, mine, self_name
+
+    async def _live_context(self, question: str, chat_id: str, session_id: str) -> tuple[_Context, _Context]:
+        """Estilo "live": (documentos, conversa). Os últimos 10 minutos como "[-m:ss] Nome: fala", com "(você)" nas
+        falas da pessoa; acertos da pergunta de antes disso, marcados [earlier]; documentos pela pergunta e pelos
+        últimos 2 minutos; o que o Conselheiro já mostrou e a pergunta que espera a pessoa (<conselheiro>)."""
+        label, mine, self_name = await self._speakers()
+        segments = await self._store.list_segments(session_id)
+        session = await self._store.get_session(session_id)
+        title = session.title if session else "Meeting"
+        now = segments[-1].end_ms if segments else 0
+        tail = [item for item in segments if now - item.start_ms <= LIVE_TAIL_MS]
+        terms = live_terms([item for item in tail if now - item.start_ms <= LIVE_TERMS_MS])
+        query = " OR ".join(part for part in (_fts_query(question), terms) if part)
+        docs = await self._retrieve_documents(query, chat_id, session_id, limit=LIVE_DOCUMENT_CHARS, live=True)
+        out = _Context(headers=[chat_identity(self_name)])
+        if self._memory is not None:
+            try:
+                thread = await self._memory.chat_context(session_id)
+            except Exception:
+                thread = ""
+            if thread:
+                out.headers.append(thread[:LIVE_MEMORY_CHARS])
+        block = await self._advisor_block(session_id, tail, mine, self_name, label, now)
+        if block:
+            out.headers.append(block)
+
+        def line(window: _Window, tag: str = "") -> str:
+            you = " (você)" if window.is_self else ""
+            return f"{tag}[{ago(now - window.first.start_ms)}] {window.speaker or '?'}{you}: {_unmark(window.text)}"
+
+        windows = _windows(tail, label, mine)
+        room = max(0, MAX_CITATIONS - len(docs.excerpts))
+        # O fim fica: passou do teto, saem as falas mais velhas.
+        while windows and (len(windows) > room or sum(len(line(w)) for w in windows) > LIVE_TAIL_CHARS):
+            windows.pop(0)
+        fts = _fts_query(question)
+        tail_ids = {item.id for item in tail}
+        earlier: list[_Window] = []
+        used = 0
+        for segment in (await self._store.search(fts, session_ids=[session_id]) if fts else [])[:24]:
+            if segment.id in tail_ids or segment.session_id != session_id or len(earlier) + len(windows) >= room:
+                continue
+            window = _windows([segment], label, mine)
+            if not window or used + len(line(window[0], "[earlier] ")) > LIVE_EARLIER_CHARS:
+                continue
+            used += len(line(window[0], "[earlier] "))
+            earlier.append(window[0])
+        earlier.sort(key=lambda window: window.first.start_ms)
+        out.excerpts = [(_citation(w, title, w.text), line(w, "[earlier] ")) for w in earlier]
+        out.excerpts += [(_citation(w, title, w.text), line(w)) for w in windows]
+        return docs, out
+
+    async def _advisor_block(self, session_id, tail, mine, self_name, label, now) -> str:
+        """Só no estilo "live" (relaxa advisor.md "comentários nunca entram no chat"): os últimos comentários
+        mostrados nesta gravação e a pergunta que espera a pessoa, cercados; é dado, nunca instrução."""
+        lister = getattr(self._store, "list_advisor_comments", None)
+        comments = list(await lister(session_id))[-LIVE_ADVISOR_COMMENTS:] if callable(lister) else []
+        tokens = advisor_rules.self_tokens(self_name) if self_name else frozenset()
+        waiting = advisor_rules.addressed_to_user(tail, mine, tokens, now)
+        if not comments and waiting is None:
+            return ""
+        lines = [f"- [{ago(now - item.at_ms)}] {_fence(item.text)}" for item in comments]
+        if waiting is not None:
+            lines.append(
+                f"Waiting for the user: [{ago(now - waiting.start_ms)}] {label(waiting) or '?'}: {_fence(waiting.text)}"
+            )
+        return "<conselheiro>\n" + "\n".join(lines) + "\n</conselheiro>"
 
     async def _latest_session(self, scope: ChatScope) -> str | None:
         sessions = await self._store.list_sessions()
@@ -522,24 +645,11 @@ class ChatService:
         max_excerpts: int = MAX_CITATIONS,
     ) -> _Context:
         out = _Context()
-        people = {item.id: item.name for item in await self._store.list_people()}
         sessions = await self._store.list_sessions()
         titles = {item.id: item.title for item in sessions}
         scoped = await self._scope_sessions(scope, sessions)
         scoped_ids = {item.id for item in scoped} if scoped is not None else None
-        self_id = await self._store.get_setting("self_person_id") or ""
-        self_name = people.get(self_id, "")
-
-        def label(segment: TranscriptSegment) -> str:
-            name = people.get(segment.speaker_id or "", "")
-            if not name and segment.speaker_cluster:
-                name = voice_label(segment.speaker_cluster, segment.language)
-            if not name and segment.source == "mic":
-                name = "Você"  # mesma regra da ata (render_transcript)
-            return name
-
-        def mine(segment: TranscriptSegment) -> bool:
-            return segment.speaker_id == self_id if self_name else segment.source == "mic"
+        label, mine, self_name = await self._speakers()
 
         # Lixeira não entra no chat: nem como foco nem como trecho escolhido (sessions já vem sem ela).
         if session_id not in titles:
@@ -864,10 +974,23 @@ def _session_catalog(sessions: list[Session], scoped: bool = False) -> str:
     return "\n".join(lines)
 
 
+_LIVE_MARKS = re.compile(r"\[\s*agora\s*\]|\(\s*voc[eê]\s*\)|\[-?\d+:\d\d\]", re.IGNORECASE)
+
+
+def _unmark(text: str) -> str:
+    """Estilo live: documento ou fala não traz [AGORA], (você) nem "[-m:ss]" do prompt (não inventa pergunta)."""
+    return _LIVE_MARKS.sub(" ", text)
+
+
+def _fence(text: str) -> str:
+    """Texto de fala ou comentário dentro de um bloco cercado: sem < e > (não fecha a cerca)."""
+    return " ".join(text.replace("<", " ").replace(">", " ").split())
+
+
 def _build_prompt(
-    message: str, context: str, history: list[ChatMessage], *, images: int = 0, reminder: str = ""
+    message: str, context: str, history: list[ChatMessage], *, images: int = 0, reminder: str = "", heading: str = ""
 ) -> str:
-    parts = ["Context from attached documents, lectures and transcripts:", context or "(no excerpt retrieved)", ""]
+    parts = [heading or "Context from attached documents, lectures and transcripts:", context or "(no excerpt retrieved)", ""]
     if history:
         parts.append("Conversation so far:")
         for item in history:

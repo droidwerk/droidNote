@@ -1,12 +1,12 @@
 # Privacy in DroidNote
 
-[Português](PRIVACY.pt-BR.md) · Version 2.6.1 · Updated on December 8, 2026
+[Português](PRIVACY.pt-BR.md) · Version 2.7 · Updated on December 11, 2026
 
 DroidNote runs on your computer. This page says what stays on it, what leaves, when it leaves and how to turn it off.
 
 ## What stays on the computer
 
-- Audio (the WAV file is optional), transcripts, minutes, notes, tasks, mind maps and Advisor comments stay in the DroidNote data folder, on this computer.
+- Audio (the WAV file is optional), transcripts, minutes, notes, tasks, mind maps and Advisor comments stay in the DroidNote data folder, on this computer. During a recording, the last Advisor comments also go to OpenAI when you ask in Chat (see below).
 - When you name a voice, DroidNote keeps a record of that voice to recognize the person in later recordings. This record does not leave the computer.
 - Your OpenAI key and your calendar link, if you use them, stay on this computer. On Windows, they are encrypted by Windows itself. On other systems, they stay in the data folder without that encryption.
 - There is no account and no sign-up. DroidWerk does not receive the content of your meetings or your key.
@@ -17,7 +17,7 @@ DroidNote runs on your computer. This page says what stays on it, what leaves, w
 **Only with the OpenAI engine, which you choose and use with your own key.** These go to OpenAI, outside Brazil:
 
 - the audio, to transcribe it, even if the WAV is not saved;
-- excerpts of transcripts and minutes of this and other meetings, with speaker names, title and date, to write the minutes, check tasks and answer in Chat;
+- excerpts of transcripts and minutes of this and other meetings, with speaker names, title and date, to write the minutes, check tasks and answer in Chat; during a recording, Chat also sends the last 10 minutes of the conversation, with speaker names, and the last Advisor comments;
 - open tasks, with the owner's name;
 - the notes you type and what you write in Chat;
 - what you attach to the conversation or to Chat: excerpts of documents, web pages and YouTube videos, and images;
@@ -26,11 +26,12 @@ DroidNote runs on your computer. This page says what stays on it, what leaves, w
 
 **Advisor.** It is off by default and works only with the OpenAI engine. With it on, during the meeting, these also go to OpenAI:
 
-- the last minutes of the conversation text (up to 4), without saying who spoke, the meeting title and up to 3 suggestions it already showed in this meeting;
+- the last minutes of the conversation text (up to 8), with who spoke shown as codes ([VOCÊ] for you, [P1]...), not names, the meeting title and up to 3 suggestions it already showed in this meeting;
+- up to 4 excerpts (900 characters each) of the documents of this recording and of Chats focused on it, picked by the subject, with the same masking; the document name does not go, only a code ([doc1]);
 - up to 3 lines of earlier meetings that may be on the same subject, also of meetings recorded with local models;
 - questions left unanswered in the conversation, whole, with the text of your Advisor instructions.
 
-In the first two items, names from your people list are replaced by [name]. A question that names someone from the list is not sent. A name that is not in the list may go along. Lines with words about health, religion, politics, trade unions or sex life are stopped by a word list. The list does not catch everything.
+In the first three items, names from your people list are replaced by numbered codes ([P1], [P2]...), and amounts of money and long numbers by [valor1], [número1]... The map back to the real names and values stays on this computer, to show the suggestion. A question that names someone from the list is not sent. A name that is not in the list may go along. Lines with words about health, religion, politics, trade unions or sex life are stopped by a word list. The list does not catch everything.
 
 **Search the internet.** It is off by default. With it on, the question goes whole to OpenAI, which searches the internet from it. DroidNote does not know whether the subject is internal: a company, client or project name may go along.
 

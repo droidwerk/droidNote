@@ -24,6 +24,7 @@ import { TemplateManager } from "../features/templates/TemplateManager";
 import { useToast } from "../shared/ui/Toast";
 import { TourButton } from "../features/onboarding/Tour";
 import { AdvisorSettings } from "../features/advisor/AdvisorSettings";
+import { diffSettings, mergeDraft } from "./settingsDraft";
 
 /** Ids das abas, na ordem da tela; a bolha só pode pedir um destes (settingsTabFrom). */
 export const SETTINGS_TABS = [
@@ -155,7 +156,8 @@ export function SettingsPage({
     }
   };
 
-  const load = async () => {
+  // keepDraft: "Atualizar lista" refreshes catalog and people but keeps unsaved choices.
+  const load = async (keepDraft = false) => {
     setLoading(true);
     setError(null);
     try {
@@ -164,11 +166,13 @@ export function SettingsPage({
         api.listModels(),
         api.people(),
       ]);
-      setSettings(nextSettings);
+      // Estado atual na chegada da resposta: mudança feita durante "Atualizando..." também fica.
+      const baseOld = baseline;
+      setSettings((current) => (keepDraft ? mergeDraft(nextSettings, baseOld, current) : nextSettings));
       setBaseline(nextSettings);
       setCatalog(nextCatalog);
       setPeople(nextPeople);
-      setApiKey("");
+      if (!keepDraft) setApiKey("");
     } catch (err) {
       setError(err instanceof Error ? err.message : t("settings.loadFail"));
     } finally {
@@ -644,7 +648,7 @@ export function SettingsPage({
                       {t("settings.willDownload")}
                     </span>
                     <InfoTip text={`${t("modelHelp.legend")} ${t("settings.localExpectBody")}`} />
-                    <button type="button" className="text-link model-legend-refresh" onClick={() => void load()} disabled={loading}>
+                    <button type="button" className="text-link model-legend-refresh" onClick={() => void load(true)} disabled={loading}>
                       {loading ? t("settings.updating") : t("settings.refresh")}
                     </button>
                   </p>
@@ -1013,7 +1017,7 @@ export function SettingsPage({
         {showActions ? (
           <div className="settings-actions">
             {tab === "transcription" ? null : (
-              <Button onClick={() => void load()} disabled={loading}>
+              <Button onClick={() => void load(true)} disabled={loading}>
                 {loading ? t("settings.updating") : t("settings.refresh")}
               </Button>
             )}
@@ -1057,34 +1061,3 @@ function optionsFor(
   return [{ id: current, label: current, installed: false, source, detail: "" }, ...items];
 }
 
-const SETTINGS_KEYS: (keyof Settings)[] = [
-  "whisper_model",
-  "ollama_model",
-  "mic_only_default",
-  "whisper_device",
-  "provider",
-  "asr_cloud_model",
-  "llm_cloud_model",
-  "language",
-  "ui_language",
-  "recordings_dir",
-  "self_person_id",
-  "save_recordings",
-  "openai_disclaimer_accepted",
-];
-
-function diffSettings(
-  baseline: Settings | null,
-  next: Settings,
-): Partial<Settings> & { asr_api_key?: string } {
-  if (!baseline) {
-    return { save_recordings: next.save_recordings };
-  }
-  const payload: Partial<Settings> & { asr_api_key?: string } = {};
-  for (const key of SETTINGS_KEYS) {
-    if (next[key] !== baseline[key]) {
-      (payload as Record<string, unknown>)[key] = next[key];
-    }
-  }
-  return payload;
-}

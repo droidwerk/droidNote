@@ -12,6 +12,11 @@ export const WHATS_NEW: Record<string, readonly string[]> = {
   "2.6.0": ["today", "tasksAuto", "previousMeeting", "advisor"],
   // advisorSuggest primeiro: é o aviso do que passa a sair do computador (legal L-9, CEO D8).
   "2.6.1": ["advisorSuggest", "today", "tasksAuto", "previousMeeting", "advisor", "advisorBar", "advisorRelevant"],
+  "2.6.2": [],
+  "2.6.3": ["voicesStay", "voiceMenu"],
+  // advisorListens primeiro: diz o que passa a ir para a OpenAI e quanto custa.
+  "2.7": ["advisorListens", "advisorCopilot", "voicesClean"],
+  "2.7.0": ["advisorListens", "advisorCopilot", "voicesClean"],
 };
 
 function clean(version: string): string {
