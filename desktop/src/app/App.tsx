@@ -739,7 +739,10 @@ export function App() {
       await loadSessions();
     } catch (error) {
       setCapture(previous);
-      setCaptureError(error instanceof Error ? error.message : t("engine.captureFail"));
+      const message = error instanceof Error ? error.message : t("engine.captureFail");
+      setCaptureError(message);
+      // O banner do erro só existe na tela de gravação; fora dela (Hoje, paleta) avisa por toast.
+      if (view !== "live") toast.push({ tone: "error", title: t("engine.captureFail"), description: message });
       try {
         setCapture(await api.captureState());
       } catch {
@@ -749,7 +752,7 @@ export function App() {
       setPending(null);
       setBusy(false);
     }
-  }, [busy, capture, loadSessions, micOnly, loopbackId, participantIds, captureMode, templateId, t]);
+  }, [busy, capture, loadSessions, micOnly, loopbackId, participantIds, captureMode, templateId, t, toast, view]);
 
   useEffect(() => {
     const was = recordingRef.current;
