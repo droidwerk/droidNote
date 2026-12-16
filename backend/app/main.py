@@ -328,6 +328,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await calendar_recorder.close()
         if capture.is_recording():
             await capture.stop()
+        log.info("backend stopped")
 
     app = FastAPI(
         title="DroidNote",
@@ -423,6 +424,8 @@ def run() -> None:
         log_level="warning",
         access_log=False,
         log_config=None,
+        # Rede de segurança no SIGTERM: pedido que não termina é cancelado e o lifespan ainda roda.
+        timeout_graceful_shutdown=3,
     )
     _ReadyServer(config, payload, settings.runtime_path).run()
 

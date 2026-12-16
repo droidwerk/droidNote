@@ -527,6 +527,9 @@ class _FakeSocket:
     async def accept(self) -> None:
         pass
 
+    async def receive(self) -> dict:
+        await asyncio.Event().wait()  # este cliente não manda nada
+
     async def close(self, code: int = 1000) -> None:
         raise AssertionError(f"socket closed {code}")
 

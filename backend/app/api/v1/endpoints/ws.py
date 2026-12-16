@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import WebSocket, WebSocketDisconnect
 
 from app.api.v1.deps import get_container
@@ -58,12 +60,25 @@ async def transcript_socket(websocket: WebSocket, token: str | None = None) -> N
     await websocket.accept()
     container = get_container(websocket.app)
     queue = await container.bus.subscribe()
+
+    async def until_closed() -> None:
+        # Só a leitura percebe o fechamento (do cliente, ou do uvicorn no SIGTERM):
+        # sem ela o handler fica preso no queue.get() e o motor não sai.
+        try:
+            while (await websocket.receive())["type"] != "websocket.disconnect":
+                pass
+        finally:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(None)  # acorda o envio para encerrar
+
+    reader = asyncio.create_task(until_closed())
     try:
         await websocket.send_json(await hello_payload(container))
-        while True:
-            event = await queue.get()
+        while (event := await queue.get()) is not None:
             await websocket.send_json(event)
     except WebSocketDisconnect:
         pass
     finally:
+        reader.cancel()
         await container.bus.unsubscribe(queue)
