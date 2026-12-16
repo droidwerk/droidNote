@@ -28,6 +28,7 @@ def test_packaged_data_dir_is_product(monkeypatch: pytest.MonkeyPatch, tmp_path:
 def test_legacy_shared_folder_moves_to_dev(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr("app.core.config._appdata_base", lambda: tmp_path)
     _unpackaged(monkeypatch)
+    monkeypatch.setattr(sys, "platform", "win32")  # a mudança de pasta é história só do Windows
     legacy = tmp_path / PRODUCT_DIR_NAME
     legacy.mkdir()
     (legacy / "droidnote.db").write_bytes(b"dev")
@@ -36,6 +37,31 @@ def test_legacy_shared_folder_moves_to_dev(monkeypatch: pytest.MonkeyPatch, tmp_
     assert dest.is_dir()
     assert (dest / "droidnote.db").read_bytes() == b"dev"
     assert not legacy.exists()
+
+
+@pytest.mark.parametrize("data_dir_set", [True, False])
+def test_mac_never_renames_the_installed_app_data(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, data_dir_set: bool
+) -> None:
+    from app.core.config import get_settings
+
+    base = tmp_path / "base"
+    installed = base / PRODUCT_DIR_NAME
+    installed.mkdir(parents=True)
+    (installed / "droidnote.db").write_bytes(b"keep")
+    monkeypatch.setattr("app.core.config._appdata_base", lambda: base)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    _unpackaged(monkeypatch)
+    monkeypatch.setenv("DROIDNOTE_TOKEN", "t")
+    monkeypatch.delenv("DROIDNOTE_DATA_DIR", raising=False)
+    if data_dir_set:
+        monkeypatch.setenv("DROIDNOTE_DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    try:
+        assert get_settings().data_dir == (tmp_path / "data" if data_dir_set else base / DEV_DIR_NAME)
+    finally:
+        get_settings.cache_clear()
+    assert (installed / "droidnote.db").read_bytes() == b"keep"
 
 
 def test_packaged_does_not_steal_legacy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

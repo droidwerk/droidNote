@@ -28,7 +28,8 @@ def _is_packaged() -> bool:
 
 def migrate_legacy_dev_data(base: Path | None = None) -> None:
     """Move the old shared AppData folder to the dev profile so the installed app stays empty."""
-    if _is_packaged():
+    # No macOS nunca existiu pasta compartilhada: DroidNote é sempre o dado do app instalado.
+    if _is_packaged() or sys.platform == "darwin":
         return
     root = base or _appdata_base()
     legacy = root / PRODUCT_DIR_NAME
