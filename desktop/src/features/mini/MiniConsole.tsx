@@ -12,7 +12,7 @@ import { copyConsent } from "../consent/consent";
 import { AdvisorBalloon } from "../advisor/AdvisorBalloon";
 import { AdvisorList } from "../advisor/AdvisorList";
 import { LiveAsk } from "../advisor/LiveAsk";
-import { modeFrom, shownMode, type AdvisorMode } from "../advisor/advisorRules";
+import { availableFrom, capsuleComments, modeFrom, NEED_LINE, shownMode, type AdvisorMode } from "../advisor/advisorRules";
 import { useAdvisorComments } from "../advisor/useAdvisorComments";
 
 interface Line {
@@ -73,8 +73,14 @@ export function MiniConsole() {
   // Modo do Conselheiro: vem do hello e do evento "advisor"; sem o campo, desligado.
   const [advisorMode, setAdvisorMode] = useState<AdvisorMode>("off");
   const advisorShown = shownMode(advisorMode, true);
-  const advisor = useAdvisorComments(advisorShown, capture?.recording ? capture.session_id ?? null : null);
-  const advisorOnEvent = advisor.onEvent;
+  const advisorLive = useAdvisorComments(advisorShown, capture?.recording ? capture.session_id ?? null : null);
+  const advisorOnEvent = advisorLive.onEvent;
+  // A bolha fica sobre a chamada: sugestão não entra em nada daqui (CEO D10), nem cartão, nem lista, nem contagem.
+  const advisor = {
+    ...advisorLive,
+    comments: capsuleComments(advisorLive.comments),
+    balloon: advisorLive.balloon?.kind === "suggestion" ? null : advisorLive.balloon,
+  };
   const tail = useRef<HTMLOListElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLButtonElement>(null);
@@ -582,8 +588,15 @@ export function MiniConsole() {
             {pane === "ask" ? (
               <>
                 {advisor.comments.length ? <AdvisorList compact comments={advisor.comments} /> : null}
-                <LiveAsk key={sessionId ?? "none"} sessionId={sessionId} mode={advisorShown} listShown={advisor.comments.length > 0} />
-                <AdvisorLine mode={advisorShown} />
+                <LiveAsk
+                  key={sessionId ?? "none"}
+                  sessionId={sessionId}
+                  mode={advisorShown}
+                  listShown={advisor.comments.length > 0}
+                  canCheck={advisor.available === "ok"}
+                  capsule
+                />
+                <AdvisorLine mode={advisorShown} available={advisor.available} />
               </>
             ) : null}
             {pane === "context" ? (
@@ -732,27 +745,30 @@ export function MiniConsole() {
   );
 }
 
-/** Linha do Conselheiro sob o "Perguntar". Desligado: o botão traz a janela principal nos ajustes dele. */
-function AdvisorLine({ mode }: { mode: AdvisorMode }) {
+/** Linha do Conselheiro sob o "Perguntar". Sem a OpenAI pronta: o motivo e o botão para a aba Transcrição.
+ *  Desligado: o botão traz a janela principal nos ajustes dele. */
+function AdvisorLine({ mode, available: raw }: { mode: AdvisorMode; available: unknown }) {
   const { t } = useI18n();
-  if (mode !== "off") {
+  const available = availableFrom(raw);
+  if (available === "ok" && mode !== "off") {
     const line = mode === "auto" ? "advisor.watching" : mode === "quiet" ? "advisor.quietLine" : "advisor.askLine";
     return <p className="advisor-line">{t(line)}</p>;
   }
+  const tab = available === "ok" ? "advisor" : "transcription";
   const open = async () => {
     await focusMainWindow().catch(() => undefined);
     try {
       const { emitTo } = await import("@tauri-apps/api/event");
-      await emitTo("main", "open-settings", "advisor");
+      await emitTo("main", "open-settings", tab);
     } catch {
       /* sem o evento a janela principal só vem para a frente */
     }
   };
   return (
     <p className="advisor-line">
-      <span>{t("advisor.offLine")}</span>
+      <span>{t(available === "ok" ? "advisor.offLine" : NEED_LINE[available])}</span>
       <button type="button" className="mini-link" onClick={() => void open()}>
-        {t("advisor.openSettings")}
+        {t(available === "ok" ? "advisor.openSettings" : "advisor.openEngine")}
       </button>
     </p>
   );

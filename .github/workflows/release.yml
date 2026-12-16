@@ -83,14 +83,6 @@ jobs:
           uv sync --frozen --extra dev
           uv run --frozen python -m pytest -q
 
-      # Testes puros do front (node --test): não importam pacote, então rodam sem npm ci.
-      # O npm ci de verdade fica no build-windows.ps1.
-      - name: Testes do frontend
-        working-directory: desktop
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          npm test
-
       - name: Escolher a parte da versão
         id: part
         env:
@@ -108,6 +100,15 @@ jobs:
         env:
           PART: ${{ steps.part.outputs.part }}
         run: python installer/bump_version.py $env:PART
+
+      # Testes puros do front (node --test): não importam pacote, então rodam sem npm ci.
+      # O npm ci de verdade fica no build-windows.ps1.
+      # Depois de "Subir a versão": whatsNew.test.mjs lê o número novo e para a release sem a lista de novidades.
+      - name: Testes do frontend
+        working-directory: desktop
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm test
 
       - name: Gerar o instalador
         run: ./installer/build-windows.ps1

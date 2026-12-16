@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import aiosqlite
 import pytest
 
-from app.domain.models import AdvisorComment, Session, Summary, TaskItem, TranscriptSegment
+from app.domain.models import ADVISOR_TEXT_MAX, AdvisorComment, Session, Summary, TaskItem, TranscriptSegment
 from app.infrastructure.persistence.sqlite import SqliteStore, new_id
 
 
@@ -65,11 +65,17 @@ async def test_c20_add_dedupe_validation_clip(tmp_path) -> None:
     with pytest.raises(ValueError):
         await store.add_advisor_comment(_comment(s.id, "question:y", origin="x"))
 
-    assert await store.add_advisor_comment(_comment(s.id, "question:z", text="a" * 300))
+    assert await store.add_advisor_comment(_comment(s.id, "question:z", text="a" * 801))
     stored = {c.dedupe_key: c for c in await store.list_advisor_comments(s.id)}
-    assert len(stored["question:z"].text) == 200
+    assert len(stored["question:z"].text) == ADVISOR_TEXT_MAX == 800  # A-55
+    assert stored["question:z"].relevant is None
     # Sem fonte nas quatro espécies da S2.
     assert stored["question:z"].source_kind is None and stored["question:z"].quote is None
+    # B-5: citação de 600 caracteres fica inteira.
+    web = replace(_comment(s.id, "outside:w", kind="outside"), source_kind="web", source_url="https://e.example/a",
+                  quote="q" * 600)
+    assert await store.add_advisor_comment(web)
+    assert {c.dedupe_key: c for c in await store.list_advisor_comments(s.id)}["outside:w"].quote == "q" * 600
 
 
 async def test_c20_old_database_gains_table(tmp_path) -> None:
@@ -134,14 +140,22 @@ async def test_c44_copy_follows_segment(tmp_path) -> None:
     store = await _store(tmp_path)
     s = await _session(store)
     seg = await _segment(store, s.id, "E quem valida o schema do pedido antes disso?")
-    await store.add_advisor_comment(_comment(s.id, f"question:{seg.id}"))
-    await store.add_advisor_comment(_comment(s.id, "time:10", kind="time"))
+    other = await _segment(store, s.id, "Outra fala da mesma janela de quatro minutos")
+    anchored = [f"{prefix}:{seg.id}" for prefix in ("question", "fact", "recall", "outside", "suggestion")]
+    for i, key in enumerate(anchored):
+        await store.add_advisor_comment(_comment(s.id, key, kind=key.split(":")[0], at_ms=60_000 + i))
+    await store.add_advisor_comment(_comment(s.id, f"suggestion:{other.id}", kind="suggestion", at_ms=70_000))
+    await store.add_advisor_comment(_comment(s.id, "time:10", kind="time", at_ms=80_000))
 
     await store.save_segment(replace(seg, speaker_cluster="v2", speaker_id=None))
-    assert f"question:{seg.id}" in await _keys(store, s.id)
+    await store.save_segment(seg)  # mesmo texto: nada sai
+    assert set(anchored) <= set(await _keys(store, s.id))
 
     await store.save_segment(replace(seg, text="E quem valida o pedido?"))
-    assert await _keys(store, s.id) == ["time:10"]
+    assert await _keys(store, s.id) == [f"suggestion:{other.id}", "time:10"]
+
+    # B-6 (legal L-2): uma sugestão por linha-base na reunião.
+    assert await store.add_advisor_comment(_comment(s.id, f"suggestion:{other.id}", kind="suggestion")) is False
 
 
 # ------------------------------------------------------------------------- C45
@@ -249,7 +263,7 @@ async def test_c53_columns_and_errors(tmp_path) -> None:
     store = await _store(tmp_path)
     with sqlite3.connect(tmp_path / "db.sqlite") as db:
         cols = {row[1] for row in db.execute("PRAGMA table_info(advisor_comments)")}
-    assert {"source_kind", "source_session_id", "source_id", "source_ms", "source_url", "quote"} <= cols
+    assert {"source_kind", "source_session_id", "source_id", "source_ms", "source_url", "quote", "relevant"} <= cols
     a, b = await _session(store, "A"), await _session(store, "B")
     bad = [
         replace(_recall(b.id, a.id, source_kind="decision", quote="schema do pedido"), source_kind="mood"),
@@ -435,3 +449,316 @@ async def test_c54f_no_source_and_web_pass(tmp_path) -> None:
     web = replace(_recall(b.id, "x", source_kind="web", kind="question"), source_session_id=None,
                   source_url="https://e.example/a")
     assert await store.add_advisor_comment(web)
+
+
+# ============================================================ advisor 2.6.1 B1 (backend.md B-1 a B-5)
+
+# Texto literal da tabela no 2.6.0 (16 colunas), para montar um banco antigo.
+SCHEMA_260 = """
+CREATE TABLE advisor_comments (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    seek_ms INTEGER,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    worded INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    source_kind TEXT,
+    source_session_id TEXT,
+    source_id TEXT,
+    source_ms INTEGER,
+    source_url TEXT,
+    quote TEXT
+);
+CREATE UNIQUE INDEX idx_advisor_session_key ON advisor_comments(session_id, dedupe_key);
+"""
+COLS_260 = ("id, session_id, at_ms, seek_ms, kind, text, dedupe_key, origin, worded, created_at, "
+            "source_kind, source_session_id, source_id, source_ms, source_url, quote")
+
+
+async def _store_260(tmp_path) -> tuple[SqliteStore, list[tuple]]:
+    """Banco no formato 2.6.0 com três linhas e advisor_max = 3; devolve as linhas escritas."""
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await store.set_setting("advisor_max", "3")
+    quote = "Erro de exportação volta na sprint " + "x" * 103 + "…"
+    assert len(quote) == 139
+    now = datetime.now(tz=UTC).isoformat()
+    rows = [
+        ("r1", b.id, 60_000, 58_000, "recall", f"Dito em outra reunião: “{quote}”", "question:s1", "rule", 0, now,
+         "decision", a.id, None, None, None, quote),
+        ("t1", b.id, 90_000, None, "task", "Tarefa aberta: enviar o contrato.", "task:t1", "rule", 0, now,
+         None, None, None, None, None, None),
+        ("o1", b.id, 120_000, 119_000, "outside", "Segundo a fonte, sim.", "question:s2", "rule", 1, now,
+         "web", None, None, None, "https://e.example/a", None),
+    ]
+    with sqlite3.connect(store._path) as db:
+        db.executescript("DROP TABLE advisor_comments;" + SCHEMA_260)
+        db.executemany(f"INSERT INTO advisor_comments ({COLS_260}) VALUES ({','.join('?' * 16)})", rows)
+    return store, rows
+
+
+def _columns(path) -> list[tuple[str, str]]:
+    with sqlite3.connect(path) as db:
+        return [(row[1], row[2]) for row in db.execute("PRAGMA table_info(advisor_comments)")]
+
+
+async def test_b1_new_database_has_relevant(tmp_path) -> None:
+    store = await _store(tmp_path)
+    cols = _columns(store._path)
+    names = [name for name, _ in cols]
+    assert names.count("relevant") == 1
+    assert dict(cols)["relevant"] == "INTEGER"
+    assert names.index("relevant") == names.index("quote") + 1
+
+
+async def test_b1_upgrade_from_260_database(tmp_path) -> None:
+    store, written = await _store_260(tmp_path)
+    await store.initialize()
+    await store.initialize()
+    assert [name for name, _ in _columns(store._path)].count("relevant") == 1
+    with sqlite3.connect(store._path) as db:
+        assert db.execute(f"SELECT {COLS_260} FROM advisor_comments ORDER BY id").fetchall() == sorted(written)
+        assert db.execute("SELECT count(*) FROM advisor_comments").fetchone()[0] == 3
+        assert db.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_advisor_session_key'").fetchone()
+    history = await store.list_advisor_history(written[0][1])
+    assert len(history) == 3 and all(c.relevant is None for c in history)
+    assert await store.get_setting("advisor_max") == "3"
+    assert await store.add_advisor_comment(_comment(written[0][1], "time:10", kind="time"))
+    # A linha de B-2 com set_advisor_relevance fica na fatia K2 (build-order.md).
+
+
+@pytest.mark.parametrize("shape", ["new", "upgraded"])
+async def test_b1_relevant_check_constraint(tmp_path, shape) -> None:
+    if shape == "new":
+        store = await _store(tmp_path)
+        s = await _session(store)
+        await store.add_advisor_comment(_comment(s.id, "time:10", kind="time"))
+    else:
+        store, _ = await _store_260(tmp_path)
+        await store.initialize()
+    with sqlite3.connect(store._path) as db:
+        for value in (None, 0, 1):
+            db.execute("UPDATE advisor_comments SET relevant = ?", (value,))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE advisor_comments SET relevant = 2")
+
+
+async def test_b1_suggestion_kind_and_text_ceiling(tmp_path) -> None:
+    store = await _store(tmp_path)
+    s = await _session(store)
+    suggestion = replace(_comment(s.id, "suggestion:seg1", kind="suggestion", text="Vale fechar o prazo agora."),
+                         worded=True, seek_ms=42_000)
+    assert await store.add_advisor_comment(suggestion) is True
+    [row] = await store.list_advisor_comments(s.id)
+    assert (row.kind, row.worded, row.seek_ms, row.source_kind, row.relevant) == ("suggestion", True, 42_000, None, None)
+    with pytest.raises(ValueError):
+        await store.add_advisor_comment(_comment(s.id, "mood:1", kind="mood"))
+
+
+# ============================================================ advisor 2.6.1 B2 store (backend.md B-2, B-12, B-18)
+
+
+async def test_b1_upgrade_old_row_takes_a_vote(tmp_path) -> None:
+    """Última linha de B-2: a linha antiga aceita resposta."""
+    store, written = await _store_260(tmp_path)
+    await store.initialize()
+    session_id = written[0][1]
+    assert await store.set_advisor_relevance(session_id, "r1", False) is True
+    assert {c.id: c for c in await store.list_advisor_history(session_id)}["r1"].relevant is False
+
+
+async def test_b2_set_and_clear_relevance(tmp_path) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    c = _comment(a.id, "time:10", kind="time")
+    await store.add_advisor_comment(c)
+    for value in (False, True, None):
+        assert await store.set_advisor_relevance(a.id, c.id, value) is True
+        assert (await store.list_advisor_comments(a.id))[0].relevant is value
+    assert await store.set_advisor_relevance(b.id, c.id, True) is False  # comentário de outra sessão
+    assert await store.set_advisor_relevance(a.id, "nada", True) is False
+    assert (await store.list_advisor_comments(a.id))[0].relevant is None
+
+
+async def _answered(store: SqliteStore, session_id: str, key: str, relevant: bool | None, minutes: int,
+                    **source) -> AdvisorComment:
+    c = replace(_comment(session_id, key), created_at=datetime(2026, 12, 1, tzinfo=UTC) + timedelta(minutes=minutes),
+                **source)
+    assert await store.add_advisor_comment(c, source_text=source.get("quote") and NOTES)
+    if relevant is not None:
+        assert await store.set_advisor_relevance(session_id, c.id, relevant)
+    return c
+
+
+async def test_b2_clear_feedback(tmp_path) -> None:
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await _answered(store, a.id, "question:1", True, 1)
+    await _answered(store, a.id, "question:2", False, 2)
+    await _answered(store, b.id, "question:3", True, 3)
+    await _answered(store, b.id, "question:4", None, 4)
+    assert await store.clear_advisor_feedback() == 3
+    assert await store.list_advisor_feedback() == []
+    assert await _count(store) == 4  # os comentários ficam
+    assert await store.clear_advisor_feedback() == 0
+
+
+async def test_b2_list_feedback_order_limit_trash(tmp_path) -> None:
+    store = await _store(tmp_path)
+    own, other, src = await _session(store, "Own"), await _session(store, "Other"), await _session(store, "Src")
+    await _minutes(store, src.id)
+    old = await _answered(store, own.id, "question:1", True, 1)
+    await _answered(store, own.id, "question:2", None, 2)  # sem resposta: nunca volta
+    mid = await _answered(store, other.id, "question:3", False, 3)
+    cited = await _answered(store, own.id, "recall:4", False, 4, source_kind="decision", source_session_id=src.id,
+                            quote="Entrega da proposta no dia 15")
+    ids = lambda rows: [c.id for c in rows]  # noqa: E731
+    assert ids(await store.list_advisor_feedback()) == [cited.id, mid.id, old.id]
+    assert ids(await store.list_advisor_feedback(limit=2)) == [cited.id, mid.id]
+    assert (await store.list_advisor_feedback())[0].relevant is False
+
+    await store.set_session_deleted(other.id, datetime.now(tz=UTC))  # própria reunião na lixeira
+    assert ids(await store.list_advisor_feedback()) == [cited.id, old.id]
+    await store.set_session_deleted(other.id, None)
+    assert ids(await store.list_advisor_feedback()) == [cited.id, mid.id, old.id]
+
+    await store.set_session_deleted(src.id, datetime.now(tz=UTC))  # reunião citada na lixeira
+    assert ids(await store.list_advisor_feedback()) == [mid.id, old.id]
+    await store.set_session_deleted(src.id, None)
+    assert ids(await store.list_advisor_feedback()) == [cited.id, mid.id, old.id]
+
+
+async def test_b2_participant_ids_by_session(tmp_path, monkeypatch) -> None:
+    import inspect
+
+    store = await _store(tmp_path)
+    a, b, voiced = await _session(store, "A"), await _session(store, "B"), await _session(store, "Voz")
+    await store.set_session_participants(a.id, ["p1", "p2"])
+    await store.set_session_participants(b.id, ["p2"])
+    # Fala com rótulo de voz e sem linha em session_participants: não vira chave.
+    await _segment(store, voiced.id, "Bom dia a todos")
+
+    statements: list[str] = []
+    real = aiosqlite.Connection.execute
+
+    async def spy(self, sql, *args, **kwargs):
+        if "session_participants" in sql:
+            statements.append(sql)
+        return await real(self, sql, *args, **kwargs)
+
+    monkeypatch.setattr(aiosqlite.Connection, "execute", spy)
+    assert await store.participant_ids_by_session([a.id, b.id, "zz", voiced.id]) == {
+        a.id: {"p1", "p2"}, b.id: {"p2"}}
+    assert len(statements) == 1
+    assert await store.participant_ids_by_session(["x' OR '1'='1"]) == {}
+    assert await store.participant_ids_by_session([]) == {}
+
+    ids = [f"s{i}" for i in range(1200)]
+    with sqlite3.connect(store._path) as db:
+        db.executemany("INSERT INTO session_participants (session_id, person_id) VALUES (?, ?)",
+                       [(sid, f"p{i % 5}") for i, sid in enumerate(ids) if i % 7 == 0])
+        single = {}
+        for sid in ids:
+            found = {row[0] for row in db.execute(
+                "SELECT person_id FROM session_participants WHERE session_id = ?", (sid,))}
+            if found:
+                single[sid] = found
+    statements.clear()
+    assert await store.participant_ids_by_session(ids) == single
+    assert len(statements) == 3
+
+    body = inspect.getsource(SqliteStore.participant_ids_by_session)
+    assert not any(word in body for word in ("people", "speaker", "voice"))
+
+
+# ============================================================ advisor 2.6.1 B5 (backend.md B-29, B-30, B-33)
+
+CASCADES = ("own_session", "cited_session", "purge_own", "anchor_edit", "task_edit", "task_delete",
+            "minutes_drop", "comment_delete", "suggestion_base_edit")
+
+
+async def _voted_no(tmp_path, case: str):
+    """Reunião A (citada) e B (a do comentário). Um comentário com "Não" na forma que o caso pede."""
+    store = await _store(tmp_path)
+    a, b = await _session(store, "A"), await _session(store, "B")
+    await _minutes(store, a.id)
+    line = await _segment(store, b.id, "a entrega da proposta ao cliente ficou para o dia 20 então")
+    if case in ("task_edit", "task_delete"):
+        task = await _task(store, a.id)
+        comment = _recall(b.id, a.id, source_kind="task", source_id=task.id, key=f"recall:{line.id}")
+        raw = task.text
+    elif case == "suggestion_base_edit":
+        task, raw = None, None
+        comment = replace(_comment(b.id, f"suggestion:{line.id}", kind="suggestion"), worded=True,
+                          seek_ms=line.start_ms)
+    else:
+        task, raw = None, NOTES
+        comment = _recall(b.id, a.id, source_kind="decision", key=f"recall:{line.id}",
+                          quote="Entrega da proposta no dia 15")
+    assert await store.add_advisor_comment(comment, source_text=raw)
+    assert await store.set_advisor_relevance(b.id, comment.id, False)
+    assert [c.id for c in await store.list_advisor_feedback()] == [comment.id]
+    return store, a, b, line, task, comment
+
+
+@pytest.mark.parametrize("case", CASCADES)
+async def test_b5_vote_follows_source(tmp_path, case) -> None:
+    """B-29 (A-50): cada cascata apaga o voto e o que foi aprendido com ele."""
+    from app.application import advisor_rules as rules
+
+    store, a, b, line, task, comment = await _voted_no(tmp_path, case)
+    if comment.kind == "recall":  # um "Não" num registro citado bloqueia; numa sugestão só, ainda não muda o ritmo
+        assert rules.learned(await store.list_advisor_feedback()) != rules.learned([])
+    if case == "own_session":
+        await store.delete_session(b.id)
+    if case == "cited_session":
+        await store.delete_session(a.id)
+    if case == "purge_own":
+        await store.purge_transcript(b.id)
+    if case in ("anchor_edit", "suggestion_base_edit"):
+        await store.save_segment(replace(line, text="a entrega ficou para o dia 21"))
+    if case == "task_edit":
+        await store.save_task(replace(task, text="Enviar o contrato ao financeiro"))
+    if case == "task_delete":
+        await store.delete_task(task.id)
+    if case == "minutes_drop":
+        await store.save_summary_notes(a.id, "Nada mais aqui\n")
+    if case == "comment_delete":
+        await store.delete_advisor_comment(b.id, comment.id)
+    rows = await store.list_advisor_feedback()
+    assert rows == []
+    assert rules.learned(rows) == rules.learned([])
+
+
+@pytest.mark.parametrize("which", ["own", "cited"])
+async def test_b5_trash_hides_and_restores_vote(tmp_path, which) -> None:
+    """B-30: lixeira esconde o voto; restaurar devolve a linha com o voto."""
+    store, a, b, _line, _task, comment = await _voted_no(tmp_path, "anchor_edit")
+    target = b if which == "own" else a
+    await store.set_session_deleted(target.id, datetime.now(tz=UTC))
+    assert await store.list_advisor_feedback() == []
+    await store.set_session_deleted(target.id, None)
+    [row] = await store.list_advisor_feedback()
+    assert (row.id, row.relevant) == (comment.id, False)
+
+
+TABLES_260 = [
+    "advisor_comments", "chat_images", "chat_messages", "chats", "document_chunks", "document_chunks_fts",
+    "document_chunks_fts_config", "document_chunks_fts_data", "document_chunks_fts_docsize",
+    "document_chunks_fts_idx", "documents", "mindmaps", "people", "segment_voices", "segments", "segments_fts",
+    "segments_fts_config", "segments_fts_data", "segments_fts_docsize", "segments_fts_idx", "session_memory",
+    "session_notes", "session_participants", "session_tags", "session_voices", "sessions", "settings", "summaries",
+    "tags", "tasks", "templates", "voiceprints",
+]  # lida de um banco criado pelo SqliteStore de b027053 (2.6.0)
+
+
+async def test_b5_table_list_unchanged(tmp_path) -> None:
+    """B-33: nenhuma tabela nova (nem de sinais aprendidos)."""
+    store = await _store(tmp_path)
+    with sqlite3.connect(store._path) as db:
+        names = sorted(row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"))
+    assert names == TABLES_260

@@ -19,8 +19,16 @@ from typing import Any
 from app.application import advisor_rules as rules
 from app.application import advisor_web
 from app.application.advisor_recall import AdvisorRecall
-from app.application.prompts import ADVISOR_OUTSIDE_SYSTEM, advisor_outside_prompt, advisor_style
-from app.application.setup import advisor_kinds, advisor_max, advisor_mode
+from app.application.prompts import (
+    ADVISOR_CHECK_SYSTEM,
+    ADVISOR_OUTSIDE_SYSTEM,
+    advisor_check_prompt,
+    advisor_outside_prompt,
+    advisor_style,
+    advisor_suggest_prompt,
+    advisor_suggest_system,
+)
+from app.application.setup import advisor_available, advisor_kinds, advisor_mode
 from app.application.setup import advisor_style as stored_style
 from app.core.logging import get_logger
 from app.domain.models import AdvisorComment, TaskItem, TranscriptSegment
@@ -32,7 +40,26 @@ OUTSIDE_MAX_TOKENS = 120
 OUTSIDE_BUDGET_S = 20.0
 OUTSIDE_COLD_BUDGET_S = 60.0  # só a primeira chamada local da gravação: o modelo costuma estar fora da memória
 MODEL_CALLS_MAX = 5  # por gravação, todos os caminhos juntos
+# Teto de custo atingido: o status diz por quê (uma vez) e a espécie sai dos candidatos da gravação, para não
+# segurar as outras (EOG, V6b). Pulo (skipped:*) não entra: é passageiro.
+ASIDE = {
+    "check:capped": ("recall", "fact"),
+    "capped:calls": ("outside",),
+    "capped:web_session": ("outside",),
+    "capped:web_day": ("outside",),
+    "capped:fails": ("recall", "fact", "outside"),
+    "capped:day": ("recall", "fact", "outside"),
+}
 FAILS_MAX = 3  # falhas seguidas (erro ou tempo), qualquer caminho, desligam a resposta de fora na gravação
+CHECK_CALLS_MAX = 20  # advisor 2.6.1 S4: checagens de relevância (recall e fact) por gravação
+SUGGEST_MAX_TOKENS = 160
+SUGGEST_BUDGET_S = 12.0  # lido na hora da chamada (os testes trocam)
+SUGGEST_WINDOW_MS = 240_000  # últimos 4 minutos de transcrição
+SUGGEST_STALE_MS = 30_000  # transcrição que pode passar entre o fim da janela e a gravação da sugestão
+CHECK_MAX_TOKENS = 40
+RECALL_PER_SOURCE_MAX = 2  # comentários por gravação que citam a mesma outra conversa
+CHECK_BUDGET_S = 8.0  # lido na hora da chamada (os testes trocam)
+_TIPO = {"decision": "decisao", "minutes": "ata", "task": "tarefa", "segment": "fala"}  # atributo tipo do prompt
 
 log = get_logger("advisor")
 
@@ -66,7 +93,13 @@ def comment_out(comment: AdvisorComment) -> dict[str, Any]:
         "created_at": comment.created_at.isoformat(),
         "worded": comment.worded,
         "source": _source_out(comment),
+        "relevant": comment.relevant,
     }
+
+
+def _ref(record: rules.Record) -> tuple[str, str]:
+    """Identidade de um registro na memória da gravação (registros recusados pela checagem)."""
+    return rules.record_key(record.session_id, record.source_id, record.text)
 
 
 class AdvisorService:
@@ -108,12 +141,103 @@ class AdvisorService:
         self._web = web
         self._chat = chat
         self._heavy = heavy
-        self._counted: str | None = None
-        self._calls = 0
-        self._fails = 0
-        self._local_off = False
-        self._local_used = False
+        self._new_recording(None)
+        self._feedback: list[AdvisorComment] = []
+        self._feedback_stale = True  # lido no próximo tique; feedback_changed() marca de novo
+        self._learned = rules.Learned()  # S6: o que o Sim e o Não ensinam, função pura das linhas lidas
+        self._df: dict[str, int] = {}
+        self._docs = 0
+        self._sent: dict[str, Any] | None = None  # último status publicado
+
+    def _new_recording(self, session_id: str | None) -> None:
+        """Estado da gravação: tudo que limita custo ou repetição. A pausa não zera; só um id novo
+        (backend.md B4, "State that survives a pause", itens 1 a 7)."""
+        self._counted, self._calls, self._fails = session_id, 0, 0
+        self._local_off = self._local_used = False
         self._tried: set[str] = set()
+        self._check_calls = 0  # 1
+        self._suggest_calls = 0  # 2
+        self._web_calls = 0  # counts.web_session
+        self._checked: set[str] = set()  # 3. falas já mandadas à checagem
+        self._refused: set[tuple[str, str]] = set()  # 4. registros que a checagem recusou
+        self._per_source: dict[str, int] = {}  # 5. comentários por conversa citada
+        self._suggest_tried_ms: int | None = None  # 6. relógio da sugestão
+        self._suggest_tried_words = 0
+        self._suggest_shown_ms: int | None = None
+        self._suggest_capped = False  # capped:suggest vai ao status uma vez
+        self._last: dict[str, Any] | None = None  # 7
+        self._aside: set[str] = set()  # espécies com teto de custo atingido (ASIDE)
+
+    async def available(self) -> str:
+        """Portão do Conselheiro (CEO D4): "ok" só com OpenAI, chave e aviso aceito."""
+        return await advisor_available(self._store, getattr(self._llm, "provider", "neste_pc"))
+
+    def feedback_changed(self) -> None:
+        """Voto ou reset: o próximo tique (e a próxima chamada de modelo) relê as respostas."""
+        self._feedback_stale = True
+
+    async def _read_feedback(self) -> None:
+        if not self._feedback_stale:
+            return
+        self._feedback_stale = False  # antes do await: um voto durante a leitura marca de novo
+        try:
+            self._feedback = await self._store.list_advisor_feedback()
+        except Exception:
+            self._feedback_stale = True
+            raise
+        self._learned = rules.learned(self._feedback)
+        # O que foi buscado com o aprendizado velho é buscado de novo (reset no meio da gravação, L-7).
+        self._looked, self._records = set(), {}
+
+    def _note(self, kind: str, code: str, at_ms: int) -> None:
+        """Último resultado da gravação no status: só espécie, código e tempo. O mesmo resultado de novo (um código
+        que dura, a cada tique) não muda o status: o motivo vai à tela uma vez (V6b)."""
+        self._aside.update(ASIDE.get(code, ()))
+        if self._last is not None and self._last["kind"] == kind and self._last["code"] == code:
+            return
+        self._last = {"kind": kind, "code": code, "at_ms": at_ms}
+
+    async def status(self) -> dict[str, Any]:
+        """Objeto de status (backend.md B2.4): códigos e números, nunca texto, endereço, título ou pessoa."""
+        today = self._wall().astimezone().date().isoformat()
+        web_on = self._web is not None and await self._store.get_setting("advisor_web") == "1"
+        out = {
+            "available": await self.available(),
+            "web": "on" if web_on else "off",
+            "last": self._last,
+            "counts": {
+                "check": self._check_calls,
+                "suggest": self._suggest_calls,
+                "outside": self._calls,
+                "web_session": self._web_calls,
+                "web_day": advisor_web.used_today(await self._store.get_setting("advisor_web_usage"), today=today,
+                                                  key="day_n", cap=advisor_web.WEB_DAY_MAX),
+                "day": advisor_web.used_today(await self._store.get_setting("advisor_usage"), today=today, key="n",
+                                              cap=advisor_web.ADVISOR_DAY_CALLS_MAX),
+            },
+            "caps": {
+                "check": CHECK_CALLS_MAX,
+                "suggest": rules.SUGGEST_CALLS_MAX,
+                "outside": MODEL_CALLS_MAX,
+                "web_session": advisor_web.WEB_SESSION_MAX,
+                "web_day": advisor_web.WEB_DAY_MAX,
+                "day": advisor_web.ADVISOR_DAY_CALLS_MAX,
+            },
+        }
+        if self._sent is None:
+            self._sent = out  # a primeira leitura (o hello) é a base: PUT que nada muda não publica (B-17)
+        return out
+
+    async def publish_status(self) -> None:
+        """Evento de status só quando muda em relação ao último publicado ou lido."""
+        current = await self.status()
+        if current == self._sent:
+            return
+        self._sent = current
+        state = self._capture.state
+        await self._bus.publish(
+            {"type": "advisor", "session_id": state.session_id if state.recording else None, "status": current}
+        )
 
     async def run(self) -> None:
         while True:
@@ -143,9 +267,7 @@ class AdvisorService:
             self._lang = session.language if session is not None else None
             self._looked, self._records = set(), {}
             if session_id != self._counted:  # a pausa não zera os tetos da gravação
-                self._counted, self._calls, self._fails = session_id, 0, 0
-                self._local_off = self._local_used = False
-                self._tried = set()
+                self._new_recording(session_id)
             self._pending = []
             if self._meeting and self._brief is not None:
                 try:
@@ -177,20 +299,250 @@ class AdvisorService:
         names = inp.names
         if wanted:
             try:
-                sources = await self._recall.load(exclude=session_id)
+                sources = await self._recall.load(exclude=session_id, learned=self._learned)
+                self._df, self._docs = dict(sources.df), sources.docs
             except Exception as exc:
                 log.warning("advisor recall failed: %s", type(exc).__name__)
                 sources = None
             for segment in wanted:
                 found: list[rules.Record] = []
-                if sources is not None:
+                kind = "recall" if segment.text.strip().endswith("?") else "fact"
+                if rules.sensitive(segment.text):  # estágio 1: fala sensível não é buscada (L-4)
+                    self._note(kind, "gate:person", inp.now_ms)
+                elif sources is not None:
                     try:
                         found = await self._recall.records_for(segment.text, sources, names=names)
+                        found = [r for r in found if not self._learned.blocks(r)]  # N1: um "Não" não volta
                     except Exception as exc:
                         log.warning("advisor recall failed: %s", type(exc).__name__)
+                    dropped = [r for r in found if rules.sensitive(r.text)]  # estágio 2, antes da nota
+                    found = [r for r in found if not rules.sensitive(r.text)]
+                    if dropped and self._matches(segment.text, dropped, names) and not self._matches(
+                        segment.text, found, names
+                    ):
+                        self._note(kind, "gate:person", inp.now_ms)
                 self._records[segment.id] = found
                 self._looked.add(segment.id)
-        return replace(inp, records=self._records)
+        return replace(inp, records=self._records, df=self._df, docs=self._docs)
+
+    def _matches(self, text: str, records: list[rules.Record], names) -> bool:
+        kw = {"df": self._df, "docs": self._docs}
+        return bool(rules.recall_for(text, records, names, **kw) or rules.fact_for(text, records, names, **kw))
+
+    async def _spend_day(self) -> bool:
+        """Conta uma chamada de modelo no teto do dia, antes do await. False: teto (ou valor que não lê)."""
+        today = self._wall().astimezone().date().isoformat()
+        usage = advisor_web.spend_day(await self._store.get_setting("advisor_usage"), today=today)
+        if usage is None:
+            return False
+        await self._store.set_setting("advisor_usage", usage)
+        return True
+
+    async def _check(
+        self, session_id: str, inp: rules.RuleInput, candidate: rules.Candidate
+    ) -> tuple[rules.Record | None, str]:
+        """S2 estágio 3: a checagem do modelo, uma chamada por fala no máximo. Devolve o registro escolhido (pode não
+        ser o primeiro) ou None, e o código. Falha fechada; a mensagem de uma exceção nunca é lida."""
+        line = candidate.key.split(":", 1)[1]
+        options = [r for r in candidate.options or (candidate.record,) if r and _ref(r) not in self._refused]
+        if self._capture.asr_busy():
+            return None, "skipped:asr_busy"  # não conta: a fala é tentada de novo num tique seguinte
+        if getattr(self._chat, "active", 0):
+            return None, "skipped:chat_active"
+        if line in self._checked or not options:
+            return None, "check:none"
+        segments = list(inp.segments)
+        index = next((i for i, s in enumerate(segments) if s.id == line), None)
+        if index is None:
+            return None, "check:none"
+        if self._fails >= FAILS_MAX:
+            code = "capped:fails"
+        elif self._check_calls >= CHECK_CALLS_MAX:
+            code = "check:capped"
+        else:
+            prompt = advisor_check_prompt(
+                segments[index], segments[max(0, index - 2):index],
+                [(_TIPO.get(r.kind, "fala"), r.proximity >= 1, r.text) for r in options],
+                names=inp.names, lang=inp.lang,
+            )
+            if prompt is None:
+                code = "gate:person"
+            elif not await self._spend_day():
+                code = "capped:day"
+            else:
+                return await self._check_call(session_id, inp, candidate, line, options, prompt)
+        self._checked.add(line)
+        self._note(candidate.kind, code, inp.now_ms)
+        return None, code
+
+    async def _check_call(self, session_id, inp, candidate, line, options, prompt) -> tuple[rules.Record | None, str]:
+        self._check_calls += 1
+        self._checked.add(line)  # antes do await: a fala nunca vai duas vezes
+        start = self._clock()
+        try:
+            raw = await asyncio.wait_for(
+                self._llm.generate_json(prompt, system=ADVISOR_CHECK_SYSTEM, max_tokens=CHECK_MAX_TOKENS),
+                CHECK_BUDGET_S,
+            )
+            choice, code = rules.read_check(raw, len(options))
+        except TimeoutError:
+            self._fails += 1
+            choice, code = 0, "check:timeout"
+        except Exception:  # a mensagem pode repetir a fala ou o registro: só o código
+            self._fails += 1
+            choice, code = 0, "check:error"
+        else:
+            self._fails = 0
+            if not choice and code != "check:json":
+                self._refused |= {_ref(r) for r in options}  # recusado não volta nesta gravação
+        ms = int((self._clock() - start) * 1000)
+        log.info("advisor call session=%s kind=%s path=check outcome=%s ms=%d", session_id, candidate.kind, code, ms)
+        self._note(candidate.kind, code, inp.now_ms)
+        return (options[choice - 1] if choice else None), code
+
+    def _open(self, found: list[rules.Candidate]) -> list[rules.Candidate]:
+        """recall e fact que ainda podem ir à checagem: fala nunca checada; sem registro recusado e sem conversa que
+        já tem RECALL_PER_SOURCE_MAX comentários nesta gravação."""
+        out = []
+        for c in found:
+            if c.kind in self._aside:
+                continue
+            if c.record is not None:
+                if c.key.split(":", 1)[1] in self._checked:
+                    continue
+                left = tuple(
+                    r for r in c.options or (c.record,)
+                    if _ref(r) not in self._refused and self._per_source.get(r.session_id, 0) < RECALL_PER_SOURCE_MAX
+                )
+                if not left:
+                    continue
+                c = replace(c, params={**c.params, "quote": rules._one_line(left[0].text)}, source=left[0].raw,
+                            record=left[0], options=left)
+            out.append(c)
+        return out
+
+    async def _checked_comment(
+        self, session_id: str, inp: rules.RuleInput, candidate: rules.Candidate, *, origin: str
+    ) -> AdvisorComment | None:
+        """recall e fact só com o "sim" da checagem; guarda o registro que o modelo escolheu, pelo insert guardado."""
+        record, _code = await self._check(session_id, inp, candidate)
+        if record is None:
+            return None
+        chosen = replace(candidate, params={**candidate.params, "quote": rules._one_line(record.text)},
+                         source=record.raw, record=record)
+        comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin=origin)
+        if comment is not None:
+            self._per_source[record.session_id] = self._per_source.get(record.session_id, 0) + 1
+        return comment
+
+    async def _suggest(
+        self, session_id: str, inp: rules.RuleInput, *, picked: bool = False
+    ) -> tuple[rules.Suggestion | None, TranscriptSegment | None, str]:
+        """S3: a chamada da sugestão. Devolve a sugestão checada e o segmento base, ou None e o código; "" quando
+        não era hora (sem nota). Falha fechada; a mensagem de uma exceção nunca é lida."""
+        segments = list(inp.segments)
+        words = sum(rules._word_count(s.text) for s in segments)
+        due = rules.suggest_due(
+            now_ms=inp.now_ms, words=words, calls=0, last_try_ms=self._suggest_tried_ms,
+            last_try_words=self._suggest_tried_words, last_shown_ms=self._suggest_shown_ms, picked=picked,
+        )
+        if not due:
+            return None, None, ""
+        if self._suggest_calls >= rules.SUGGEST_CALLS_MAX:  # suggest_due com calls=0 disse que era hora
+            if not self._suggest_capped:
+                self._suggest_capped = True
+                self._note("suggestion", "capped:suggest", inp.now_ms)
+            return None, None, "capped:suggest"
+        locale = self._ui_language()
+        if self._capture.asr_busy():
+            code = "skipped:asr_busy"
+        elif getattr(self._chat, "active", 0):
+            code = "skipped:chat_active"
+        elif rules.record_lang(None, self._lang) is None or rules._lang(locale) not in rules.MODEL_LANGS:
+            code = "skipped:lang"
+        elif self._fails >= FAILS_MAX:
+            code = "capped:fails"
+        else:
+            return await self._suggest_call(session_id, inp, segments, words, locale)
+        self._note("suggestion", code, inp.now_ms)
+        return None, None, code
+
+    async def _suggest_call(self, session_id, inp, segments, words, locale):
+        window = [s for s in segments if inp.now_ms - s.end_ms <= SUGGEST_WINDOW_MS]
+        session = await self._store.get_session(session_id)
+        shown = [c.text for c in await self._store.list_advisor_comments(session_id) if c.kind == "suggestion"]
+        masked = [rules.mask_outbound(text, inp.names, inp.lang) for text in shown]
+        again = [text for text in masked if "[" not in text]  # nome que entrou no cadastro depois: fica fora
+        prompt, sent = advisor_suggest_prompt(window, title=session.title if session else "", shown=again,
+                                              names=inp.names, locale=locale, lang=inp.lang)
+        if not sent:
+            code = "gate:person"  # nada da janela pode sair
+        elif not await self._spend_day():
+            code = "capped:day"
+        else:
+            code = ""
+        if code:
+            self._note("suggestion", code, inp.now_ms)
+            return None, None, code
+        _instructions, tone, _length = await stored_style(self._store)
+        self._suggest_calls += 1
+        self._suggest_tried_ms, self._suggest_tried_words = inp.now_ms, words  # antes do await
+        start = self._clock()
+        got = None
+        try:
+            raw = await asyncio.wait_for(
+                self._llm.generate_json(prompt, system=advisor_suggest_system(locale, tone),
+                                        max_tokens=SUGGEST_MAX_TOKENS),
+                SUGGEST_BUDGET_S,
+            )
+            got, code = rules.read_suggestion(raw, [text for _, text in sent], shown[-3:], locale, inp.names)
+        except TimeoutError:
+            self._fails += 1
+            code = "timeout"
+        except Exception:  # a mensagem pode repetir a conversa: só o código
+            self._fails += 1
+            code = "error"
+        else:
+            self._fails = 0
+        code = code or "suggest:ok"
+        ms = int((self._clock() - start) * 1000)
+        log.info("advisor call session=%s kind=suggestion path=suggest outcome=%s ms=%d", session_id, code, ms)
+        self._note("suggestion", code, inp.now_ms)
+        if got is None:
+            return None, None, code
+        return got, window[sent[got.line][0]], code
+
+    async def _suggestion(self, session_id: str, inp: rules.RuleInput, history, kinds) -> AdvisorComment | None:
+        """S3 no tique: espaço e intervalo da espécie antes da chamada; depois dela, a releitura (suggest:stale) e o
+        insert com a chave do segmento base."""
+        probe = rules.Candidate("suggestion", "suggestion:", {})
+        if rules.pick([probe], history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace) is None:
+            return None
+        got, base, _code = await self._suggest(session_id, inp)
+        if got is None or base is None:
+            return None
+        fresh = await self._store.list_segments(session_id)
+        state = self._capture.state
+        same = next((s for s in fresh if s.id == base.id), None)
+        known = {s.id for s in inp.segments}
+        later = " ".join(s.text for s in fresh if s.id not in known)  # falas que chegaram durante a chamada
+        if (
+            not state.recording or state.paused or state.session_id != session_id
+            or same is None or same.text != base.text
+            or (fresh and fresh[-1].end_ms - inp.now_ms > SUGGEST_STALE_MS)
+            or (later and rules._repeats(got.text, [later]))
+        ):
+            self._note("suggestion", "suggest:stale", inp.now_ms)
+            return None
+        candidate = rules.Candidate("suggestion", f"suggestion:{base.id}", {}, base.start_ms)
+        comment = await self._store_comment(session_id, candidate, at_ms=inp.now_ms, origin="rule",
+                                            answer=(got.text, None))
+        if comment is None:
+            self._note("suggestion", "suggest:repeat", inp.now_ms)  # outra sugestão já usou este segmento base
+            return None
+        self._suggest_shown_ms = inp.now_ms
+        self._note("suggestion", "shown", inp.now_ms)
+        return comment
 
     def _forget(self, candidate: rules.Candidate) -> None:
         """Insert recusado: a fonte mudou ou saiu. A fala volta a ser buscada no próximo tique."""
@@ -245,6 +597,7 @@ class AdvisorService:
             origin=origin,
             created_at=self._wall(),
             seek_ms=candidate.seek_ms,
+            worded=candidate.kind == "suggestion",
             source_kind=record.kind if record else ("web" if url else None),
             source_session_id=record.session_id if record else None,
             source_id=record.source_id if record else None,
@@ -260,8 +613,13 @@ class AdvisorService:
         return next((row for row in await self._store.list_advisor_comments(session_id) if row.id == comment.id), None)
 
     async def tick(self) -> AdvisorComment | None:
+        comment = await self._tick()
+        await self.publish_status()  # evento só quando o status mudou
+        return comment
+
+    async def _tick(self) -> AdvisorComment | None:
         mode = await advisor_mode(self._store)
-        if mode not in ("auto", "quiet"):
+        if mode not in ("auto", "quiet") or await self.available() != "ok":
             return None
         session_id = self._live_session()
         if session_id is None or not await self._enter(session_id):
@@ -270,18 +628,23 @@ class AdvisorService:
             return None
         self._busy = True
         try:
+            await self._read_feedback()
             kinds = await advisor_kinds(self._store)
             path = await self._outside_path() if "outside" in kinds else None
             inp = await self._input(session_id, asked=False, outside_path=path)
             inp = await self._lookup(session_id, inp, kinds)
             history = await self._store.list_advisor_history(session_id)
-            max_total = await advisor_max(self._store)
             found = [c for c in rules.candidates(inp) if not (c.kind == "outside" and c.key in self._tried)]
-            chosen = rules.pick(found, history, kinds=kinds, max_total=max_total, now_ms=inp.now_ms)
+            found = self._open(found)
+            if path and "outside" not in self._aside and not any(c.kind == "outside" for c in found):
+                self._outside_gate(inp)
+            chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace)
             if chosen is None:
-                return None
-            if chosen.kind == "outside":
-                comment = await self._outside(session_id, chosen, inp, found, history, kinds, max_total)
+                comment = await self._suggestion(session_id, inp, history, kinds) if "suggestion" in kinds else None
+            elif chosen.kind == "outside":
+                comment = await self._outside(session_id, chosen, inp, found, history, kinds)
+            elif chosen.record is not None:
+                comment = await self._checked_comment(session_id, inp, chosen, origin="rule")
             else:
                 comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin="rule")
             if comment is not None:
@@ -291,21 +654,33 @@ class AdvisorService:
             self._busy = False
 
     async def check_now(self) -> list[AdvisorComment]:
-        """Pedido da pessoa ("O que vale notar agora?"): até três, sem teto, sem modelo."""
+        """Pedido da pessoa ("O que vale notar agora?"): até três. Nunca a resposta de fora nem a sugestão; recall e
+        fact passam pela checagem do modelo, dentro dos mesmos tetos."""
+        out = await self._check_now()
+        await self.publish_status()
+        return out
+
+    async def _check_now(self) -> list[AdvisorComment]:
+        if await self.available() != "ok":
+            return []
         session_id = self._live_session()
         if session_id is None or not await self._enter(session_id) or self._busy:
             return []
         self._busy = True
         try:
-            # Pedido da pessoa nunca chama modelo: a resposta de fora é só do tique automático.
+            await self._read_feedback()
+            # A resposta de fora é só do tique automático.
             kinds = [kind for kind in await advisor_kinds(self._store) if kind != "outside"]
             if self._capture.asr_busy():  # transcrição atrasada: só o que não depende da fala recente
                 kinds = [kind for kind in kinds if kind in ("task", "time")]
             inp = await self._lookup(session_id, await self._input(session_id, asked=True), kinds)
             history = await self._store.list_advisor_history(session_id)
             out = []
-            for candidate in rules.pick_asked(rules.candidates(inp), history, kinds=kinds):
-                comment = await self._store_comment(session_id, candidate, at_ms=inp.now_ms, origin="asked")
+            for candidate in rules.pick_asked(self._open(rules.candidates(inp)), history, kinds=kinds):
+                if candidate.record is not None:
+                    comment = await self._checked_comment(session_id, inp, candidate, origin="asked")
+                else:
+                    comment = await self._store_comment(session_id, candidate, at_ms=inp.now_ms, origin="asked")
                 if comment is not None:
                     await self._publish(comment, silent=True)
                     out.append(comment)
@@ -329,14 +704,13 @@ class AdvisorService:
         )
 
     async def _outside(
-        self, session_id: str, chosen: rules.Candidate, inp: rules.RuleInput, found, history, kinds, max_total: int
+        self, session_id: str, chosen: rules.Candidate, inp: rules.RuleInput, found, history, kinds
     ) -> AdvisorComment | None:
         """Os seis passos da spec: portões, chamada, checagem de saída, a regra de novo, gravar ou o modelo fixo."""
         path = inp.outside_path or ""
         start = self._clock()
-        answer, outcome = await self._call(session_id, chosen.ask or "", path, inp.names)
+        answer, outcome = await self._call(session_id, chosen.ask or "", path, inp.names, key=chosen.key)
         comment = None
-        self._tried.add(chosen.key)  # uma pergunta nunca custa duas chamadas
         if answer is not None:
             fresh = await self._input(session_id, asked=False, outside_path=inp.outside_path)
             if any(c.kind == "outside" and c.key == chosen.key for c in rules.candidates(fresh)):
@@ -347,37 +721,62 @@ class AdvisorService:
                 outcome = "stale"  # alguém respondeu enquanto o modelo escrevia
         ms = int((self._clock() - start) * 1000)
         log.info("advisor call session=%s kind=outside path=%s outcome=%s ms=%d", session_id, path, outcome, ms)
-        if answer is not None:
-            return comment
-        fallback = next((c for c in found if c.kind == "question" and c.key == chosen.key), None)
-        if fallback and rules.pick([fallback], history, kinds=kinds, max_total=max_total, now_ms=inp.now_ms):
+        self._note("outside", outcome, inp.now_ms)
+        if answer is not None or outcome.startswith("skipped:"):
+            return comment  # skipped: a pergunta espera o próximo tique, sem o modelo fixo no lugar
+        line = chosen.key.split(":", 1)[1]  # outside:<id> -> question:<id>, a mesma fala
+        fallback = next((c for c in found if c.kind == "question" and c.key == f"question:{line}"), None)
+        if fallback and rules.pick([fallback], history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace):
             return await self._store_comment(session_id, fallback, at_ms=inp.now_ms, origin="rule")
         return None
 
-    async def _call(self, session_id: str, ask: str, path: str, names) -> tuple[tuple[str, str | None] | None, str]:
-        """Uma chamada, ou nenhuma. Devolve (resposta, resultado para o log)."""
-        if (
-            self._capture.asr_busy()
-            or getattr(self._chat, "active", 0)
-            or self._calls >= MODEL_CALLS_MAX
-            or self._fails >= FAILS_MAX
-            or (path == "local" and self._local_off)
-        ):
-            return None, "skipped"
+    def _outside_gate(self, inp: rules.RuleInput) -> None:
+        """A pergunta sem resposta que o portão de saída segurou: só o código vai para o status (nada sai)."""
+        if not inp.can_tell_user:
+            return
+        q = next(iter(rules._unanswered(inp, mine_too=True, wait_ms=rules.OUTSIDE_WAIT_MS,
+                                        answer_ms=rules.OUTSIDE_ANSWER_WINDOW_MS)), None)
+        if q is None:
+            return
+        _ask, code = rules.outbound_question_why(q.text, lang=q.language or inp.lang, names=inp.names)
+        if code:
+            self._note("outside", code, inp.now_ms)
+
+    async def _call(
+        self, session_id: str, ask: str, path: str, names, *, key: str
+    ) -> tuple[tuple[str, str | None] | None, str]:
+        """Uma chamada, ou nenhuma. Devolve (resposta, resultado para o log). A pergunta só é gasta (`_tried`) por um
+        pedido que saiu de fato (2.6.1 S5.4): `skipped:*` e `capped:*` deixam tentar de novo."""
+        if self._capture.asr_busy():
+            return None, "skipped:asr_busy"
+        if getattr(self._chat, "active", 0):
+            return None, "skipped:chat_active"
+        if self._calls >= MODEL_CALLS_MAX:
+            return None, "capped:calls"
+        if self._fails >= FAILS_MAX:
+            return None, "capped:fails"
+        if path == "local" and self._local_off:
+            return None, "skipped:local"
         locale = self._ui_language()
         instructions, tone, length = await stored_style(self._store)
         style = advisor_style(locale, tone, length)
+        web_usage = None
         if path == "web":
             today = self._wall().astimezone().date().isoformat()
-            usage = advisor_web.spend(
+            web_usage = advisor_web.spend(
                 await self._store.get_setting("advisor_web_usage"), today=today, session_id=session_id, fact=False
             )
-            if usage is None:
-                return None, "capped"
-            await self._store.set_setting("advisor_web_usage", usage)  # contado antes do await
+            if web_usage is None:
+                return None, "capped:web_session" if self._web_calls >= advisor_web.WEB_SESSION_MAX else "capped:web_day"
+        if not await self._spend_day():  # teto do dia, contado antes do await
+            return None, "capped:day"
+        if web_usage is not None:
+            await self._store.set_setting("advisor_web_usage", web_usage)  # contado antes do await
+            self._web_calls += 1
         cold = path == "local" and not self._local_used
         self._local_used = self._local_used or path == "local"
         self._calls += 1
+        self._tried.add(key)  # uma pergunta nunca custa duas chamadas
         try:
             if path == "web":
                 body = advisor_web.build_request(ask, model=self._web.model, **style)

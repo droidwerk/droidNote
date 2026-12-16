@@ -178,7 +178,7 @@ export function ConsentCard({ settings, persist }: { settings: Settings; persist
 
   useEffect(() => setDraft(settings.consent_message ?? ""), [settings.consent_message]);
   const cloud = settings.provider === "openai";
-  const advisorKey = noticeKey(modeFrom(settings.advisor_mode), settings.provider, settings.advisor_web === true);
+  const advisorKey = noticeKey(modeFrom(settings.advisor_mode), settings.advisor_available, settings.advisor_web === true);
 
   return (
     <Card className="settings-card settings-card-wide">

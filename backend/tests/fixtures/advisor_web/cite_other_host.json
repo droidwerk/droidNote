@@ -1,0 +1,38 @@
+{
+ "note": "Invented payload (advisor 2.6.1, ai.md S5.3, A-37). Shape of the Responses API as in good.json.",
+ "payload": {
+  "output": [
+   {
+    "type": "web_search_call",
+    "action": {
+     "type": "search",
+     "sources": [
+      {
+       "type": "url",
+       "url": "https://learn.example.com/docs/limits"
+      }
+     ]
+    }
+   },
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "O limite é de dez pastas por conta no plano gratuito.",
+      "annotations": [
+       {
+        "type": "url_citation",
+        "url": "https://evil.example.net/docs/limits"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "code": "no_cite",
+  "url": null
+ }
+}

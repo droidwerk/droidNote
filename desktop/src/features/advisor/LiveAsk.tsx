@@ -6,8 +6,8 @@ import { useI18n } from "../../shared/i18n";
 import { AiThinking } from "../../shared/ui/AiThinking";
 import { Icon } from "../../shared/ui/Icon";
 import { Markdown } from "../../shared/ui/Markdown";
-import { AdvisorList, type OpenSource } from "./AdvisorList";
-import { refusedAsk, type AdvisorMode } from "./advisorRules";
+import { AdvisorList } from "./AdvisorList";
+import { capsuleComments, refusedAsk, type AdvisorMode } from "./advisorRules";
 
 const QUICK_ASKS = ["sofar", "decided", "missed", "suggest"] as const;
 
@@ -18,14 +18,17 @@ export function LiveAsk({
   sessionId,
   mode,
   listShown = false,
-  onOpenSource,
+  canCheck = false,
+  capsule = false,
 }: {
   sessionId: string | null;
   mode: AdvisorMode;
   /** Outra lista de comentários já está à vista no mesmo painel (mostra o aviso "Podem errar."). */
   listShown?: boolean;
-  /** Só a janela principal passa: abre a reunião de origem de um comentário que cita outra reunião. */
-  onOpenSource?: OpenSource;
+  /** Disponibilidade "ok": só então aparece "O que vale notar agora?" (fecha sem o valor). */
+  canCheck?: boolean;
+  /** Bolha sobre a chamada: o resultado nunca mostra sugestão (D10). */
+  capsule?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [question, setQuestion] = useState("");
@@ -42,7 +45,8 @@ export function LiveAsk({
     setChecking(true);
     setNoteFail(null);
     try {
-      setNoted((await api.checkAdvisor()).comments);
+      const { comments } = await api.checkAdvisor();
+      setNoted(capsule ? capsuleComments(comments) : comments);
     } catch (err) {
       // 409 (fora da gravação ou desligado) vem com o código fixo: para a pessoa é "nada a notar".
       const message = err instanceof Error ? err.message : "";
@@ -89,7 +93,7 @@ export function LiveAsk({
       {!sessionId ? <p className="mini-empty">{t("mini.askNeedsSession")}</p> : null}
       {sessionId && !answer && !asking ? (
         <div className="mini-quick">
-          {mode !== "off" ? (
+          {mode !== "off" && canCheck ? (
             <button type="button" className="chip" disabled={checking} onClick={() => void check()}>
               {t("advisor.checkNow")}
             </button>
@@ -103,7 +107,7 @@ export function LiveAsk({
       ) : null}
       {noted ? (
         noted.length ? (
-          <AdvisorList compact note={!listShown} comments={noted} onOpenSource={onOpenSource} />
+          <AdvisorList compact note={!listShown} comments={noted} />
         ) : (
           <p className="mini-empty" role="status">
             {t("advisor.nothingNow")}

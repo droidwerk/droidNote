@@ -1,0 +1,85 @@
+# Privacy in DroidNote
+
+[Português](PRIVACY.pt-BR.md) · Version 2.6.1 · Updated on December 8, 2026
+
+DroidNote runs on your computer. This page says what stays on it, what leaves, when it leaves and how to turn it off.
+
+## What stays on the computer
+
+- Audio (the WAV file is optional), transcripts, minutes, notes, tasks, mind maps and Advisor comments stay in the DroidNote data folder, on this computer.
+- When you name a voice, DroidNote keeps a record of that voice to recognize the person in later recordings. This record does not leave the computer.
+- Your OpenAI key and your calendar link, if you use them, stay on this computer. On Windows, they are encrypted by Windows itself. On other systems, they stay in the data folder without that encryption.
+- There is no account and no sign-up. DroidWerk does not receive the content of your meetings or your key.
+- With the Local models engine, audio and text of your meetings do not leave the computer. If you later turn on OpenAI, text of those meetings may go to it when the app looks it up: in Chat, in the minutes, in the task check and in the Advisor.
+
+## What leaves and when
+
+**Only with the OpenAI engine, which you choose and use with your own key.** These go to OpenAI, outside Brazil:
+
+- the audio, to transcribe it, even if the WAV is not saved;
+- excerpts of transcripts and minutes of this and other meetings, with speaker names, title and date, to write the minutes, check tasks and answer in Chat;
+- open tasks, with the owner's name;
+- the notes you type and what you write in Chat;
+- what you attach to the conversation or to Chat: excerpts of documents, web pages and YouTube videos, and images;
+- the mind map title and topics, when you ask to reorganize it;
+- names from your people list, when the app uses the text to find out who spoke.
+
+**Advisor.** It is off by default and works only with the OpenAI engine. With it on, during the meeting, these also go to OpenAI:
+
+- the last minutes of the conversation text (up to 4), without saying who spoke, the meeting title and up to 3 suggestions it already showed in this meeting;
+- up to 3 lines of earlier meetings that may be on the same subject, also of meetings recorded with local models;
+- questions left unanswered in the conversation, whole, with the text of your Advisor instructions.
+
+In the first two items, names from your people list are replaced by [name]. A question that names someone from the list is not sent. A name that is not in the list may go along. Lines with words about health, religion, politics, trade unions or sex life are stopped by a word list. The list does not catch everything.
+
+**Search the internet.** It is off by default. With it on, the question goes whole to OpenAI, which searches the internet from it. DroidNote does not know whether the subject is internal: a company, client or project name may go along.
+
+**Other connections, with no meeting content.** When it opens, the app asks GitHub whether there is a new version. During setup, it downloads models from Hugging Face and Ollama. If you use the calendar or paste a link, the app reads that address. As with any internet access, these services see your IP address.
+
+## What OpenAI does with what it receives
+
+DroidNote is not the model provider. The [OpenAI privacy policy](https://openai.com/policies/privacy-policy) and its terms apply.
+
+According to the [OpenAI page about API data](https://developers.openai.com/api/docs/guides/your-data), read on December 8, 2026: by default, data sent to the API is not used to train its models; and OpenAI may keep data in abuse monitoring logs for up to 30 days. This is what OpenAI says, and it can change. Check their page.
+
+Deleting something in DroidNote does not delete what was already sent to OpenAI.
+
+## Who is responsible
+
+You decide what to record, for what purpose and with which engine. So the person who records is responsible for the meeting data: you, or the organization you record for. DroidWerk provides the program and does not receive this data.
+
+## The other people in the meeting
+
+DroidNote does not tell anyone. Telling them is your duty, before you record: say that the conversation is recorded and transcribed, for what purpose and, with OpenAI, that audio and text go outside Brazil. Anyone who does not want to be recorded must be able to say no.
+
+The "Notice" button copies a ready text to paste in the meeting chat. With the Advisor on, the text already has a sentence about it. If you save someone's voice, tell that person.
+
+If someone asks to see, correct or delete what you recorded, the request is for you.
+
+## How to turn it off
+
+- Everything that goes to OpenAI: choose Local models in Preferences, Transcription.
+- Advisor: Preferences, Advisor, mode Off.
+- Internet search: the "Search the internet" switch, in Preferences, Advisor.
+- Automatic recording from the calendar: Preferences, Meetings.
+- New version check: there is no switch. Without internet, it does not happen.
+
+## How to delete
+
+- A deleted conversation goes to the Trash and is removed for good after 30 days, while the app is open. "Delete forever" removes the transcript, minutes, notes, tasks and audio at once.
+- In Preferences, Meetings, you set a period to delete old audio and transcripts. The app deletes them while it is open.
+- "Forget voice" deletes the voice record of a person.
+- On Windows, when you uninstall, check the option to delete the app data.
+- Deleting here does not delete what was already sent to OpenAI.
+
+## Contact
+
+Questions about this page or about what DroidNote does with data: open an issue on the [repository Issues page](https://github.com/droidwerk/droidNote/issues).
+
+That page is public. Do not paste meeting content, your key or another person's data there.
+
+For what OpenAI does with data, contact OpenAI through its privacy policy.
+
+---
+
+Text reviewed by a DroidWerk AI compliance assistant. Review by a lawyer is pending.

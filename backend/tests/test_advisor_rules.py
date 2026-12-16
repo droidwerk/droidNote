@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -121,65 +122,119 @@ def test_c18_pick() -> None:
     q = Candidate("question", "question:a", {"quote": "x"})
     t = Candidate("time", "time:10", {"minutes": 9, "count": 0})
     now = 60 * MIN
-    assert pick([q], [_row("question", "question:a", 0)], kinds=ALL, max_total=6, now_ms=now) is None
-    six = [_row("time", f"k{i}", 0) for i in range(6)]
-    assert pick([q], six, kinds=ALL, max_total=6, now_ms=now) is None
-    asked = [_row("question", f"a{i}", 0, "asked") for i in range(6)]
-    assert pick([q], asked, kinds=ALL, max_total=6, now_ms=now) == q
-    assert pick([t], [_row("task", "task:x", now - 179_000)], kinds=ALL, max_total=6, now_ms=now) is None
-    assert pick([t], [_row("task", "task:x", now - 180_000)], kinds=ALL, max_total=6, now_ms=now) == t
+    assert pick([q], [_row("question", "question:a", 0)], kinds=ALL, now_ms=now) is None
+    many = [_row("time", f"k{i}", 0) for i in range(10)]
+    assert pick([q], many, kinds=ALL, now_ms=now) == q  # 2.6.1 S4: sem teto total
+    asked = [_row("question", f"a{i}", now - 1000, "asked") for i in range(6)]
+    assert pick([q], asked, kinds=ALL, now_ms=now) == q  # pedido não conta para espaço nem rajada
+    assert pick([t], [_row("task", "task:x", now - 179_000)], kinds=ALL, now_ms=now) is None
+    assert pick([t], [_row("task", "task:x", now - 180_000)], kinds=ALL, now_ms=now) == t
     tasks = [_row("task", "task:1", 0), _row("task", "task:2", 0)]
     third = Candidate("task", "task:3", {"text": "x"})
-    assert pick([third], tasks, kinds=ALL, max_total=6, now_ms=now) is None
+    assert pick([third], tasks, kinds=ALL, now_ms=now) is None
     last_q = [_row("question", "question:old", now - 299_000)]
-    assert pick([q, t], last_q, kinds=ALL, max_total=6, now_ms=now) == t
-    assert pick([q], last_q, kinds=ALL, max_total=6, now_ms=now) is None
-    assert pick([t], [], kinds=("question",), max_total=6, now_ms=now) is None
+    assert pick([q, t], last_q, kinds=ALL, now_ms=now) == t
+    assert pick([q], last_q, kinds=ALL, now_ms=now) is None
+    assert pick([t], [], kinds=("question",), now_ms=now) is None
     talk = Candidate("talk_time", "talk:a", {"minutes": 4})
     task = Candidate("task", "task:9", {"text": "x"})
-    assert pick([talk, task, q, t], [], kinds=ALL, max_total=6, now_ms=now) == t
-    assert pick([talk, task, q], [], kinds=ALL, max_total=6, now_ms=now) == q
-    assert pick([talk, task], [], kinds=ALL, max_total=6, now_ms=now) == task
+    assert pick([talk, task, q, t], [], kinds=ALL, now_ms=now) == t
+    assert pick([talk, task, q], [], kinds=ALL, now_ms=now) == q
+    assert pick([talk, task], [], kinds=ALL, now_ms=now) == task
 
 
-# ------------------------------------------------------------------------- C56 (S4)
-
-SEVEN = ("task", "time", "question", "talk_time", "recall", "fact", "outside")
+# ------------------------------------------------------------------------- C56 (S4), advisor 2.6.1 S4
 
 
 def test_c56_pick_answer_kinds() -> None:
     now = 60 * MIN
-    recall = Candidate("recall", "question:q", {"quote": "x"})
+    recall = Candidate("recall", "recall:q", {"quote": "x"})
     task = Candidate("task", "task:9", {"text": "x"})
-    assert pick([recall], [_row("task", "task:1", now - 30_000)], kinds=ALL, max_total=6, now_ms=now) == recall
-    assert pick([task], [_row("recall", "question:r", now - 30_000)], kinds=ALL, max_total=6, now_ms=now) is None
-    assert pick([recall], [_row("recall", "question:r", now - 59_000)], kinds=ALL, max_total=6, now_ms=now) is None
-    assert pick([recall], [_row("recall", "question:r", now - 60_000)], kinds=ALL, max_total=6, now_ms=now) == recall
-    three = [_row("time", f"k{i}", 0) for i in range(3)]
-    assert pick([recall], three, kinds=ALL, max_total=3, now_ms=now) is None
-    for kind in ("question", "recall", "outside"):
-        taken = [_row(kind, "question:Q", 0)]
-        same = [Candidate(k, "question:Q", {"quote": "x"}) for k in ("question", "recall", "outside")]
-        assert pick(same, taken, kinds=SEVEN, max_total=6, now_ms=now) is None
+    assert pick([recall], [_row("task", "task:1", now - 30_000)], kinds=ALL, now_ms=now) == recall
+    assert pick([task], [_row("recall", "recall:r", now - 30_000)], kinds=ALL, now_ms=now) == task
+    t = Candidate("time", "time:10", {"minutes": 9, "count": 0})
+    assert pick([t], [_row("recall", "recall:r", now - 10_000)], kinds=ALL, now_ms=now) == t  # EOG: só aviso segura
+    assert pick([t], [_row("question", "question:r", now - 10_000)], kinds=ALL, now_ms=now) is None
+    assert pick([recall], [_row("recall", "recall:r", now - 119_000)], kinds=ALL, now_ms=now) is None
+    assert pick([recall], [_row("recall", "recall:r", now - 120_000)], kinds=ALL, now_ms=now) == recall
+    for kind in ("question", "recall", "outside", "suggestion"):
+        taken = [_row(kind, f"{kind}:Q", 0)]
+        assert pick([Candidate(kind, f"{kind}:Q", {"quote": "x"})], taken, kinds=ALL, now_ms=now) is None
     facts = [_row("fact", f"fact:{i}", i * 200_000) for i in range(3)]
-    assert pick([Candidate("fact", "fact:9", {"quote": "x"})], facts, kinds=ALL, max_total=10, now_ms=now) is None
+    assert pick([Candidate("fact", "fact:9", {"quote": "x"})], facts, kinds=ALL, now_ms=now) is None
     order = [Candidate(k, f"{k}:x", {"quote": "x", "minutes": 4, "text": "x", "count": 0})
              for k in reversed(rules.PRIORITY)]
     picked = []
-    while (chosen := pick(order, [], kinds=SEVEN, max_total=10, now_ms=now)) is not None:
+    while (chosen := pick(order, [], kinds=ALL, now_ms=now)) is not None:
         picked.append(chosen.kind)
         order = [c for c in order if c is not chosen]
-    assert picked == ["time", "fact", "recall", "outside", "question", "task", "talk_time"]
+    assert picked == ["time", "fact", "recall", "outside", "question", "suggestion", "task", "talk_time"]
 
 
 def test_c56_hidden_row_still_counts() -> None:
     # Linha cuja origem está na lixeira: list_advisor_comments esconde (C53), o histórico não. pick usa o histórico.
     now = 60 * MIN
-    hidden = [_row("recall", "question:Q", 0)]
-    again = Candidate("recall", "question:Q", {"quote": "x"})
+    hidden = [_row("recall", "recall:Q", 0)]
+    again = Candidate("recall", "recall:Q", {"quote": "x"})
     task = Candidate("task", "task:9", {"text": "x"})
-    assert pick([again, task], hidden, kinds=ALL, max_total=6, now_ms=now) == task
-    assert pick([again, task], hidden, kinds=ALL, max_total=1, now_ms=now) is None
+    assert pick([again, task], hidden, kinds=ALL, now_ms=now) == task
+    fresh = [_row("recall", "recall:Q", now - 10_000)]  # escondida, mas conta para o espaço mínimo
+    assert pick([Candidate("recall", "recall:R", {"quote": "x"})], fresh, kinds=ALL, now_ms=now) is None
+
+
+def test_s4_spacing_burst_and_pace() -> None:
+    now = 60 * MIN
+    recall = Candidate("recall", "recall:n", {"quote": "x"})
+    t = Candidate("time", "time:10", {"minutes": 9, "count": 0})
+    assert pick([recall], [_row("outside", "outside:a", now - 29_999)], kinds=ALL, now_ms=now) is None
+    assert pick([recall], [_row("outside", "outside:a", now - 30_000)], kinds=ALL, now_ms=now) == recall
+    late = [_row("outside", "outside:a", now - 190_000), _row("fact", "fact:b", now - 200_000),
+            _row("recall", "recall:c", now - 290_000)]
+    assert pick([recall], late, kinds=ALL, now_ms=now) is None  # rajada: 3 em 5 minutos
+    assert pick([t], late, kinds=ALL, now_ms=now) == t  # time fica fora da rajada
+    three = [_row("outside", "outside:a", now - 100_000), _row("fact", "fact:b", now - 200_000),
+             _row("suggestion", "suggestion:c", now - 299_999)]
+    assert pick([recall], three, kinds=ALL, now_ms=now) is None
+    three[2] = _row("suggestion", "suggestion:c", now - 300_000)
+    assert pick([recall], three, kinds=ALL, now_ms=now) == recall
+    no = [_row("recall", "recall:r", now - 130_000)]
+    assert pick([recall], no, kinds=ALL, now_ms=now) == recall
+    assert pick([recall], no, kinds=ALL, now_ms=now, pace={"recall": 2}) is None
+    facts = [_row("fact", f"fact:{i}", i * 200_000) for i in range(3)]
+    assert pick([Candidate("fact", "fact:9", {"quote": "x"})], facts, kinds=ALL, now_ms=now, pace={"fact": 1}) is None
+    assert rules.KIND_MAX == {"time": 1, "task": 2, "talk_time": 2, "fact": 3}
+
+
+def test_a29_sixty_minutes_every_rule_fires() -> None:
+    history: list[AdvisorComment] = []
+    for now in range(0, 60 * MIN, 5000):
+        found = [Candidate(kind, f"{kind}:{now}", {"quote": "x", "minutes": 4, "text": "x", "count": 0})
+                 for kind in rules.PRIORITY if kind != "time"] + [Candidate("time", "time:10", {"minutes": 9})]
+        chosen = pick(found, history, kinds=ALL, now_ms=now)
+        if chosen is not None:
+            history.append(_row(chosen.kind, chosen.key, now))
+    count = {kind: sum(c.kind == kind for c in history) for kind in rules.PRIORITY}
+    assert len(history) <= 37
+    assert count["time"] == 1 and count["task"] <= 2 and count["fact"] <= 3 and count["talk_time"] <= 2
+    assert count["suggestion"] <= 6 and count["recall"] > 6  # recall e question sem conta própria
+    ats = sorted(c.at_ms for c in history if c.kind != "time")
+    assert all(b - a >= rules.MIN_GAP_MS for a, b in itertools.pairwise(ats))
+    assert all(ats[i + 3] - ats[i] >= rules.BURST_WINDOW_MS for i in range(len(ats) - 3))
+
+
+def test_b26_no_total_cap_in_advisor_code() -> None:
+    import inspect
+    import re
+    import subprocess
+    import sys
+
+    app = Path(__file__).parents[1] / "app" / "application"
+    for name in ("advisor.py", "advisor_rules.py"):
+        assert not re.search(r"advisor_max|max_total", (app / name).read_text(encoding="utf-8")), name
+    assert "max_total" not in inspect.signature(pick).parameters
+    done = subprocess.run([sys.executable, "-c", "import app.main"], cwd=Path(__file__).parents[1], timeout=120,
+                          capture_output=True, check=False)
+    assert done.returncode == 0
 
 
 def test_pick_asked_no_cap_three_max() -> None:
@@ -209,8 +264,8 @@ def test_c19_render_every_language(locale) -> None:
 
 
 def test_c19_clip_and_braces_and_no_names() -> None:
-    long = Candidate("question", "question:a", {"quote": "palavra " * 50})
-    assert len(render(long, "pt")) <= rules.TEXT_MAX
+    long = Candidate("question", "question:a", {"quote": "palavra " * 120})
+    assert len(render(long, "pt")) <= rules.TEXT_MAX == 800
     assert render(Candidate("question", "question:a", {"quote": "valor {x} aqui?"}), "pt")
     # Falantes com nome ("Marina Prado" é a pessoa p1): o texto não cita ninguém.
     question = [TranscriptSegment(id="q", session_id="S", start_ms=0, end_ms=5000, speaker_id="p1",
@@ -238,7 +293,8 @@ def _outside_inp(segments, *, path="local", can_tell_user=True, names=()) -> Rul
 def test_s5_outside_rule() -> None:
     other = [_seg(1, OUTSIDE_Q, 5_000, 10_000)]
     found = candidates(_outside_inp(other))
-    assert _kinds(found) == ["outside", "question"] and found[0].key == found[1].key
+    assert _kinds(found) == ["outside", "question"]
+    assert (found[0].key, found[1].key) == ("outside:s1", "question:s1")  # 2.6.1 S5.1: chaves separadas
     assert found[0].ask == OUTSIDE_Q and found[0].seek_ms == 5_000 and found[0].params == {}
     assert _kinds(candidates(_outside_inp(other, path=None))) == ["question"]
     assert _kinds(candidates(_outside_inp(other, can_tell_user=False))) == ["question"]
@@ -250,3 +306,94 @@ def test_s5_outside_rule() -> None:
     assert _kinds(candidates(_outside_inp(named, names=["Marina Prado"]))) == ["question"]
     answered = other + [_seg(2, "Permite sim, até dois gigas", 12_000, 15_000, cluster="v2")]
     assert candidates(_outside_inp(answered)) == []
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1, S1 (A-1)
+
+
+@pytest.mark.parametrize(
+    ("provider", "has_key", "accepted", "code"),
+    [
+        ("neste_pc", True, True, "needs_openai"),
+        ("neste_pc", False, False, "needs_openai"),
+        ("ollama", True, True, "needs_openai"),
+        ("", True, True, "needs_openai"),
+        ("openai", False, True, "needs_key"),
+        ("openai", False, False, "needs_key"),
+        ("openai", True, False, "needs_notice"),
+        ("openai", True, True, "ok"),
+    ],
+)
+def test_a1_availability(provider, has_key, accepted, code) -> None:
+    assert rules.availability(provider=provider, has_key=has_key, accepted=accepted) == code
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1, S7 (A-52, A-53)
+
+
+def test_a52_a53_answer_whole_or_refused() -> None:
+    words = ("A documentação informa que o limite permanece em cem requisições simultâneas por minuto por projeto, "
+             "ampliável mediante solicitação formal ao suporte especializado.")
+    assert len(words.split()) == 22 and 160 <= len(words) <= rules.ANSWER_MAX
+    raw = json.dumps({"geral": True, "sei": True, "resposta": words})
+    assert rules.safe_answer_why(raw, locale="pt", names=()) == (words, "")
+    endless = " ".join(["palavra"] * 113)[:900]
+    assert len(endless) == 900
+    raw = json.dumps({"geral": True, "sei": True, "resposta": endless})
+    assert rules.safe_answer_why(raw, locale="pt", names=()) == (None, "clean")
+
+
+# ------------------------------------------------------------------------- advisor 2.6.1, S5.1 e S2 (A-34, A-14, B-7)
+
+
+def test_a34_question_and_outside_of_one_line_block_each_other() -> None:
+    q = Candidate("question", "question:s1", {"quote": "x"})
+    out = Candidate("outside", "outside:s1", {}, ask="x")
+    other = Candidate("question", "question:s2", {"quote": "x"})
+    assert pick_asked([q, other], [_row("outside", "outside:s1", 0)], kinds=ALL) == [other]
+    assert pick_asked([out], [_row("question", "question:s1", 0)], kinds=ALL) == []
+    assert pick_asked([out], [_row("recall", "recall:s1", 0)], kinds=ALL) == [out]  # a lembrança não bloqueia
+    assert pick_asked([q], [_row("recall", "recall:s1", 0)], kinds=ALL) == []  # mas segura o aviso fixo
+
+
+Y = rules.Record("decision", "A", None, "Ferramenta de relatórios: o erro de exportação volta na sprint 12.", NOW,
+                 raw="x")
+
+
+def _cited(kind: str, key: str, record: rules.Record, quote: str) -> AdvisorComment:
+    return AdvisorComment(id=key, session_id="S", at_ms=0, kind=kind, text="x", dedupe_key=key, origin="rule",
+                          created_at=NOW, source_kind=record.kind, source_session_id=record.session_id,
+                          source_id=record.source_id, quote=quote)
+
+
+def test_a14_record_cited_once_per_recording() -> None:
+    quote = rules._one_line(Y.text)
+    first = Candidate("recall", "recall:q1", {"quote": quote}, 0, record=Y)
+    second = Candidate("recall", "recall:q2", {"quote": quote}, 0, record=Y)
+    fact = Candidate("fact", "fact:q3", {"quote": quote}, 0, record=Y)
+    assert pick_asked([first], [], kinds=ALL) == [first]
+    shown = [_cited("recall", "recall:q1", Y, quote)]
+    assert pick_asked([second, fact], shown, kinds=ALL) == []
+    other = rules.Record("decision", "A", None, "Contrato de suporte renovado por dois anos com o fornecedor.", NOW)
+    third = Candidate("recall", "recall:q4", {"quote": other.text}, 0, record=other)
+    assert pick_asked([third], shown, kinds=ALL) == [third]
+
+
+def test_b1_record_key() -> None:
+    long = "Ferramenta de relatórios com erro de exportação " + "palavra " * 110  # 900 caracteres
+    assert len(long.strip()) >= 900
+    rec = rules.Record("minutes", "A", None, long, NOW)
+    quote = rules._one_line(rec.text)
+    key = rules.record_key(rec.session_id, rec.source_id, quote)
+    stored = _cited("recall", "recall:q1", rec, quote)
+    assert rules.record_key(stored.source_session_id, stored.source_id, stored.quote) == key
+    assert rules._cites(stored, key)
+    for kind, sid in (("task", "T1"), ("segment", "G1")):
+        assert rules.record_key("A", sid, "um texto") == rules.record_key("A", sid, "outro texto") == ("A", sid)
+    old = _cited("recall", "question:q0", rules.Record("minutes", "B", None, "x", NOW),
+                 "Erro de exportação volta na sprint…")  # citação cortada pela 2.6.0
+    same = rules.record_key("B", None, "Erro de exportação volta na sprint 12 com prioridade alta")
+    other = rules.record_key("B", None, "Contrato de suporte renovado por dois anos")
+    partial = rules.record_key("B", None, "Erro de exportação volta na sprintar")
+    assert rules._cites(old, same) and not rules._cites(old, other) and not rules._cites(old, partial)
+    assert not rules._cites(old, rules.record_key("C", None, "Erro de exportação volta na sprint 12"))

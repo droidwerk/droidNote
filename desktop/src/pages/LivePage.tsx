@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../shared/api/client";
 import type {
   AdvisorComment,
+  AdvisorStatus,
   Brief,
   CaptureMode,
   CaptureState,
@@ -43,7 +44,7 @@ import { InfoTip } from "../shared/ui/InfoTip";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { SessionTitle } from "../shared/ui/SessionTitle";
 import { useToast } from "../shared/ui/Toast";
-import { AdvisorStrip } from "../features/advisor/AdvisorStrip";
+import { AdvisorBar } from "../features/advisor/AdvisorBar";
 import type { AdvisorMode } from "../features/advisor/advisorRules";
 
 interface LivePageProps {
@@ -95,7 +96,8 @@ interface LivePageProps {
   advisorComments?: AdvisorComment[];
   advisorBalloon?: AdvisorComment | null;
   onAdvisorDismiss?: (id: string) => void;
-  onAdvisorDelete?: (id: string) => Promise<void>;
+  /** Status do Conselheiro (só códigos) do hello e do evento de status. */
+  advisorStatus: AdvisorStatus;
   engineProvider?: Provider;
   onCaptureModeChange: (mode: CaptureMode) => void;
   onCaptureLanguageChange: (id: CaptureLanguage) => void;
@@ -151,7 +153,7 @@ export function LivePage({
   advisorComments,
   advisorBalloon,
   onAdvisorDismiss,
-  onAdvisorDelete,
+  advisorStatus,
   engineProvider,
   onCaptureModeChange,
   onCaptureLanguageChange,
@@ -614,20 +616,21 @@ export function LivePage({
                 />
               </div>
             )}
-            {onOpenAdvisorSettings ? (
-              <AdvisorStrip
-                mode={advisorMode}
-                sessionId={sessionId}
-                onOpenSettings={onOpenAdvisorSettings}
-                comments={advisorComments}
-                balloon={advisorBalloon}
-                onDismiss={onAdvisorDismiss}
-                onDelete={onAdvisorDelete}
-                onSeek={cite}
-                onOpenSource={onOpenSession}
-              />
-            ) : null}
           </aside>
+        ) : null}
+        {sessionId && onOpenAdvisorSettings ? (
+          <AdvisorBar
+            key={sessionId}
+            mode={advisorMode}
+            status={advisorStatus}
+            sessionId={sessionId}
+            comments={advisorComments ?? []}
+            balloon={advisorBalloon}
+            onDismiss={onAdvisorDismiss}
+            onSeek={cite}
+            onOpenSettings={onOpenAdvisorSettings}
+            onOpenEngine={() => onOpenSettings?.()}
+          />
         ) : null}
       </div>
       ) : null}

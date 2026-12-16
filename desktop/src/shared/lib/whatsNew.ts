@@ -1,11 +1,17 @@
 import type { UiLanguage } from "../i18n";
 
 /** Itens de "Novidades" por versão exata ("2.3.1") ou por major.minor ("2.3");
- *  cada id vira a chave `whatsNew.items.<id>`. A versão exata vence. */
+ *  cada id vira a chave `whatsNew.items.<id>`. A versão exata vence.
+ *  Da 2.6.1 em diante toda versão lançada tem a sua chave exata; `[]` = sem novidade, de propósito.
+ *  whatsNew.test.mjs barra a release quando falta a chave da versão. */
 export const WHATS_NEW: Record<string, readonly string[]> = {
   "2.3": ["chatMarkdown", "chatCitations", "chatModes", "chatSources", "exports"],
   "2.3.1": ["chatContext", "tour", "memoryFolder", "help", "readability"],
   "2.4": ["bubble", "autostart", "stillThere", "pause", "detectAsk"],
+  "2.6": ["advisorSuggest", "today", "tasksAuto", "previousMeeting", "advisor", "advisorBar", "advisorRelevant"],
+  "2.6.0": ["today", "tasksAuto", "previousMeeting", "advisor"],
+  // advisorSuggest primeiro: é o aviso do que passa a sair do computador (legal L-9, CEO D8).
+  "2.6.1": ["advisorSuggest", "today", "tasksAuto", "previousMeeting", "advisor", "advisorBar", "advisorRelevant"],
 };
 
 function clean(version: string): string {
@@ -16,18 +22,19 @@ export function majorMinor(version: string): string {
   return clean(version).split(".").slice(0, 2).join(".");
 }
 
-export function whatsNewFor(version: string): readonly string[] {
-  return WHATS_NEW[clean(version)] ?? WHATS_NEW[majorMinor(version)] ?? [];
+export function whatsNewFor(version: string, table = WHATS_NEW): readonly string[] {
+  const exact = table[clean(version)];
+  return exact?.length ? exact : (table[majorMinor(version)] ?? []);
 }
 
 /** Novidades a mostrar de `last` para `current`: a lista da versão exata quando a versão mudou;
  *  a de major.minor só quando o major.minor mudou (um patch sem lista própria não repete a anterior). */
-export function newsBetween(last: string | null, current: string): readonly string[] {
+export function newsBetween(last: string | null, current: string, table = WHATS_NEW): readonly string[] {
   if (!current || (last && clean(last) === clean(current))) return [];
-  const exact = WHATS_NEW[clean(current)];
-  if (exact) return exact;
+  const exact = table[clean(current)];
+  if (exact?.length) return exact;
   if (last && majorMinor(last) === majorMinor(current)) return [];
-  return WHATS_NEW[majorMinor(current)] ?? [];
+  return table[majorMinor(current)] ?? [];
 }
 
 export type OnboardingKind = "welcome" | "news" | null;

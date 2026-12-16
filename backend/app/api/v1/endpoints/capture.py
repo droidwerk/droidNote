@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 
 from app.api.v1.deps import AppContainer, get_container
 from app.core.i18n import ui_message
@@ -114,11 +115,19 @@ async def dismiss_idle_alert(request: Request) -> CaptureStateOut:
 
 
 @router.post("/advisor/check", response_model=AdvisorCheckOut)
-async def advisor_check(request: Request) -> AdvisorCheckOut:
-    """"O que vale notar agora?": regras fixas, sem modelo. Erro com texto fixo, log só com o tipo."""
+async def advisor_check(request: Request) -> AdvisorCheckOut | JSONResponse:
+    """"O que vale notar agora?". Erro com texto fixo, log só com o tipo. 409 diz o motivo (backend.md B2.5)."""
     container = get_container(request.app)
-    if not container.capture.state.recording or await advisor_mode(container.store) == "off":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="advisor_unavailable")
+    available = await container.advisor.available() if container.advisor is not None else "needs_openai"
+    reason = (
+        available if available != "ok"
+        else "not_recording" if not container.capture.state.recording
+        else "off" if await advisor_mode(container.store) == "off"
+        else None
+    )
+    if reason is not None:
+        return JSONResponse(status_code=status.HTTP_409_CONFLICT,
+                            content={"detail": "advisor_unavailable", "reason": reason})
     try:
         comments = await container.advisor.check_now()
     except Exception as exc:

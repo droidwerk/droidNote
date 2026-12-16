@@ -257,7 +257,7 @@ async def _advisor_comments(store: SqliteStore, session_id: str, previous_id: st
     candidates = [
         (Candidate("task", f"task:{task.id}", {"text": task.text}), 60_000),
         (Candidate("question", f"question:{segment_id}", {"quote": segment.text}, segment.start_ms), 120_000),
-        (Candidate("recall", "question:seed-recall", {"quote": done.text}, 0, done.text, record), 180_000),
+        (Candidate("recall", "recall:seed-recall", {"quote": done.text}, 0, done.text, record), 180_000),
         (Candidate("time", "time:10", {"minutes": 10, "count": 0}), 1_200_000),
     ]
     for candidate, at_ms in candidates:
@@ -282,8 +282,8 @@ async def _advisor_comments(store: SqliteStore, session_id: str, previous_id: st
         )
     # S5 (critério C70): uma resposta da web com a fonte e uma resposta simples. Gravadas como vieram, sem rótulo.
     for key, at_ms, text, url in (
-        ("question:seed-web", 240_000, "O limite é de dez pastas por conta no plano gratuito.", "https://learn.example.com/a"),
-        ("question:seed-plain", 300_000, "Um gigabyte tem mil megabytes no sistema decimal.", None),
+        ("outside:seed-web", 240_000, "O limite é de dez pastas por conta no plano gratuito.", "https://learn.example.com/a"),
+        ("outside:seed-plain", 300_000, "Um gigabyte tem mil megabytes no sistema decimal.", None),
     ):
         await store.add_advisor_comment(
             AdvisorComment(

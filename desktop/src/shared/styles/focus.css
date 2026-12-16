@@ -14,8 +14,19 @@
 .workspace.is-ai-first {
   --work-h: clamp(460px, calc(100vh - var(--strip) - 48px), 1200px);
   grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  /* 2ª linha: a barra do Conselheiro nas duas colunas; os dois painéis encolhem juntos. */
+  grid-template-rows: minmax(0, 1fr) auto;
   align-items: stretch;
   height: var(--work-h);
+}
+
+.workspace.is-ai-first > .advisor-bar {
+  grid-column: 1 / -1;
+}
+
+/* Aberta: 56% da área, no mínimo 280px; comentário novo: no máximo 40% (FE-5b). */
+.workspace.is-ai-first > .advisor-bar[data-state="open"] {
+  height: max(280px, calc(var(--work-h) * 0.56));
 }
 
 .workspace.is-ai-first.is-dock-min {
@@ -217,7 +228,17 @@
   }
 
   .workspace.is-ai-first {
+    grid-template-rows: none;
     height: auto;
+  }
+
+  /* Uma coluna: a barra logo depois da transcrição. */
+  .workspace.is-ai-first > .side-panel {
+    order: 1;
+  }
+
+  .workspace.is-ai-first > .advisor-bar[data-state="open"] {
+    height: min(56vh, 480px);
   }
 
   .workspace.is-ai-first > .panel {

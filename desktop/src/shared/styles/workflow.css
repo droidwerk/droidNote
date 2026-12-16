@@ -642,7 +642,8 @@ html.is-mini #root {
   transition: transform 1s linear;
 }
 
-/* Balão do Conselheiro na bolha: no máximo 3 linhas; o texto inteiro fica a um clique, na lista. */
+/* Balão do Conselheiro na bolha: texto inteiro, sem reticências; passou de 6 linhas, rola por dentro.
+ *  Trecho de outra reunião nunca chega aqui (vira o aviso fixo, capsuleText). */
 .cap-body-in .advisor-balloon,
 .bubble-panel .advisor-balloon {
   padding: 0;
@@ -651,24 +652,17 @@ html.is-mini #root {
 }
 
 .bubble-panel .advisor-balloon {
-  padding: 8px 12px;
+  padding: var(--s-2) var(--s-3);
   border-bottom: 1px solid var(--line);
 }
 
 .cap-body-in .advisor-balloon-text,
 .bubble-panel > .advisor-balloon .advisor-balloon-text {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
+  display: block;
+  max-height: 9em;
+  overflow-y: auto;
   color: var(--text);
   font: 400 12.5px/1.5 var(--font-body);
-}
-
-/* Lembrança, fato e resposta: 4 linhas; o nome do tipo fica fora do corte. */
-.cap-body-in .advisor-balloon.is-answer .advisor-balloon-text,
-.bubble-panel > .advisor-balloon.is-answer .advisor-balloon-text {
-  -webkit-line-clamp: 4;
 }
 
 /* Corpo sempre escuro: o laranja de link do tema claro não tem contraste aqui. */
