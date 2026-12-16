@@ -58,7 +58,7 @@ jobs:
 
   build:
     needs: test
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/macos') || contains(github.event.head_commit.message, '[release]')
     # Apple Silicon: o script testa o motor arm64 nativo e o x86_64 pelo Rosetta.
     runs-on: macos-15
     timeout-minutes: 90
@@ -107,7 +107,7 @@ jobs:
   # Só este job escreve no repositório, e não roda código de dependências.
   release:
     needs: build
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/macos') || contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
