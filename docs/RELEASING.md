@@ -49,6 +49,25 @@ python scripts/release_changelog.py --check
 
 For a build that testers should try before everyone gets it, run the workflow manually and publish the release as a pre-release (`gh release edit vX.Y.Z --prerelease`). The in-app update check ignores pre-releases, so only people who download from the releases page receive them. Promote it by clearing the flag; no rebuild is needed.
 
+## macOS sync
+
+The macOS port lives on the `macos` branch; its own build is `release-macos.yml` (on that branch only). Three pieces keep it close to `main`:
+
+- **Robot** ([`sync-macos.yml`](../.github/workflows/sync-macos.yml)). After every successful *Release* run on `main` (or *Run workflow*), it merges `main` into `macos` as `merge: DroidNote vX.Y.Z into macos`, pushes, and starts `release-macos.yml` by dispatch, which builds the DMG and a **draft** release `macos-vX.Y.Z`. Nothing to merge: it stops. A conflict, or a merge that changes files under `.github/workflows/` (the `GITHUB_TOKEN` cannot push those), pushes nothing: it opens an issue (or comments on the open one) with the file list and the run link, and the job fails. Set the repository variable `MACOS_SYNC_ASSIGNEE` to a login to have new issues assigned.
+- **Early warning on `ci/*`** ([`macos-check.yml`](../.github/workflows/macos-check.yml)). A push to a `ci/*` branch, or *Run workflow* with a ref, trial-merges that commit into `macos` (conflicts go to the run summary) and runs the macOS test job on Apple Silicon and Intel with the merge applied. Read-only, no secrets, nothing pushed.
+- **Local check** (`scripts/check-macos.ps1`). Before merging to `main`:
+
+  ```powershell
+  powershell -File scripts/check-macos.ps1            # current HEAD
+  powershell -File scripts/check-macos.ps1 -Ref main
+  ```
+
+  It trial-merges the ref into `origin/macos` in a temporary worktree (your checkout is not touched), lists conflicts, and lists the files the ref changed that also have a Mac-specific version, since the Mac copy may need the same change. Exit code 1 means conflict.
+
+**One-time manual merge.** The first merge after these files land on `main` brings new workflow files into `macos`, so the robot opens the "manual merge needed" issue. Merge by hand once (`git checkout macos && git merge --no-ff main`, resolve, push); later merges run on their own until a change under `.github/workflows/` comes again. The same manual merge resolves any conflict issue.
+
+**Publishing stays manual.** The robot only produces a draft. Someone installs the DMG on a real Mac and tests it before publishing the draft with `--latest=false`, so `releases/latest` stays on the Windows installer.
+
 ## Hotfix
 
 A hotfix is an ordinary push to `main` with a `fix:` commit. There are no release branches; the previous release is always the parent of the next one.
