@@ -4,16 +4,18 @@ name: Release macOS
 # gera o DMG universal e cria um RASCUNHO de release (invisível ao público): alguém baixa,
 # testa na própria máquina e só então publica à mão (docs/RELEASING.md). A release do
 # Mac usa a tag macos-vX.Y.Z e nunca é a "latest", que é do Windows (release.yml, main).
+# O dispatch (sync-macos.yml, depois do merge da main) gera o rascunho como o [release].
 on:
   push:
     branches: [macos]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 # Grupo separado para publicação: um push comum na fila não cancela uma release pendente.
 concurrency:
-  group: release-macos-${{ contains(github.event.head_commit.message, '[release]') }}
+  group: release-macos-${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]') }}
   cancel-in-progress: false
 
 jobs:
@@ -56,7 +58,7 @@ jobs:
 
   build:
     needs: test
-    if: contains(github.event.head_commit.message, '[release]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
     # Apple Silicon: o script testa o motor arm64 nativo e o x86_64 pelo Rosetta.
     runs-on: macos-15
     timeout-minutes: 90
@@ -105,7 +107,7 @@ jobs:
   # Só este job escreve no repositório, e não roda código de dependências.
   release:
     needs: build
-    if: contains(github.event.head_commit.message, '[release]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
