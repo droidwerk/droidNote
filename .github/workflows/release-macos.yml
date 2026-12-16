@@ -14,8 +14,9 @@ permissions:
   contents: read
 
 # Grupo separado para publicação: um push comum na fila não cancela uma release pendente.
+# Dispatch só conta como publicação na macos: um dispatch em outra ref não cancela release na fila.
 concurrency:
-  group: release-macos-${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]') }}
+  group: release-macos-${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/macos') || contains(github.event.head_commit.message, '[release]') }}
   cancel-in-progress: false
 
 jobs:
