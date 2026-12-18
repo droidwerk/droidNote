@@ -11,6 +11,8 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+## [2.8.0] — 2026-12-18
+
 ### Added
 - "Quick help" in Ask, in the recording bubble and on the recording screen. One click and the Advisor looks at the moment: if someone asked you something, it gives you an answer you can say; if a fact is missing, it brings it back, with the source.
 
@@ -357,7 +359,8 @@ _No notes were written for this release._
 ### Added
 - First version of the DroidNote Windows app: capture, local transcription, minutes.
 
-[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/droidwerk/droidNote/compare/v2.8.0...HEAD
+[2.8.0]: https://github.com/droidwerk/droidNote/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/droidwerk/droidNote/compare/v2.6.3...v2.7.0
 [2.6.3]: https://github.com/droidwerk/droidNote/compare/v2.6.2...v2.6.3
 [2.6.2]: https://github.com/droidwerk/droidNote/compare/v2.6.1...v2.6.2
