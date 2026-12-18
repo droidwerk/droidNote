@@ -144,7 +144,7 @@ async def test_a9_proximity(tmp_path, monkeypatch, signal) -> None:
     dumped = json.dumps({f.name: getattr(sources, f.name) for f in dataclasses.fields(sources)}, default=str)
     assert not any(pid in dumped for pid in ids)
     assert {f.name for f in dataclasses.fields(sources)} == {"started", "records", "proximity", "df", "docs",
-                                                                    "feedback"}
+                                                                    "feedback", "langs"}
 
 
 async def test_b39_people_rule_off_without_self_mark(tmp_path) -> None:

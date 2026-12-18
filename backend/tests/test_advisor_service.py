@@ -362,7 +362,7 @@ async def _setup_recall(tmp_path, *, mode="auto", lines=((ASK, 5000, 10000, "pt"
         store.reads = {}
         await store.initialize()
     past = datetime.now(tz=UTC) - timedelta(days=3)
-    a = Session(id=new_id(), title=TITLE_A, started_at=past, ended_at=past, status="stopped")
+    a = Session(id=new_id(), title=TITLE_A, started_at=past, ended_at=past, status="stopped", language="pt")
     await store.create_session(a)
     await store.save_summary(Summary(id=new_id(), session_id=a.id, highlights=[],
                                      decisions=["Entrega da proposta ao cliente no dia 15"], action_items=[],

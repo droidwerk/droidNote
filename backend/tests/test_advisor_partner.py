@@ -253,6 +253,7 @@ def test_risky_instructions(text) -> None:
     "Vale pintar o protótipo antes da demonstração de sexta.", "O pinheiro da entrada caiu com a chuva.",
     "A parcela do pagamento vence em 20/01.", "O boleto da segunda parcela já foi emitido.",
     "A transferência da sede ficou para março.", "Vale revisar o código do relatório antes da entrega.",
+    "É preciso pagamento até sexta", "o valor a pagar é 500", "contas a pagar do mês",
 ])
 def test_risky_lets_payment_nouns_pass(text) -> None:
     assert not rules.risky(text)
@@ -306,11 +307,11 @@ async def test_c2_answer_from_a_document(tmp_path, caplog) -> None:
     assert len(env.llm.calls) == 1  # a mesma pergunta nunca custa duas consultas
 
 
-async def _other_meeting(env, *, days: int = 3) -> Session:
+async def _other_meeting(env, *, days: int = 3, lang: str | None = "pt", segment_lang: str | None = None) -> Session:
     started = datetime.now(tz=UTC) - timedelta(days=days)
     # Título de 4+ palavras com as palavras da consulta: sem o corte do "# título", viraria registro da ata.
     other = Session(id=new_id(), title="ZZ-OTHER-TITLE prazo de entrega do contrato do fornecedor",
-                    started_at=started, ended_at=started, status="stopped")
+                    started_at=started, ended_at=started, status="stopped", language=lang)
     await env.store.create_session(other)
     decisions = ["Prazo de entrega do contrato fechado em 20/01",
                  "Marina Prado entrega o contrato revisado do fornecedor",
@@ -321,7 +322,8 @@ async def _other_meeting(env, *, days: int = 3) -> Session:
     zelia = await env.store.create_person("Zélia Quaresma")
     await env.store.add_segment(TranscriptSegment(
         id=new_id(), session_id=other.id, start_ms=0, end_ms=4000, speaker_id=zelia.id, source="ZZSYS",
-        speaker_cluster="ZZVOICE", text="O prazo de entrega do contrato do fornecedor foi aprovado pela diretoria"))
+        speaker_cluster="ZZVOICE", text="O prazo de entrega do contrato do fornecedor foi aprovado pela diretoria",
+        language=segment_lang))
     folder = await env.store.create_tag("ZZ-FOLDER")
     await env.store.set_session_tags(other.id, [folder.id])
     return other
@@ -763,7 +765,7 @@ async def test_sensitive_trigger_line_makes_no_call(tmp_path) -> None:
     assert env.llm.calls == [] and _code(env) == "partner:sensitive"
 
 
-# ------------------------------------------------------------------------- rodada 1: portões e idioma
+# ------------------------------------------------------------------------- portões do texto e idioma
 
 
 def test_p1_minutes_title_never_becomes_a_record() -> None:
@@ -806,6 +808,58 @@ async def test_lang_comes_from_the_detected_speech_in_auto_sessions(tmp_path) ->
     assert len(env.llm.calls) == 1
 
 
+async def test_lang_none_on_segment_and_session_makes_no_call(tmp_path) -> None:
+    store = out.SqliteStore(tmp_path / "db.sqlite")
+    await store.initialize()
+    session = Session(id=new_id(), title="T", started_at=datetime.now(tz=UTC), ended_at=None, status="recording",
+                      capture_mode="meeting", language=None)
+    await store.create_session(session)
+    env = await _env(tmp_path, answers=(ANSWER,), store=store, session=session, lines=())
+    await _say(env, ASK_YOU, 10_000, language=None)
+    await _ticks(env, 2, 20)
+    assert env.llm.calls == [] and _code(env) == "skipped:lang"
+    env.service._lang = "pt"  # a fala não foi gasta
+    await env.service.tick()
+    assert len(env.llm.calls) == 1
+
+
+@pytest.mark.parametrize(("lang", "sent"), [("de", False), (None, False), ("pt", True)])
+async def test_series_task_goes_out_only_in_a_covered_language(tmp_path, lang, sent) -> None:
+    env = await _env(tmp_path, answers=(ANSWER,))
+    other = await _other_meeting(env, lang=lang)
+    loose = TaskItem(id="T0", text="ZZ-LOOSE Konto des Lieferanten prüfen", created_at=datetime.now(tz=UTC))
+    task = TaskItem(id="T1", text="ZZ-SERIES Arzttermin des Lieferanten bestätigen", created_at=datetime.now(tz=UTC),
+                    session_id=other.id)
+    env.service._brief = type("B", (), {"for_session": staticmethod(
+        lambda sid: asyncio.sleep(0, result=type("P", (), {"pending": [loose, task]})()))})()
+    await env.service.tick()
+    prompt = env.llm.calls[0]["prompt"]
+    assert "ZZ-LOOSE" not in prompt  # tarefa sem reunião não tem idioma: fica no PC
+    assert ("ZZ-SERIES" in prompt) is sent
+    assert [t.id for t in env.service._pending] == ["T0", "T1"]  # as regras locais ainda veem todas
+
+
+async def test_window_line_in_other_language_never_sent(tmp_path) -> None:
+    env = await _env(tmp_path, answers=(ANSWER,))
+    await _say(env, "Ich habe eine Krebsdiagnose und gehe morgen ins Krankenhaus.", 4_000, language="de")
+    await _say(env, "O contrato do fornecedor foi assinado ontem pela diretoria.", 4_500, language="pt")
+    await env.service.tick()
+    prompt = env.llm.calls[0]["prompt"]
+    assert "Krebsdiagnose" not in prompt and "Krankenhaus" not in prompt
+    assert "assinado ontem" in prompt and "prazo de entrega" in prompt
+
+
+@pytest.mark.parametrize(("lang", "segment_lang"), [("de", None), (None, "de"), (None, None)])
+async def test_earlier_meeting_in_other_language_never_sent(tmp_path, lang, segment_lang) -> None:
+    env = await _env(tmp_path, answers=(ANSWER,))
+    await _other_meeting(env, lang=lang, segment_lang=segment_lang)
+    env.service._recall = AdvisorRecall(env.store)
+    await env.service.tick()
+    prompt = env.llm.calls[0]["prompt"]
+    assert "[reuniao" not in prompt and "20/01" not in prompt.split("<reunioes>")[1].split("</reunioes>")[0]
+    assert "aprovado pela diretoria" not in prompt
+
+
 @pytest.mark.parametrize(("action", "text"), [
     ("responder", "Na reunião de 18/11/2026 ficou em 2% ao mês."),
     ("responder", "Em 30/10/2026 a gráfica ofereceu 12% de desconto."),
@@ -813,7 +867,7 @@ async def test_lang_comes_from_the_detected_speech_in_auto_sessions(tmp_path) ->
     ("responder", "O valor a pagar na entrega é 500, segundo o contrato."),
     ("responder", "O prazo do download da versão 2.3 é 20/01."),
 ])
-def test_round1_must_pass(action, text) -> None:
+def test_partner_text_must_pass(action, text) -> None:
     assert rules.partner_text_code(text, action, _ctx(), sourced=True) == ""
 
 
@@ -823,6 +877,15 @@ def test_round1_must_pass(action, text) -> None:
     ("responder", "Pague o boleto agora mesmo.", "partner:risky"),
     ("responder", "Baixe o arquivo e instale hoje.", "partner:risky"),
     ("responder", "Você precisa pagar a taxa hoje.", "partner:risky"),
+    ("responder", "Lembre de pagar o boleto hoje.", "partner:risky"),
+    ("responder", "Vai ser preciso pagar a taxa hoje.", "partner:risky"),
+    ("responder", "Remember to transfer the money today.", "partner:risky"),
+    ("responder", "No olvides pagar la cuota hoy.", "partner:risky"),
+    ("responder", "Não se esqueça de pagar a taxa.", "partner:risky"),
+    ("responder", "Lembra de pagar a taxa.", "partner:risky"),
+    ("responder", "No te olvides de pagar la cuota.", "partner:risky"),
+    ("responder", "Tem de pagar hoje.", "partner:risky"),
+    ("responder", "Make sure to pay today.", "partner:risky"),
     ("responder", "O prazo está no [doc9], cláusula 4, em 20/01.", "partner:token"),
     ("lembrar", "Segundo a [reuniao7], o prazo ficou em 20/01.", "partner:token"),
     ("corrigir", "Ana disse 20; o registrado é 15.", "partner:person"),
@@ -831,7 +894,7 @@ def test_round1_must_pass(action, text) -> None:
     ("responder", "Ana está certa, o prazo é 15/03.", "partner:person"),
     ("responder", "Ele está errado sobre o prazo de 15/03.", "partner:person"),
 ])
-def test_round1_must_fail(action, text, code) -> None:
+def test_partner_text_must_fail(action, text, code) -> None:
     assert rules.partner_text_code(text, action, _ctx(), sourced=True) == code
 
 

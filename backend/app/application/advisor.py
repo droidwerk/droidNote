@@ -131,6 +131,7 @@ class AdvisorService:
         self._session_id: str | None = None
         self._meeting = False
         self._pending: list[TaskItem] = []
+        self._outbound: list[TaskItem] = []  # as de _pending que podem ir ao modelo (idioma coberto)
         self._last_key: object = _RESET
         self._mark = 0.0
         self._recall = recall
@@ -252,13 +253,22 @@ class AdvisorService:
             self._lang = session.language if session is not None else None
             if session_id != self._counted:  # a pausa não zera os tetos da gravação
                 self._new_recording(session_id)
-            self._pending = []
+            self._pending, self._outbound = [], []
             if self._meeting and self._brief is not None:
                 try:
                     self._pending = list((await self._brief.for_session(session_id)).pending)
+                    self._outbound = await self._sendable(self._pending)
                 except Exception as exc:
                     log.warning("advisor brief failed: %s", type(exc).__name__)
         return self._meeting
+
+    async def _sendable(self, tasks: list[TaskItem]) -> list[TaskItem]:
+        """Tarefa da série só sai com o idioma da reunião dela em pt, en ou es; sem reunião ou sem idioma, fica."""
+        langs = {}
+        for sid in {t.session_id for t in tasks if t.session_id}:
+            session = await self._store.get_session(sid)
+            langs[sid] = session.language if session is not None else None
+        return [t for t in tasks if rules.record_lang(None, langs.get(t.session_id)) is not None]
 
     def _now_ms(self, segments: list[TranscriptSegment]) -> int:
         last = segments[-1] if segments else None
@@ -417,7 +427,9 @@ class AdvisorService:
         except Exception as exc:
             log.warning("advisor recall failed: %s", type(exc).__name__)
             return []
-        found = [r for r in found if not self._learned.blocks(r) and not rules.sensitive(r.text)]
+        # O filtro de dado sensível só conhece pt, en e es: registro de outra língua, ou sem língua, não sai.
+        found = [r for r in found if not self._learned.blocks(r) and not rules.sensitive(r.text)
+                 and rules.record_lang(r.lang, None) is not None]
         ranked = rules.rank_meetings(query, found, inp.names, df=sources.df, docs=sources.docs,
                                      limit=PARTNER_MEETINGS_MAX)
         out = []
@@ -440,7 +452,8 @@ class AdvisorService:
         self, session_id: str, inp: rules.RuleInput, trigger: rules.Trigger, history
     ) -> _Context | None:
         """Monta a consulta. None: nada da conversa pode sair."""
-        window = [s for s in inp.segments if inp.now_ms - s.end_ms <= WINDOW_MS]
+        window = [s for s in inp.segments if inp.now_ms - s.end_ms <= WINDOW_MS
+                  and rules.record_lang(s.language, inp.lang) is not None]  # fala fora de pt, en e es não sai
         labels = await self._labels(window, inp)  # antes dos documentos: registra quem é [VOCÊ]
         focus = trigger.segment
         ctx = _Context(prompt="", recent=[])
@@ -454,7 +467,7 @@ class AdvisorService:
             window, labels=labels, now_ms=inp.now_ms, trigger=trigger.token,
             trigger_id=focus.id if focus is not None else None, names=inp.names, lang=inp.lang, masks=self._masks,
             state=rules.render_state(self._state), documents=documents, meetings=meetings,
-            tasks=self._masked([t.text for t in self._pending], inp, PARTNER_TASKS_MAX),
+            tasks=self._masked([t.text for t in self._outbound], inp, PARTNER_TASKS_MAX),
             shown=self._masked(shown, inp, PARTNER_SHOWN_MAX), instructions=instructions,
         )
         if not sent:

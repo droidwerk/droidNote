@@ -104,6 +104,7 @@ class Record:
     raw: str = field(default="", repr=False)  # texto da fonte como lido; só para o insert guardado, nunca em log
     proximity: int = 0  # 0 a 4: pasta, série e pessoas da conversa (advisor_recall.load); só o número
     feedback: int = 0  # Sim e Não sobre comentários que citaram a conversa
+    lang: str | None = None  # idioma da fala, senão o da conversa (advisor_recall); fora de RECORD_LANGS não sai
 
 
 @dataclass(frozen=True)
@@ -1023,13 +1024,17 @@ def non_answer(text: str) -> bool:
 
 
 # Pedido para quem usa o app fazer algo arriscado: pagar, transferir, instalar, baixar, abrir link, dar senha ou
-# código. Só a forma de ordem (imperativo, "precisa pagar", "download the"): "o valor a pagar é 500" e "o download
-# da versão 2.3" são dado de reunião, como "pagamento", "boleto", "parcela". Senha e código saem sempre.
+# código. Só a forma de ordem (imperativo, "precisa pagar", "lembre de pagar", "download the"): "o valor a pagar
+# é 500" e "o download da versão 2.3" são dado de reunião, como "pagamento", "boleto", "parcela". Senha e código
+# saem sempre.
 _RISKY = re.compile(
     r"\b(?:"
     r"pague|paguem|transfira|transfiram|deposite|depositem|faca um pix|facam um pix|instale|instalem|"
     r"baixe|baixem|clique|cliquem|abra o link|abrir o link|acesse o link|"
-    r"(?:precisa|precisam|tem que|temos que|deve|devem|favor|basta|need to|must|should|hay que|debe|deben|tiene que)"
+    r"(?:precisa|precisam|tem que|temos que|deve|devem|favor|basta|need to|must|should|hay que|debe|deben|tiene que|"
+    r"lembre de|lembrem de|lembre se de|nao esqueca de|nao esquecam de|e preciso|sera preciso|vai ser preciso|"
+    r"nao se esqueca de|nao se esquecam de|lembra de|lembrar de|tem de|temos de|no te olvides de|no se olvide de|"
+    r"remember to|don t forget to|dont forget to|make sure to|be sure to|no olvide|no olvides)"
     r" (?:pagar|transferir|depositar|instalar|baixar|clicar|pay|transfer|install|download|click|descargar)|"
     r"senha|codigo de (?:verificacao|acesso|seguranca|confirmacao)|"
     r"pay now|pay the|wire|transfer the|(?:install|download) (?:the|it|this|that|now)|click|open the link|"

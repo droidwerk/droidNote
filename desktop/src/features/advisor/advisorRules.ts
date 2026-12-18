@@ -73,7 +73,6 @@ export function refusedAsk(
 /** Atalhos da bolha. Quatro, nunca mais. Os três primeiros perguntam ao Chat; "support" (Ponto de apoio)
  *  não é pergunta: chama o Conselheiro na hora e mostra os cartões. */
 export const QUICK_ASKS = ["sofar", "decided", "missed", "support"] as const;
-export type QuickAsk = (typeof QUICK_ASKS)[number];
 
 /** Uma conversa por gravação: a bolha e a tela da gravação, montadas de novo, seguem a mesma (sessionStorage). */
 export function liveChatKey(sessionId: string): string {
