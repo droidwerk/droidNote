@@ -232,8 +232,9 @@ async def test_a8_worked_example_with_store(tmp_path) -> None:
     line = "O bug na ferramenta de relatórios voltou depois da atualização?"
     found = await recall.records_for(line, sources, names=[])
     assert {r.session_id: r.proximity for r in found}[y.id] == 1
-    picked = rules.recall_for(line, found, df=sources.df, docs=sources.docs)
-    assert [(r.session_id, r.text) for r in picked] == [(y.id, LINE_Y)]
+    picked = [(r.session_id, r.text) for r in rules.rank_meetings(line, found, df=sources.df, docs=sources.docs)]
+    assert (y.id, LINE_Y) in picked
+    assert not any("deploy" in text or "voltou ao normal" in text for _sid, text in picked)  # só palavra comum
 
 
 async def test_a7_one_word_line_is_not_looked_up(tmp_path) -> None:
@@ -241,7 +242,7 @@ async def test_a7_one_word_line_is_not_looked_up(tmp_path) -> None:
     recall = AdvisorRecall(store)
     sources = await recall.load(exclude=live.id)
     found = await recall.records_for("Alguém mais viu bug na ferramenta?", sources, names=[])
-    assert store.queries == [] and not rules.recall_for("Alguém mais viu bug na ferramenta?", found,
+    assert store.queries == [] and not rules.rank_meetings("Alguém mais viu bug na ferramenta?", found,
                                                          df=sources.df, docs=sources.docs)
 
 

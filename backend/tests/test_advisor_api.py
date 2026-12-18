@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
+import typing
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -18,7 +20,7 @@ from tests.conftest import auth
 from tests.test_advisor_outside import FakeLlm
 
 TASK_TEXT = "Enviar o contrato assinado ao jurídico"
-DEFAULT_KINDS = ["task", "time", "question", "recall", "fact", "outside", "suggestion"]  # talk_time off
+DEFAULT_KINDS = ["answer", "remind", "correct", "alert", "task", "time"]  # talk_time off
 
 
 class FakeBrief:
@@ -129,13 +131,13 @@ async def test_c28_settings_round_trip_and_defaults(client: AsyncClient) -> None
     assert out["advisor_kinds"] == DEFAULT_KINDS  # B-23
     assert out["advisor_balloon_s"] == 15
 
-    body = {"advisor_kinds": ["question", "talk_time"], "advisor_balloon_s": 0}
+    body = {"advisor_kinds": ["remind", "talk_time"], "advisor_balloon_s": 0}
     assert (await client.put("/setup/settings", headers=auth(), json=body)).status_code == 200
     out = (await client.get("/setup/settings", headers=auth())).json()
-    assert out["advisor_kinds"] == ["question", "talk_time"]
+    assert out["advisor_kinds"] == ["remind", "talk_time"]
     assert out["advisor_balloon_s"] == 0
 
-    for bad in ({"advisor_balloon_s": 5}, {"advisor_kinds": ["mood"]}, {"advisor_kinds": ["task"] * 9}):
+    for bad in ({"advisor_balloon_s": 5}, {"advisor_kinds": ["mood"]}, {"advisor_kinds": ["task"] * 13}):
         assert (await client.put("/setup/settings", headers=auth(), json=bad)).status_code == 422
 
 
@@ -147,8 +149,8 @@ async def test_c28_stored_off_list_and_bad_values(client: AsyncClient, app) -> N
     response = await client.get("/setup/settings", headers=auth())
     assert response.status_code == 200
     out = response.json()
-    # C73: espécie nova chega ligada
-    assert out["advisor_kinds"] == ["time", "question", "recall", "fact", "outside", "suggestion"]
+    # espécie nova chega ligada
+    assert out["advisor_kinds"] == ["answer", "remind", "correct", "alert", "time"]
     assert "advisor_max" not in out and out["advisor_balloon_s"] == 15
     await store.set_setting("advisor_kinds_off", "{")
     assert (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"] == DEFAULT_KINDS
@@ -269,27 +271,31 @@ async def test_c44_segment_edit_through_route(client: AsyncClient, app) -> None:
 # ------------------------------------------------------------------ C57 (S4): verificação com recall
 
 
-async def test_c57_check_returns_recall_with_source(client: AsyncClient, app) -> None:
-    from app.application.advisor_recall import AdvisorRecall
-    from app.domain.models import Summary
+async def test_check_route_returns_document_sourced_card(client: AsyncClient, app) -> None:
+    """POST /capture/advisor/check devolve o que o serviço devolveu; fonte de documento sai com o nome dele e sem
+    data nem trecho copiado."""
+    from app.domain.models import ChatDocument, DocumentChunk
 
     container = app.state.container
     store = container.store
-    a = await _session(store, "Kickoff do projeto")
-    notes = "- **Entrega da proposta ao cliente no dia 15**\n"
-    await store.save_summary(Summary(id=new_id(), session_id=a.id, highlights=[], decisions=[], action_items=[],
-                                     raw_text="", created_at=datetime.now(tz=UTC), notes_markdown=notes))
     b = await _session(store, status="recording")
-    await store.add_segment(TranscriptSegment(
-        id=new_id(), session_id=b.id, start_ms=0, end_ms=4000, language="pt", speaker_cluster="v1",
-        source="loopback", text="A entrega da proposta ao cliente ficou para qual dia?"))
-    # 2.6.1: o portão (V1) pede OpenAI, chave e aviso aceito; o modelo é falso.
-    await store.set_setting("asr_api_key", "sk-test-invented")
-    await store.set_setting("openai_disclaimer_accepted", "1")
-    container.advisor = AdvisorService(store, container.bus, container.capture, FakeBrief(),
-                                       ui_language=lambda: "pt", recall=AdvisorRecall(store),
-                                       llm=FakeLlm(['{"escolha": 1, "motivo": "mesmo_assunto"}'], provider="openai"))
+    doc = ChatDocument(id=new_id(), name="Orçamento 2027.xlsx", kind="xlsx", size=1, pages=1, chunks=1, chars=1,
+                       created_at=datetime.now(tz=UTC), session_id=b.id)
+    await store.save_document(doc, [DocumentChunk(doc.id, 0, "Verba de viagem: 40 mil.")])
+    card = AdvisorComment(id=new_id(), session_id=b.id, at_ms=1_000, kind="answer", text="A verba é de 40 mil.",
+                          dedupe_key="asked:1", origin="asked", created_at=datetime.now(tz=UTC), worded=True,
+                          source_kind="document", source_session_id=b.id, source_id=doc.id,
+                          quote="Verba de viagem: 40 mil.")
+    assert await store.add_advisor_comment(card)
+
+    async def check_now():
+        return await store.list_advisor_comments(b.id)
+
+    async def available():
+        return "ok"
+
     await store.set_setting("advisor_mode", "ask")
+    container.advisor = SimpleNamespace(check_now=check_now, available=available)
     state = container.capture.state
     state.recording, state.session_id = True, b.id
     try:
@@ -297,9 +303,10 @@ async def test_c57_check_returns_recall_with_source(client: AsyncClient, app) ->
     finally:
         state.recording, state.session_id = False, None
     [comment] = response.json()["comments"]
-    assert comment["kind"] == "recall" and comment["origin"] == "asked"
-    assert comment["source"]["session_id"] == a.id and comment["source"]["title"] == "Kickoff do projeto"
-    assert comment["source"]["kind"] == "minutes" and "quote" not in comment
+    assert comment["kind"] == "answer" and comment["origin"] == "asked"
+    assert comment["source"] == {"kind": "document", "session_id": b.id, "title": "Orçamento 2027.xlsx",
+                                 "started_at": None, "ms": None, "url": None}
+    assert "quote" not in comment
 
 
 # ============================================================ advisor 2.6.1 B3 (backend.md B-19 a B-25, B-37)
@@ -357,12 +364,51 @@ async def test_b3_mode_kept_on_engine_change(client: AsyncClient, app, monkeypat
     assert writes and "advisor_mode" not in writes
 
 
-async def test_b3_kinds_eight(client: AsyncClient) -> None:
-    """B-23: as oito espécies entram; nove ou uma desconhecida dão 422."""
-    eight = ["task", "time", "question", "talk_time", "recall", "fact", "outside", "suggestion"]
-    assert (await _put(client, {"advisor_kinds": eight}))["advisor_kinds"] == eight
-    for bad in ({"advisor_kinds": eight + ["task"]}, {"advisor_kinds": ["mood"]}):
+async def test_b3_kinds_twelve(client: AsyncClient) -> None:
+    """As doze espécies guardáveis entram (antigas viram as de hoje); treze ou uma desconhecida dão 422."""
+    from app.domain.models import ADVISOR_KINDS, ADVISOR_STORED_KINDS
+    from app.schemas.api import AdvisorStoredKind
+
+    assert typing.get_args(AdvisorStoredKind) == ADVISOR_STORED_KINDS
+    twelve = list(ADVISOR_STORED_KINDS)
+    assert (await _put(client, {"advisor_kinds": twelve}))["advisor_kinds"] == list(ADVISOR_KINDS)
+    for bad in ({"advisor_kinds": twelve + ["task"]}, {"advisor_kinds": ["mood"]}):
         assert (await client.put("/setup/settings", headers=auth(), json=bad)).status_code == 422
+
+
+@pytest.mark.parametrize(("off", "expected_off"), [
+    (None, ["talk_time"]),
+    ('["suggestion"]', ["answer", "alert"]),
+    ('["recall"]', ["remind"]),
+    ('["fact"]', ["correct"]),
+    ('["outside"]', []),
+    ('["question"]', []),
+    ('["talk_time", "question", "outside", "recall", "fact"]', ["remind", "correct", "talk_time"]),
+    ('["suggestion", "alert", "task"]', ["answer", "alert", "task"]),
+])
+async def test_c11_old_kinds_off_read_as_new(client: AsyncClient, app, off, expected_off) -> None:
+    """Desligadas guardadas por versão antiga: lidas pela tabela de troca, sem regravar; a segunda leitura é igual."""
+    from app.domain.models import ADVISOR_KINDS
+
+    store = app.state.container.store
+    if off is not None:
+        await store.set_setting("advisor_kinds_off", off)
+    first = (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"]
+    assert first == [kind for kind in ADVISOR_KINDS if kind not in expected_off]
+    assert (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"] == first
+    assert await store.get_setting("advisor_kinds_off") == off
+
+
+async def test_c11_put_old_ids_saves_only_new(client: AsyncClient, app) -> None:
+    """Janela antiga manda a lista ligada com ids antigos: grava só ids de hoje, e reenviar dá o mesmo."""
+    store = app.state.container.store
+    old_on = ["task", "time", "question", "recall", "fact", "outside"]  # "suggestion" desligada
+    out = await _put(client, {"advisor_kinds": old_on})
+    assert out["advisor_kinds"] == ["remind", "correct", "task", "time"]
+    saved = json.loads(await store.get_setting("advisor_kinds_off"))
+    assert saved == ["answer", "alert", "talk_time"]
+    assert (await _put(client, {"advisor_kinds": out["advisor_kinds"]}))["advisor_kinds"] == out["advisor_kinds"]
+    assert json.loads(await store.get_setting("advisor_kinds_off")) == saved
 
 
 def test_b3_no_advisor_max_in_code() -> None:
@@ -376,7 +422,7 @@ def test_b3_no_advisor_max_in_code() -> None:
 
 
 async def test_b3_upgrade_of_advisor_user(client: AsyncClient, app) -> None:
-    """B-37 (CEO D8; legal L-9): quem usava o Conselheiro no 2.6.0 recebe `suggestion` ligada, sem confirmação."""
+    """Quem usava o Conselheiro no 2.6.0 recebe as espécies novas ligadas, sem confirmação."""
     import sqlite3
 
     from tests.test_advisor_store import SCHEMA_260
@@ -397,13 +443,13 @@ async def test_b3_upgrade_of_advisor_user(client: AsyncClient, app) -> None:
     await store.initialize()
     out = (await client.get("/setup/settings", headers=auth())).json()
     assert (out["advisor_mode"], out["advisor_available"]) == ("auto", "ok")
-    assert "suggestion" in out["advisor_kinds"]
+    assert "answer" in out["advisor_kinds"]
     assert settings_rows() == before
 
-    kinds = [kind for kind in out["advisor_kinds"] if kind != "suggestion"]
-    assert "suggestion" not in (await _put(client, {"advisor_kinds": kinds}))["advisor_kinds"]
+    kinds = [kind for kind in out["advisor_kinds"] if kind != "answer"]
+    assert "answer" not in (await _put(client, {"advisor_kinds": kinds}))["advisor_kinds"]
     await store.initialize()
-    assert "suggestion" not in (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"]
+    assert "answer" not in (await client.get("/setup/settings", headers=auth())).json()["advisor_kinds"]
     assert not [name for name, text in _app_sources().items() if re.search(r"advisor_confirm|advisor_accept", text)]
 
 

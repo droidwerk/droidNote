@@ -6,7 +6,7 @@ import { useT } from "../../shared/i18n";
 import { formatClock, formatDay } from "../../shared/lib/format";
 import { openExternal } from "../../shared/lib/openExternal";
 import { Icon } from "../../shared/ui/Icon";
-import { commentActions, focusAfterDelete, sourceLink, sourceTitle, type CommentAction } from "./advisorRules";
+import { commentActions, focusAfterDelete, otherMeeting, sourceLine, sourceLink, sourceTitle, type CommentAction } from "./advisorRules";
 import { KindLabel } from "./KindLabel";
 import "../session/session.css";
 
@@ -110,7 +110,7 @@ function MoreMenu({ items }: { items: { id: string; label: string; danger?: bool
 
 /** Aba "Conselheiro" depois da reunião (F3, F4): linha do tempo à esquerda, leitor do comentário escolhido à direita.
  *  A linha do tempo é uma parada de Tab (tabindex móvel). O leitor mostra o texto inteiro, uma ação principal,
- *  "Comentário relevante?" (Sim / Não, só aqui: D11) e "Mais" (Abrir reunião, Apagar comentário).
+ *  "Comentário relevante?" (Sim / Não, só aqui) e "Mais" (Abrir reunião, Apagar comentário).
  *  `onRelevant` atualiza a lista já (otimista) e desfaz se a rota falhar: aqui ficam o foco e a linha de erro. */
 export function AdvisorReader({
   comments,
@@ -231,16 +231,12 @@ export function AdvisorReader({
 
   const { primary, more } = commentActions(selected, "main");
   const link = sourceLink(selected.source);
-  const meetingId = selected.source?.session_id;
+  const meetingId = otherMeeting(selected.source) ? selected.source?.session_id : null;
   const time = formatClock(selected.at_ms);
   const kind = selected.kind;
   const no = selected.relevant === false;
   const yes = selected.relevant === true;
-  const sourceLine = meetingId
-    ? t(kind === "fact" || kind === "task" ? "advisor.fromRecord" : "advisor.fromMeeting", { title: sourceText(selected) ?? "" })
-    : link
-      ? t("advisor.sourceWeb", { host: link.host })
-      : null;
+  const fromLine = sourceLine(selected.source, kind, t, formatDay) ?? (link ? t("advisor.sourceWeb", { host: link.host }) : null);
 
   const openMeeting = () => {
     if (meetingId) onOpenSession?.(meetingId, selected.source?.ms ?? undefined);
@@ -333,7 +329,7 @@ export function AdvisorReader({
             aria-label={scrolls ? t("advisor.readerTextAria") : undefined}
           >
             <p>{selected.text}</p>
-            {sourceLine ? <p className="advisor-source">{sourceLine}</p> : null}
+            {fromLine ? <p className="advisor-source">{fromLine}</p> : null}
           </div>
           <div className="advisor-reader-foot">
             <div className="advisor-reader-acts">

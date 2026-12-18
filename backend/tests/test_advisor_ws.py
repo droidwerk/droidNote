@@ -8,7 +8,7 @@ from app.api.v1.endpoints.ws import hello_payload
 from tests.conftest import auth
 
 STATUS_KEYS = {"available", "web", "last", "counts", "caps"}
-SIX = {"check", "suggest", "addressed", "outside", "web_session", "web_day", "day"}
+COUNT_KEYS = {"partner", "web_session", "web_day", "day"}
 HELLO_KEYS = {"type", "recording", "session_id", "started_at", "paused", "paused_ms", "paused_at", "idle_alert"}
 
 
@@ -131,9 +131,8 @@ async def test_b2_hello_status_and_full_text(app) -> None:
     status = hello["advisor"]["status"]
     assert set(status) == STATUS_KEYS and "available" not in hello["advisor"]
     assert status["available"] == "needs_openai" and status["last"] is None
-    assert set(status["counts"]) == SIX and set(status["caps"]) == SIX
-    assert status["caps"] == {"check": 20, "suggest": 60, "addressed": 30, "outside": 5, "web_session": 5,
-                              "web_day": 20, "day": 150}
+    assert set(status["counts"]) == COUNT_KEYS and set(status["caps"]) == COUNT_KEYS
+    assert status["caps"] == {"partner": 120, "web_session": 5, "web_day": 20, "day": 400}
     assert set(hello) - {"advisor"} == HELLO_KEYS
 
     store = container.store

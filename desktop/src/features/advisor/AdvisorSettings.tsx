@@ -14,7 +14,6 @@ import {
   modeFrom,
   NEED_LINE,
   noticeKey,
-  outsideNote,
   shownMode,
   type AdvisorMode,
 } from "./advisorRules";
@@ -31,7 +30,7 @@ const INSTRUCTIONS_MAX = 500;
  *  Um controle só aparece no modo em que ele faz algo. Sem a OpenAI pronta (`advisor_available`), a linha do
  *  motivo fica no topo e os controles ficam num fieldset desativado, com os valores guardados à vista. */
 export function AdvisorSettings({ settings, persist }: { settings: Settings; persist: Persist }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
@@ -43,9 +42,8 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
   const available = availableFrom(settings.advisor_available);
   const notice = noticeKey(mode, settings.advisor_available, web);
   const kinds = settings.advisor_kinds ?? DEFAULT_KINDS;
-  const outside = outsideNote({ web, lang: settings.ui_language || locale });
-  // A resposta de fora só sai nos modos que comentam sozinhos e com o tipo ligado.
-  const answers = (mode === "auto" || mode === "quiet") && kinds.includes("outside");
+  // Pesquisa e estilo das respostas: só nos modos que comentam sozinhos e com "Resposta para você" ligado.
+  const answers = (mode === "auto" || mode === "quiet") && kinds.includes("answer");
 
   const save = async (payload: Partial<Settings>, saved: (result: Settings) => boolean) => {
     setError(null);
@@ -124,7 +122,7 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
           ))}
         </div>
         {notice ? <p className="field-help">{t("advisor.noticeHint", { line: t(notice) })}</p> : null}
-        {/* Ligado em todo modo menos "Desligado": "O que vale notar agora?" também usa a lista. */}
+        {/* Ligado em todo modo menos "Desligado": "Ponto de apoio" também usa a lista. */}
         {mode !== "off" ? (
           <>
             <strong id="advisor-kinds-label">{t("advisor.kindsLabel")}</strong>
@@ -134,20 +132,16 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
                   <input
                     type="checkbox"
                     checked={kinds.includes(id)}
-                    aria-labelledby={id === "outside" ? "advisor-outside-name" : undefined}
-                    aria-describedby={id === "outside" ? "advisor-outside-note" : undefined}
+                    aria-labelledby={`advisor-kind-${id}`}
+                    aria-describedby={`advisor-kind-${id}-help`}
                     onChange={(event) => toggleKind(id, event.target.checked)}
                   />
                   <span className="check-box" aria-hidden />
-                  {id === "outside" ? (
-                    // De onde vem a resposta, numa linha (gêmea de outside_path): descrição, fora do nome.
-                    <span>
-                      <span id="advisor-outside-name">{t(`advisor.kind_${id}`)}</span>
-                      <small id="advisor-outside-note">{t(outside)}</small>
-                    </span>
-                  ) : (
-                    <span>{t(`advisor.kind_${id}`)}</span>
-                  )}
+                  {/* Uma linha de ajuda por tipo: descrição, fora do nome. */}
+                  <span>
+                    <span id={`advisor-kind-${id}`}>{t(`advisor.kind_${id}`)}</span>
+                    <small id={`advisor-kind-${id}-help`}>{t(`advisor.kindHelp_${id}`)}</small>
+                  </span>
                 </label>
               ))}
             </div>
@@ -155,7 +149,7 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
             <p className="field-help">{t("advisor.recordLangs")}</p>
           </>
         ) : null}
-        {/* Vem desligado (CEO 2026-12-04); com a OpenAI pronta, nada mais o desativa. */}
+        {/* Vem desligado; com a OpenAI pronta, nada mais o desativa. */}
         {answers ? (
           <label className="check-control">
             <input
@@ -199,7 +193,7 @@ export function AdvisorSettings({ settings, persist }: { settings: Settings; per
             </select>
           </label>
         ) : null}
-        {/* Estilo da resposta de fora; nunca vai na pesquisa na internet. */}
+        {/* Estilo dos comentários; nunca vai na pesquisa na internet. */}
         {answers ? (
           <>
             <label className="field">

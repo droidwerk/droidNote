@@ -1,6 +1,6 @@
 # Privacy in DroidNote
 
-[Português](PRIVACY.pt-BR.md) · Version 2.7 · Updated on December 11, 2026
+[Português](PRIVACY.pt-BR.md) · Version 2.8 · Updated on December 18, 2026
 
 DroidNote runs on your computer. This page says what stays on it, what leaves, when it leaves and how to turn it off.
 
@@ -24,16 +24,19 @@ DroidNote runs on your computer. This page says what stays on it, what leaves, w
 - the mind map title and topics, when you ask to reorganize it;
 - names from your people list, when the app uses the text to find out who spoke.
 
-**Advisor.** It is off by default and works only with the OpenAI engine. With it on, during the meeting, these also go to OpenAI:
+**Advisor.** It is off by default and works only with the OpenAI engine. With it on, during the meeting, it asks OpenAI when someone asks you something, when you hesitate ("I don't remember"), when someone says a number, date or amount, when a question is left unanswered, when you tap "Support point" and, every 3 minutes, to review the subject. Up to 120 calls per meeting. Each call sends to OpenAI:
 
-- the last minutes of the conversation text (up to 8), with who spoke shown as codes ([VOCÊ] for you, [P1]...), not names, the meeting title and up to 3 suggestions it already showed in this meeting;
-- up to 4 excerpts (900 characters each) of the documents of this recording and of Chats focused on it, picked by the subject, with the same masking; the document name does not go, only a code ([doc1]);
-- up to 3 lines of earlier meetings that may be on the same subject, also of meetings recorded with local models;
-- questions left unanswered in the conversation, whole, with the text of your Advisor instructions.
+- the last minutes of the conversation text (up to 8), with who spoke shown as codes ([VOCÊ] for you, [P1]...), not names;
+- a short summary of this meeting (subject, decisions, facts and open points), written by the Advisor itself and sent again in the next call. It stays only in the app's memory during the recording and is not saved;
+- up to 4 excerpts (900 characters each) of the documents of this recording and of Chats focused on it, picked by the subject; the document name does not go, only a code ([doc1]);
+- up to 6 excerpts (400 characters each) of earlier meetings, picked by the subject: decisions, minutes, tasks and speech, also of meetings recorded with local models, with the kind of excerpt and the meeting date. The title, the folder and who spoke do not go;
+- up to 5 open tasks of this meeting series, without the owner's name;
+- the last 4 comments it already showed in this meeting;
+- the chosen tone and the text of your Advisor instructions (up to 500 characters).
 
-In the first three items, names from your people list are replaced by numbered codes ([P1], [P2]...), and amounts of money and long numbers by [valor1], [número1]... The map back to the real names and values stays on this computer, to show the suggestion. A question that names someone from the list is not sent. A name that is not in the list may go along. Lines with words about health, religion, politics, trade unions or sex life are stopped by a word list. The list does not catch everything.
+In all these items, names from your people list are replaced by numbered codes ([P1], [P2]...), and amounts of money and long numbers by [valor1], [número1]... The same name or amount gets the same code in this meeting and in excerpts of earlier meetings. The map back to the real names and amounts stays on this computer, to show the comment. A name that is not in the list may go along. Excerpts with words about health, religion, politics, trade unions or sex life are stopped by a word list. The list does not catch everything.
 
-**Search the internet.** It is off by default. With it on, the question goes whole to OpenAI, which searches the internet from it. DroidNote does not know whether the subject is internal: a company, client or project name may go along.
+**Search the internet.** It is off by default. With it on, the Advisor searches only public facts from outside your meetings, such as a law, a standard, a product version or a technical specification. It writes a short question and sends it to OpenAI, which searches the internet from it. The question is not sent if it has a name from your people list, a person code, an amount of money, a long number, a link or a word about health, religion, politics, trade unions or sex life. DroidNote does not know whether the subject is internal: a company, client or project name may go along.
 
 **Other connections, with no meeting content.** When it opens, the app asks GitHub whether there is a new version. During setup, it downloads models from Hugging Face and Ollama. If you use the calendar or paste a link, the app reads that address. As with any internet access, these services see your IP address.
 

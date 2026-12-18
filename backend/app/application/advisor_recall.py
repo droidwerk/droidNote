@@ -24,14 +24,14 @@ from app.application.sessions import _fts_query
 from app.application.tasks import task_key
 from app.infrastructure.persistence.sqlite import SqliteStore
 
-# advisor 2.6.1 S2 (L-6): pessoas em comum valem +1 na proximidade, só dentro do número. False: +0, nada mais muda.
+# Pessoas em comum valem +1 na proximidade, só dentro do número. False: +0, nada mais muda.
 RECALL_PEOPLE_SIGNAL = True
 
 
 @dataclass(frozen=True)
 class Sources:
     """O que se lê uma vez por tique: as conversas buscáveis e os registros escritos delas (ata e tarefas).
-    Sem id de pessoa e sem contagem de pessoas em comum (L-6): só o número da proximidade."""
+    Sem id de pessoa e sem contagem de pessoas em comum: só o número da proximidade."""
 
     started: Mapping[str, datetime]  # id da conversa -> início
     records: tuple[Record, ...]

@@ -1,6 +1,6 @@
 # Privacidade no DroidNote
 
-[English](PRIVACY.md) · Versão 2.7 · Atualizado em 11 de dezembro de 2026
+[English](PRIVACY.md) · Versão 2.8 · Atualizado em 18 de dezembro de 2026
 
 O DroidNote roda no seu computador. Esta página diz o que fica nele, o que sai, quando sai e como desligar.
 
@@ -24,16 +24,19 @@ O DroidNote roda no seu computador. Esta página diz o que fica nele, o que sai,
 - o título e os tópicos do mapa mental, quando você pede para reorganizá-lo;
 - nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou.
 
-**Conselheiro.** Vem desligado e só funciona com o motor OpenAI. Com ele ligado, durante a reunião, também vão para a OpenAI:
+**Conselheiro.** Vem desligado e só funciona com o motor OpenAI. Com ele ligado, durante a reunião, ele consulta a OpenAI quando alguém faz uma pergunta a você, quando você hesita ("não lembro"), quando alguém diz um número, data ou valor, quando uma pergunta fica sem resposta, quando você toca em "Ponto de apoio" e, a cada 3 minutos, para rever o assunto. Até 120 consultas por reunião. Em cada consulta vão para a OpenAI:
 
-- os últimos minutos do texto da conversa (até 8), com quem falou mostrado como códigos ([VOCÊ], [P1]...), não como nomes, o título da reunião e até 3 sugestões que ele já mostrou nesta reunião;
-- até 4 trechos (900 caracteres cada) dos documentos desta gravação e dos Chats focados nela, escolhidos pelo assunto, com a mesma máscara; o nome do documento não vai, só um código ([doc1]);
-- até 3 linhas de reuniões anteriores que podem ser do mesmo assunto, inclusive de reuniões gravadas com modelos locais;
-- perguntas que ficaram sem resposta na conversa, inteiras, com o texto das suas instruções do Conselheiro.
+- os últimos minutos do texto da conversa (até 8), com quem falou mostrado como códigos ([VOCÊ], [P1]...), não como nomes;
+- um resumo curto desta reunião (assunto, decisões, dados e pontos em aberto), escrito pelo próprio Conselheiro e reenviado na consulta seguinte. Ele fica só na memória do app durante a gravação e não é salvo;
+- até 4 trechos (900 caracteres cada) dos documentos desta gravação e dos Chats focados nela, escolhidos pelo assunto; o nome do documento não vai, só um código ([doc1]);
+- até 6 trechos (400 caracteres cada) de reuniões anteriores, escolhidos pelo assunto: decisões, atas, tarefas e falas, inclusive de reuniões gravadas com modelos locais, com o tipo do trecho e a data da reunião. Não vão o título, a pasta nem quem falou;
+- até 5 tarefas abertas desta série de reuniões, sem o nome do responsável;
+- os últimos 4 comentários que ele já mostrou nesta reunião;
+- o tom escolhido e o texto das suas instruções do Conselheiro (até 500 caracteres).
 
-Nos três primeiros itens, nomes do seu cadastro de pessoas são trocados por códigos numerados ([P1], [P2]...), e valores em dinheiro e números longos por [valor1], [número1]... O mapa de volta para os nomes e valores reais fica neste computador, para mostrar a sugestão. Uma pergunta que cita alguém do cadastro não é enviada. Um nome que não está no cadastro pode ir junto. Linhas com palavras de saúde, religião, política, sindicato ou vida sexual são barradas por uma lista de palavras. A lista não pega tudo.
+Em todos esses itens, nomes do seu cadastro de pessoas são trocados por códigos numerados ([P1], [P2]...), e valores em dinheiro e números longos por [valor1], [número1]... O mesmo nome ou valor recebe o mesmo código nesta reunião e nos trechos de reuniões anteriores. O mapa de volta para os nomes e valores reais fica neste computador, para mostrar o comentário. Um nome que não está no cadastro pode ir junto. Trechos com palavras de saúde, religião, política, sindicato ou vida sexual são barrados por uma lista de palavras. A lista não pega tudo.
 
-**Pesquisar na internet.** Vem desligada. Com ela ligada, a pergunta vai inteira à OpenAI, que pesquisa na internet a partir dela. O DroidNote não sabe se o assunto é interno: nome de empresa, cliente ou projeto pode ir junto.
+**Pesquisar na internet.** Vem desligada. Com ela ligada, o Conselheiro só pesquisa fatos públicos de fora das suas reuniões, como lei, norma, versão de produto ou especificação técnica. Ele escreve uma pergunta curta e a envia à OpenAI, que pesquisa na internet a partir dela. A pergunta não é enviada se tiver nome do seu cadastro, código de pessoa, valor em dinheiro, número longo, link ou palavra de saúde, religião, política, sindicato ou vida sexual. O DroidNote não sabe se o assunto é interno: nome de empresa, cliente ou projeto pode ir junto.
 
 **Outras conexões, sem conteúdo de reunião.** Ao abrir, o app consulta o GitHub para saber se há versão nova. Na instalação, baixa modelos do Hugging Face e do Ollama. Se você usar a agenda ou colar um link, o app lê esse endereço. Como em todo acesso à internet, esses serviços veem o seu endereço IP.
 

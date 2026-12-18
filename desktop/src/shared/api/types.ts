@@ -366,7 +366,7 @@ export interface Settings {
   advisor_mode?: "off" | "ask" | "auto" | "quiet";
   /** Pode comentar? Lido por availableFrom: ausente ou desconhecido vale "needs_openai". */
   advisor_available?: AdvisorAvailable;
-  /** Tipos de comentário ligados; ausente vale task, time e question. */
+  /** Tipos de comentário ligados; ausente vale todos menos "Você falando há muito tempo". */
   advisor_kinds?: AdvisorKind[];
   /** Segundos do balão; 0 = até fechar. */
   advisor_balloon_s?: 0 | 10 | 15 | 30;
@@ -381,7 +381,19 @@ export interface Settings {
   advisor_length?: "short" | "normal";
 }
 
-export type AdvisorKind = "task" | "time" | "question" | "talk_time" | "recall" | "fact" | "outside" | "suggestion";
+export type AdvisorKind =
+  | "answer"
+  | "remind"
+  | "correct"
+  | "alert"
+  | "task"
+  | "time"
+  | "talk_time"
+  | "question"
+  | "recall"
+  | "fact"
+  | "outside"
+  | "suggestion";
 
 export type AdvisorAvailable = "ok" | "needs_openai" | "needs_key" | "needs_notice";
 
@@ -412,7 +424,7 @@ export interface AdvisorComment {
 }
 
 export interface AdvisorSource {
-  kind: "decision" | "minutes" | "task" | "segment" | "web";
+  kind: "decision" | "minutes" | "task" | "segment" | "web" | "document";
   session_id?: string | null;
   title?: string | null;
   started_at?: string | null;

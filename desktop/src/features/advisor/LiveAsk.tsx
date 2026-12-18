@@ -22,7 +22,7 @@ const store = (): Storage | undefined => (typeof sessionStorage === "undefined" 
 
 /** Perguntas sobre a gravação em andamento: bolha e tela da gravação.
  *  Só o envio do formulário e o clique num atalho perguntam; nada pergunta sozinho.
- *  Com o Conselheiro ligado, o primeiro atalho roda as regras dele agora (sem modelo). */
+ *  "Ponto de apoio" chama o Conselheiro agora e mostra os cartões; só aparece com ele ligado e disponível. */
 export function LiveAsk({
   sessionId,
   mode,
@@ -34,9 +34,9 @@ export function LiveAsk({
   mode: AdvisorMode;
   /** Outra lista de comentários já está à vista no mesmo painel (mostra o aviso "Podem errar."). */
   listShown?: boolean;
-  /** Disponibilidade "ok": só então aparece "O que vale notar agora?" (fecha sem o valor). */
+  /** Disponibilidade "ok": só então aparece "Ponto de apoio" (fecha sem o valor). */
   canCheck?: boolean;
-  /** Bolha sobre a chamada: o resultado nunca mostra sugestão (D10). */
+  /** Bolha sobre a chamada: o resultado segue as regras da bolha (capsuleComments, capsuleText). */
   capsule?: boolean;
 }) {
   const { t, locale } = useI18n();
@@ -52,11 +52,12 @@ export function LiveAsk({
     if (checking) return;
     setChecking(true);
     setNoteFail(null);
+    setNoted(null);
     try {
       const { comments } = await api.checkAdvisor();
       setNoted(capsule ? capsuleComments(comments) : comments);
     } catch (err) {
-      // 409 (fora da gravação ou desligado) vem com o código fixo: para a pessoa é "nada a notar".
+      // 409 (fora da gravação ou desligado) vem com o código fixo: para a pessoa é "nada agora".
       const message = err instanceof Error ? err.message : "";
       if (message === "advisor_unavailable") setNoted([]);
       else setNoteFail(message || t("chat.fail"));
@@ -104,21 +105,25 @@ export function LiveAsk({
       {!sessionId ? <p className="mini-empty">{t("mini.askNeedsSession")}</p> : null}
       {sessionId && !answer && !asking ? (
         <div className="mini-quick">
-          {mode !== "off" && canCheck ? (
-            <button type="button" className="chip" disabled={checking} onClick={() => void check()}>
-              {t("advisor.checkNow")}
-            </button>
-          ) : null}
-          {QUICK_ASKS.map((id) => (
-            <button key={id} type="button" className="chip" onClick={() => void ask(t(`mini.ask_${id}`), false)}>
-              {t(`mini.askLabel_${id}`)}
-            </button>
-          ))}
+          {QUICK_ASKS.map((id) =>
+            id === "support" ? (
+              mode !== "off" && canCheck ? (
+                <button key={id} type="button" className="chip" disabled={checking} onClick={() => void check()}>
+                  {t("mini.askLabel_support")}
+                </button>
+              ) : null
+            ) : (
+              <button key={id} type="button" className="chip" onClick={() => void ask(t(`mini.ask_${id}`), false)}>
+                {t(`mini.askLabel_${id}`)}
+              </button>
+            ),
+          )}
         </div>
       ) : null}
+      {checking ? <AiThinking compact lines={2} steps={[t("ai.listenBack"), t("ai.answer")]} /> : null}
       {noted ? (
         noted.length ? (
-          <AdvisorList compact note={!listShown} comments={noted} />
+          <AdvisorList compact capsule={capsule} note={!listShown} comments={noted} />
         ) : (
           <p className="mini-empty" role="status">
             {t("advisor.nothingNow")}

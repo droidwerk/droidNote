@@ -1,18 +1,19 @@
-"""Conselheiro durante a gravação (spec docs/specs/advisor.md, S2, S4 e S5).
+"""Conselheiro durante a gravação.
 
-Um laço permanente: a cada ADVISOR_TICK_S olha a gravação e, nos modos auto e quiet, grava no máximo um
-comentário por regra fixa. S4: busca local nos registros de outras conversas (AdvisorRecall), uma vez por fala.
-S5: uma pergunta pública sem resposta pode ganhar uma resposta de fora, uma chamada só, no motor que a pessoa
-escolheu (local ou OpenAI) ou na pesquisa da OpenAI; só sai a pergunta que passou no portão de saída. Log só com
-ids, espécie, caminho e resultado; nunca a pergunta, a resposta ou o endereço.
+Um laço permanente: a cada ADVISOR_TICK_S olha a gravação e, nos modos auto e quiet, grava no máximo um comentário
+por tique. Avisos fixos (tarefa, tempo, tempo de fala) saem de regras locais. O parceiro de reunião consulta o
+modelo só quando um gatilho local dispara (pergunta a quem usa o app, hesitação, dado checável, pergunta aberta,
+pedido, varredura), com contexto mascarado, e a resposta só vira comentário se passar nos portões em código.
+Log só com ids, espécie, gatilho e resultado; nunca fala, resposta, estado da reunião ou endereço.
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -21,14 +22,10 @@ from app.application import advisor_web
 from app.application.advisor_recall import AdvisorRecall
 from app.application.documents_pick import talk_chunks
 from app.application.prompts import (
-    ADVISOR_CHECK_SYSTEM,
-    ADVISOR_OUTSIDE_SYSTEM,
-    SUGGEST_DOC_CHARS,
-    advisor_check_prompt,
-    advisor_outside_prompt,
+    PARTNER_DOC_CHARS,
+    advisor_partner_prompt,
+    advisor_partner_system,
     advisor_style,
-    advisor_suggest_prompt,
-    advisor_suggest_system,
 )
 from app.application.setup import advisor_available, advisor_kinds, advisor_mode
 from app.application.setup import advisor_style as stored_style
@@ -39,35 +36,25 @@ from app.domain.models import AdvisorComment, TaskItem, TranscriptSegment
 from app.infrastructure.persistence.sqlite import new_id
 
 ADVISOR_TICK_S = 10.0
-# S5, resposta de fora. Lidos no módulo na hora da chamada (os testes trocam).
-OUTSIDE_MAX_TOKENS = 120
-OUTSIDE_BUDGET_S = 20.0
-OUTSIDE_COLD_BUDGET_S = 60.0  # só a primeira chamada local da gravação: o modelo costuma estar fora da memória
-MODEL_CALLS_MAX = 5  # por gravação, todos os caminhos juntos
-# Teto de custo atingido: o status diz por quê (uma vez) e a espécie sai dos candidatos da gravação, para não
-# segurar as outras (EOG, V6b). Pulo (skipped:*) não entra: é passageiro.
-ASIDE = {
-    "check:capped": ("recall", "fact"),
-    "capped:calls": ("outside",),
-    "capped:web_session": ("outside",),
-    "capped:web_day": ("outside",),
-    "capped:fails": ("recall", "fact", "outside"),
-    "capped:day": ("recall", "fact", "outside"),
-}
-FAILS_MAX = 3  # falhas seguidas (erro ou tempo), qualquer caminho, desligam a resposta de fora na gravação
-CHECK_CALLS_MAX = 20  # advisor 2.6.1 S4: checagens de relevância (recall e fact) por gravação
-SUGGEST_MAX_TOKENS = 300
-# Pergunta para quem usa o app (CEO 2026-12-11): raciocínio "low" na OpenAI. max_completion_tokens conta também o
-# raciocínio, por isso o teto maior.
-ADDRESSED_MAX_TOKENS = 1_200
-SUGGEST_BUDGET_S = 12.0  # lido na hora da chamada (os testes trocam)
-SUGGEST_WINDOW_MS = 480_000  # últimos 8 minutos de transcrição
-SUGGEST_DOCS = 4  # trechos de documento da gravação, pelo assunto da conversa
-SUGGEST_STALE_MS = 30_000  # transcrição que pode passar entre o fim da janela e a gravação da sugestão
-CHECK_MAX_TOKENS = 40
-RECALL_PER_SOURCE_MAX = 2  # comentários por gravação que citam a mesma outra conversa
-CHECK_BUDGET_S = 8.0  # lido na hora da chamada (os testes trocam)
-_TIPO = {"decision": "decisao", "minutes": "ata", "task": "tarefa", "segment": "fala"}  # atributo tipo do prompt
+FAILS_MAX = 3  # falhas seguidas (erro ou tempo) desligam o parceiro na gravação
+# Parceiro de reunião. Lidos no módulo na hora da chamada (os testes trocam).
+PARTNER_CALLS_MAX = 120  # por gravação
+PARTNER_MAX_TOKENS = 1_200  # max_completion_tokens conta também o raciocínio
+PARTNER_BUDGET_S = 15.0
+PARTNER_ASKED_BUDGET_S = 20.0  # pergunta a quem usa o app e "Ponto de apoio"
+PARTNER_WEB_TOTAL_S = 35.0  # "Ponto de apoio" com pesquisa: as duas chamadas juntas
+PARTNER_MEETINGS_MAX = 6
+PARTNER_MEETING_CHARS = 400
+PARTNER_TASKS_MAX = 5
+PARTNER_SHOWN_MAX = 4
+PARTNER_DOCS = 4
+WINDOW_MS = 480_000  # últimos 8 minutos de transcrição no prompt
+SWEEP_EVERY_MS = 180_000
+SWEEP_MIN_WORDS = 80
+CHECK_NOW_WAIT_S = 5.0  # "Ponto de apoio" com um tique rodando: espera por ele, depois roda
+# Teto atingido: o status diz por quê (uma vez) e as espécies saem dos candidatos da gravação.
+ASIDE = {code: rules.PARTNER_KINDS for code in ("capped:partner", "capped:fails", "capped:day")}
+_TIPO = {"decision": "decisão", "minutes": "ata", "task": "tarefa", "segment": "fala"}
 
 log = get_logger("advisor")
 
@@ -105,9 +92,15 @@ def comment_out(comment: AdvisorComment) -> dict[str, Any]:
     }
 
 
-def _ref(record: rules.Record) -> tuple[str, str]:
-    """Identidade de um registro na memória da gravação (registros recusados pela checagem)."""
-    return rules.record_key(record.session_id, record.source_id, record.text)
+@dataclass
+class _Context:
+    """O que uma consulta mandou e o mapa local de volta: token da fonte -> registro ou documento."""
+
+    prompt: str
+    recent: list[str]
+    meetings: dict[str, rules.Record] = field(default_factory=dict)  # "reuniao1" -> registro
+    docs: dict[str, tuple[str, str]] = field(default_factory=dict)  # "doc1" -> (id do documento, trecho cru)
+    labels: dict[str, str] = field(default_factory=dict)  # token -> rótulo na tela (nome do documento, data)
 
 
 class AdvisorService:
@@ -142,9 +135,6 @@ class AdvisorService:
         self._mark = 0.0
         self._recall = recall
         self._lang: str | None = None
-        self._looked: set[str] = set()  # falas já buscadas nesta gravação
-        self._records: dict[str, list[rules.Record]] = {}
-        # S5. Em memória, por gravação; os tetos da pesquisa (dinheiro) ficam no store.
         self._llm = llm
         self._web = web
         self._chat = chat
@@ -152,35 +142,24 @@ class AdvisorService:
         self._new_recording(None)
         self._feedback: list[AdvisorComment] = []
         self._feedback_stale = True  # lido no próximo tique; feedback_changed() marca de novo
-        self._learned = rules.Learned()  # S6: o que o Sim e o Não ensinam, função pura das linhas lidas
-        self._df: dict[str, int] = {}
-        self._docs = 0
+        self._learned = rules.Learned()  # o que o Sim e o Não ensinam, função pura das linhas lidas
         self._sent: dict[str, Any] | None = None  # último status publicado
 
     def _new_recording(self, session_id: str | None) -> None:
-        """Estado da gravação: tudo que limita custo ou repetição. A pausa não zera; só um id novo
-        (backend.md B4, "State that survives a pause", itens 1 a 7)."""
-        self._counted, self._calls, self._fails = session_id, 0, 0
-        self._local_off = self._local_used = False
-        self._tried: set[str] = set()
-        self._check_calls = 0  # 1
-        self._suggest_calls = 0  # 2
+        """Estado da gravação: tudo que limita custo ou repetição. A pausa não zera; só um id novo."""
+        self._counted, self._fails = session_id, 0
+        self._partner_calls = 0
         self._web_calls = 0  # counts.web_session
-        self._checked: set[str] = set()  # 3. falas já mandadas à checagem
-        self._refused: set[tuple[str, str]] = set()  # 4. registros que a checagem recusou
-        self._per_source: dict[str, int] = {}  # 5. comentários por conversa citada
-        self._suggest_tried_ms: int | None = None  # 6. relógio da sugestão
-        self._suggest_tried_words = 0
-        self._suggest_shown_ms: int | None = None
-        self._suggest_capped = False  # capped:suggest vai ao status uma vez
-        self._masks = rules.Masks()  # 2.7: [Pn] estável na gravação; o mapa de volta nunca sai do PC
-        self._addressed_calls = 0
-        self._addressed_tried: set[str] = set()  # falas para quem usa o app já respondidas (ou desistidas)
-        self._last: dict[str, Any] | None = None  # 7
-        self._aside: set[str] = set()  # espécies com teto de custo atingido (ASIDE)
+        self._partner_tried: set[str] = set()  # falas que já custaram uma consulta (ou foram desistidas)
+        self._sweep_ms = 0
+        self._sweep_words = 0
+        self._state: dict[str, object] = {}  # estado da reunião: só memória, nunca log, status, evento ou banco
+        self._masks = rules.Masks()  # [Pn] estável na gravação; o mapa de volta nunca sai do PC
+        self._last: dict[str, Any] | None = None
+        self._aside: set[str] = set()  # espécies com teto atingido (ASIDE)
 
     async def available(self) -> str:
-        """Portão do Conselheiro (CEO D4): "ok" só com OpenAI, chave e aviso aceito."""
+        """Portão do Conselheiro: "ok" só com OpenAI, chave e aviso aceito."""
         return await advisor_available(self._store, getattr(self._llm, "provider", "neste_pc"))
 
     def feedback_changed(self) -> None:
@@ -197,19 +176,17 @@ class AdvisorService:
             self._feedback_stale = True
             raise
         self._learned = rules.learned(self._feedback)
-        # O que foi buscado com o aprendizado velho é buscado de novo (reset no meio da gravação, L-7).
-        self._looked, self._records = set(), {}
 
     def _note(self, kind: str, code: str, at_ms: int) -> None:
         """Último resultado da gravação no status: só espécie, código e tempo. O mesmo resultado de novo (um código
-        que dura, a cada tique) não muda o status: o motivo vai à tela uma vez (V6b)."""
+        que dura, a cada tique) não muda o status: o motivo vai à tela uma vez."""
         self._aside.update(ASIDE.get(code, ()))
         if self._last is not None and self._last["kind"] == kind and self._last["code"] == code:
             return
         self._last = {"kind": kind, "code": code, "at_ms": at_ms}
 
     async def status(self) -> dict[str, Any]:
-        """Objeto de status (backend.md B2.4): códigos e números, nunca texto, endereço, título ou pessoa."""
+        """Objeto de status: códigos e números, nunca texto, endereço, título, pessoa ou estado da reunião."""
         today = self._wall().astimezone().date().isoformat()
         web_on = self._web is not None and await self._store.get_setting("advisor_web") == "1"
         out = {
@@ -217,10 +194,7 @@ class AdvisorService:
             "web": "on" if web_on else "off",
             "last": self._last,
             "counts": {
-                "check": self._check_calls,
-                "suggest": self._suggest_calls,
-                "addressed": self._addressed_calls,
-                "outside": self._calls,
+                "partner": self._partner_calls,
                 "web_session": self._web_calls,
                 "web_day": advisor_web.used_today(await self._store.get_setting("advisor_web_usage"), today=today,
                                                   key="day_n", cap=advisor_web.WEB_DAY_MAX),
@@ -228,17 +202,14 @@ class AdvisorService:
                                               cap=advisor_web.ADVISOR_DAY_CALLS_MAX),
             },
             "caps": {
-                "check": CHECK_CALLS_MAX,
-                "suggest": rules.SUGGEST_CALLS_MAX,
-                "addressed": rules.ADDRESSED_CALLS_MAX,
-                "outside": MODEL_CALLS_MAX,
+                "partner": PARTNER_CALLS_MAX,
                 "web_session": advisor_web.WEB_SESSION_MAX,
                 "web_day": advisor_web.WEB_DAY_MAX,
                 "day": advisor_web.ADVISOR_DAY_CALLS_MAX,
             },
         }
         if self._sent is None:
-            self._sent = out  # a primeira leitura (o hello) é a base: PUT que nada muda não publica (B-17)
+            self._sent = out  # a primeira leitura (o hello) é a base: PUT que nada muda não publica
         return out
 
     async def publish_status(self) -> None:
@@ -263,10 +234,11 @@ class AdvisorService:
     def _live_session(self) -> str | None:
         state = self._capture.state
         if not state.recording or not state.session_id:
+            self._state = {}  # gravação parada: o estado da reunião some
             return None
         if state.paused:
             self._last_key = _RESET  # a pausa não conta como silêncio
-            self._session_id = None  # na volta, _enter relê as tarefas abertas (portão 2)
+            self._session_id = None  # na volta, _enter relê as tarefas abertas
             return None
         return state.session_id
 
@@ -278,7 +250,6 @@ class AdvisorService:
             session = await self._store.get_session(session_id)
             self._meeting = session is not None and session.capture_mode == "meeting"
             self._lang = session.language if session is not None else None
-            self._looked, self._records = set(), {}
             if session_id != self._counted:  # a pausa não zera os tetos da gravação
                 self._new_recording(session_id)
             self._pending = []
@@ -297,51 +268,6 @@ class AdvisorService:
             self._last_key, self._mark = key, now
         return (last.end_ms if last else 0) + int((now - self._mark) * 1000)
 
-    async def _lookup(self, session_id: str, inp: rules.RuleInput, kinds) -> rules.RuleInput:
-        """Passo 5b: cada fala nova com forma de pergunta (recall) ou de afirmação com número (fact) é buscada
-        uma vez por gravação. Desligadas as duas espécies, não lê nada."""
-        if self._recall is None or not {"recall", "fact"} & set(kinds):
-            return inp
-        wanted = [
-            segment
-            for segment in inp.segments
-            if inp.now_ms - segment.end_ms <= rules.QUESTION_LOOKBACK_MS
-            and segment.id not in self._looked
-            and rules.lookup_wanted(segment, kinds, self._lang)
-        ]
-        names = inp.names
-        if wanted:
-            try:
-                sources = await self._recall.load(exclude=session_id, learned=self._learned)
-                self._df, self._docs = dict(sources.df), sources.docs
-            except Exception as exc:
-                log.warning("advisor recall failed: %s", type(exc).__name__)
-                sources = None
-            for segment in wanted:
-                found: list[rules.Record] = []
-                kind = "recall" if segment.text.strip().endswith("?") else "fact"
-                if rules.sensitive(segment.text):  # estágio 1: fala sensível não é buscada (L-4)
-                    self._note(kind, "gate:person", inp.now_ms)
-                elif sources is not None:
-                    try:
-                        found = await self._recall.records_for(segment.text, sources, names=names)
-                        found = [r for r in found if not self._learned.blocks(r)]  # N1: um "Não" não volta
-                    except Exception as exc:
-                        log.warning("advisor recall failed: %s", type(exc).__name__)
-                    dropped = [r for r in found if rules.sensitive(r.text)]  # estágio 2, antes da nota
-                    found = [r for r in found if not rules.sensitive(r.text)]
-                    if dropped and self._matches(segment.text, dropped, names) and not self._matches(
-                        segment.text, found, names
-                    ):
-                        self._note(kind, "gate:person", inp.now_ms)
-                self._records[segment.id] = found
-                self._looked.add(segment.id)
-        return replace(inp, records=self._records, df=self._df, docs=self._docs)
-
-    def _matches(self, text: str, records: list[rules.Record], names) -> bool:
-        kw = {"df": self._df, "docs": self._docs}
-        return bool(rules.recall_for(text, records, names, **kw) or rules.fact_for(text, records, names, **kw))
-
     async def _spend_day(self) -> bool:
         """Conta uma chamada de modelo no teto do dia, antes do await. False: teto (ou valor que não lê)."""
         today = self._wall().astimezone().date().isoformat()
@@ -351,153 +277,88 @@ class AdvisorService:
         await self._store.set_setting("advisor_usage", usage)
         return True
 
-    async def _check(
-        self, session_id: str, inp: rules.RuleInput, candidate: rules.Candidate
-    ) -> tuple[rules.Record | None, str]:
-        """S2 estágio 3: a checagem do modelo, uma chamada por fala no máximo. Devolve o registro escolhido (pode não
-        ser o primeiro) ou None, e o código. Falha fechada; a mensagem de uma exceção nunca é lida."""
-        line = candidate.key.split(":", 1)[1]
-        options = [r for r in candidate.options or (candidate.record,) if r and _ref(r) not in self._refused]
-        if self._capture.asr_busy():
-            return None, "skipped:asr_busy"  # não conta: a fala é tentada de novo num tique seguinte
-        if getattr(self._chat, "active", 0):
-            return None, "skipped:chat_active"
-        if line in self._checked or not options:
-            return None, "check:none"
-        segments = list(inp.segments)
-        index = next((i for i, s in enumerate(segments) if s.id == line), None)
-        if index is None:
-            return None, "check:none"
-        if self._fails >= FAILS_MAX:
-            code = "capped:fails"
-        elif self._check_calls >= CHECK_CALLS_MAX:
-            code = "check:capped"
-        else:
-            prompt = advisor_check_prompt(
-                segments[index], segments[max(0, index - 2):index],
-                [(_TIPO.get(r.kind, "fala"), r.proximity >= 1, r.text) for r in options],
-                names=inp.names, lang=inp.lang,
-            )
-            if prompt is None:
-                code = "gate:person"
-            elif not await self._spend_day():
-                code = "capped:day"
-            else:
-                return await self._check_call(session_id, inp, candidate, line, options, prompt)
-        self._checked.add(line)
-        self._note(candidate.kind, code, inp.now_ms)
-        return None, code
+    async def _input(self, session_id: str, *, asked: bool) -> rules.RuleInput:
+        segments = await self._store.list_segments(session_id)
+        self_id = await self._store.get_setting("self_person_id") or ""
+        owner = bool(self_id) and await self._store.get_person(self_id) is not None
 
-    async def _check_call(self, session_id, inp, candidate, line, options, prompt) -> tuple[rules.Record | None, str]:
-        self._check_calls += 1
-        self._checked.add(line)  # antes do await: a fala nunca vai duas vezes
-        start = self._clock()
-        try:
-            raw = await asyncio.wait_for(
-                self._llm.generate_json(prompt, system=ADVISOR_CHECK_SYSTEM, max_tokens=CHECK_MAX_TOKENS),
-                CHECK_BUDGET_S,
-            )
-            choice, code = rules.read_check(raw, len(options))
-        except TimeoutError:
-            self._fails += 1
-            choice, code = 0, "check:timeout"
-        except Exception:  # a mensagem pode repetir a fala ou o registro: só o código
-            self._fails += 1
-            choice, code = 0, "check:error"
-        else:
-            self._fails = 0
-            if not choice and code != "check:json":
-                self._refused |= {_ref(r) for r in options}  # recusado não volta nesta gravação
-        ms = int((self._clock() - start) * 1000)
-        log.info("advisor call session=%s kind=%s path=check outcome=%s ms=%d", session_id, candidate.kind, code, ms)
-        self._note(candidate.kind, code, inp.now_ms)
-        return (options[choice - 1] if choice else None), code
+        def mine(segment: TranscriptSegment) -> bool:
+            return segment.speaker_id == self_id if owner else segment.source == "mic"
 
-    def _open(self, found: list[rules.Candidate]) -> list[rules.Candidate]:
-        """recall e fact que ainda podem ir à checagem: fala nunca checada; sem registro recusado e sem conversa que
-        já tem RECALL_PER_SOURCE_MAX comentários nesta gravação."""
-        out = []
-        for c in found:
-            if c.kind in self._aside:
-                continue
-            if c.record is not None:
-                if c.key.split(":", 1)[1] in self._checked:
-                    continue
-                left = tuple(
-                    r for r in c.options or (c.record,)
-                    if _ref(r) not in self._refused and self._per_source.get(r.session_id, 0) < RECALL_PER_SOURCE_MAX
-                )
-                if not left:
-                    continue
-                c = replace(c, params={**c.params, "quote": rules._one_line(left[0].text)}, source=left[0].raw,
-                            record=left[0], options=left)
-            out.append(c)
-        return out
+        end = self._capture.planned_end
+        left = (end - self._wall()).total_seconds() / 60 if end is not None else None
+        return rules.RuleInput(
+            segments=segments,
+            now_ms=self._now_ms(segments),
+            mine=mine,
+            can_tell_user=not self._capture.state.mic_only or owner,
+            pending=self._pending,
+            minutes_left=left,
+            asked=asked,
+            names=[person.name for person in await self._store.list_people()],
+            lang=self._lang or "",
+        )
 
-    async def _checked_comment(
-        self, session_id: str, inp: rules.RuleInput, candidate: rules.Candidate, *, origin: str
-    ) -> AdvisorComment | None:
-        """recall e fact só com o "sim" da checagem; guarda o registro que o modelo escolheu, pelo insert guardado."""
-        record, _code = await self._check(session_id, inp, candidate)
-        if record is None:
-            return None
-        chosen = replace(candidate, params={**candidate.params, "quote": rules._one_line(record.text)},
-                         source=record.raw, record=record)
-        comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin=origin)
-        if comment is not None:
-            self._per_source[record.session_id] = self._per_source.get(record.session_id, 0) + 1
-        return comment
+    # ------------------------------------------------------------------ gatilhos
 
     async def _addressed(self, inp: rules.RuleInput) -> TranscriptSegment | None:
-        """2.7: a pergunta nova de outra pessoa para quem usa o app (nome, nome mal transcrito ou "você")."""
-        if not inp.can_tell_user or self._addressed_calls >= rules.ADDRESSED_CALLS_MAX:
-            return None  # no teto, a pergunta nova não segura a sugestão normal
+        """T1: a pergunta nova de outra pessoa para quem usa o app (nome, nome mal transcrito ou "você")."""
+        if not inp.can_tell_user:
+            return None
         self_id = await self._store.get_setting("self_person_id") or ""
         person = await self._store.get_person(self_id) if self_id else None
         tokens = rules.self_tokens(person.name) if person is not None else frozenset()
         others = [name for name in inp.names if person is None or task_key(name) != task_key(person.name)]
         segment = rules.addressed_to_user(inp.segments, inp.mine, tokens, inp.now_ms, others)
-        return segment if segment is not None and segment.id not in self._addressed_tried else None
+        if segment is None or segment.id in self._partner_tried or rules.small_talk(segment.text, inp.names):
+            return None
+        return segment
 
-    async def _suggest(
-        self, session_id: str, inp: rules.RuleInput, *, picked: bool = False,
-        addressed: TranscriptSegment | None = None,
-    ) -> tuple[rules.Suggestion | None, TranscriptSegment | None, str]:
-        """S3: a chamada da sugestão. Devolve a sugestão checada e o segmento base, ou None e o código; "" quando
-        não era hora (sem nota). Falha fechada; a mensagem de uma exceção nunca é lida. `addressed` (2.7): a
-        pergunta para quem usa o app, que fura os relógios da sugestão."""
-        segments = list(inp.segments)
-        words = sum(rules._word_count(s.text) for s in segments)
-        due = rules.suggest_due(
-            now_ms=inp.now_ms, words=words, calls=0, last_try_ms=self._suggest_tried_ms,
-            last_try_words=self._suggest_tried_words, last_shown_ms=self._suggest_shown_ms, picked=picked,
-            addressed=addressed is not None, addressed_calls=self._addressed_calls,
+    async def _triggers(self, inp: rules.RuleInput) -> list[rules.Trigger]:
+        """T1, T2, T3, T4 e T6 que valem agora, na ordem de prioridade (T5 é o botão)."""
+        found: list[rules.Trigger] = []
+        t1 = await self._addressed(inp)
+        if t1 is not None:
+            found.append(rules.Trigger("pergunta_para_voce", t1, t1.id))
+        recent = [
+            s for s in reversed(inp.segments)
+            if inp.now_ms - s.end_ms <= rules.RECENT_MS and s.id not in self._partner_tried
+        ]
+        t2 = next((s for s in recent if inp.can_tell_user and inp.mine(s) and rules.hesitation(s.text)), None)
+        if t2 is not None:
+            found.append(rules.Trigger("hesitacao", t2, t2.id))
+        t3 = next((s for s in recent if rules.checkable(s.text)), None)
+        if t3 is not None:
+            found.append(rules.Trigger("afirmacao", t3, t3.id))
+        t4 = next((q for q in rules._unanswered(inp, mine_too=False, wait_ms=rules.OPEN_WAIT_MS)
+                   if q.id not in self._partner_tried and not rules.small_talk(q.text, inp.names, group=True)), None)
+        if t4 is not None:
+            found.append(rules.Trigger("pergunta_aberta", t4, t4.id))
+        words = sum(rules._word_count(s.text) for s in inp.segments)
+        if inp.segments and inp.now_ms - self._sweep_ms >= SWEEP_EVERY_MS and words - self._sweep_words >= SWEEP_MIN_WORDS:
+            found.append(rules.Trigger("varredura", None, f"sweep:{inp.segments[-1].id}"))
+        return found
+
+    def _sweep_done(self, inp: rules.RuleInput) -> None:
+        self._sweep_ms = inp.now_ms
+        self._sweep_words = sum(rules._word_count(s.text) for s in inp.segments)
+
+    def _paced(self, trigger: rules.Trigger, inp: rules.RuleInput, history, kinds) -> frozenset[str]:
+        """Espécies que este gatilho ainda pode mostrar agora: ligadas, fora do teto e com vaga no ritmo. T1 só
+        respeita os 30 s desde o último comentário."""
+        possible = [k for k in rules.trigger_kinds(trigger.token) if k in kinds and k not in self._aside]
+        if trigger.token == "pergunta_para_voce":
+            return frozenset(possible) if rules.room(history, now_ms=inp.now_ms, burst=False) else frozenset()
+        return frozenset(
+            k for k in possible
+            if rules.pick([rules.Candidate(k, f"{k}:{trigger.key}", {})], history, kinds=kinds, now_ms=inp.now_ms,
+                          pace=self._learned.pace)
         )
-        if not due:
-            return None, None, ""
-        if addressed is None and self._suggest_calls >= rules.SUGGEST_CALLS_MAX:  # suggest_due com calls=0
-            if not self._suggest_capped:
-                self._suggest_capped = True
-                self._note("suggestion", "capped:suggest", inp.now_ms)
-            return None, None, "capped:suggest"
-        locale = self._ui_language()
-        if self._capture.asr_busy():
-            code = "skipped:asr_busy"
-        elif getattr(self._chat, "active", 0):
-            code = "skipped:chat_active"
-        elif rules.record_lang(None, self._lang) is None or rules._lang(locale) not in rules.MODEL_LANGS:
-            code = "skipped:lang"
-        elif self._fails >= FAILS_MAX:
-            code = "capped:fails"
-        else:
-            return await self._suggest_call(session_id, inp, segments, words, locale, addressed)
-        # Pulo (chat aberto, ASR atrasado) não gasta a pergunta: ela espera o próximo tique enquanto
-        # addressed_to_user a der por pendente (até 2 min, ou até a pessoa falar 8 palavras). Teste ao vivo 2.7.
-        self._note("suggestion", code, inp.now_ms)
-        return None, None, code
+
+    # ------------------------------------------------------------------ contexto
 
     async def _labels(self, window: list[TranscriptSegment], inp: rules.RuleInput) -> list[str]:
-        """Quem fala, para o prompt: [VOCÊ] ou [Pn] estável na gravação, nunca o nome (2.7)."""
+        """Quem fala, para o prompt: [VOCÊ] ou [Pn] estável na gravação, nunca o nome."""
         people = {person.id: person.name for person in await self._store.list_people()}
         self_name = people.get(await self._store.get_setting("self_person_id") or "", "")
         key = task_key(self_name) if self_name else "self"
@@ -518,72 +379,143 @@ class AdvisorService:
         return out
 
     async def _documents(
-        self, session_id: str, window: list[TranscriptSegment], inp: rules.RuleInput,
-        addressed: TranscriptSegment | None = None,
+        self, session_id: str, window: list[TranscriptSegment], inp: rules.RuleInput, ctx: _Context,
+        focus: TranscriptSegment | None,
     ) -> list[str]:
-        """Até SUGGEST_DOCS trechos (900 caracteres) dos documentos da gravação e dos chats focados nela, pelo assunto
-        da conversa; mascarados como a fala. Pergunta para quem usa o app: pelas palavras dela e dos últimos 2 minutos,
-        como o chat ao vivo (8 minutos diluíam a pergunta; teste ao vivo 2.7). Sem documento: vazio (o bloco some)."""
+        """Até PARTNER_DOCS trechos dos documentos da gravação e dos chats focados nela, pelo assunto: com gatilho,
+        pela fala dele e pelos últimos 2 minutos; sem, pela janela inteira. Mascarados como a fala; o nome do
+        documento não sai ([doc1])."""
         documents = list(await self._store.list_documents(session_id=session_id))
         for chat in await self._store.list_chats():
             if chat.focus_session_id == session_id:
                 documents += await self._store.list_documents(chat_id=chat.id)
         names = {item.id: item.name.rsplit(".", 1)[0] for item in documents}
         question = ""
-        if addressed is not None:
-            question = rules.untag(addressed.text)
-            window = [s for s in window if inp.now_ms - s.end_ms <= rules.ADDRESSED_LOOKBACK_MS]
+        if focus is not None:
+            question = rules.untag(focus.text)
+            window = [s for s in window if inp.now_ms - s.end_ms <= rules.RECENT_MS]
         out = []
-        for chunk in await talk_chunks(self._store, list(names), window, SUGGEST_DOCS, question):
+        for chunk in await talk_chunks(self._store, list(names), window, PARTNER_DOCS, question):
             if rules.sensitive(chunk.text):
                 continue
-            head = self._masks.value("doc", names[chunk.document_id])  # [doc1]: o nome do arquivo não sai
-            body = rules.mask_outbound(chunk.text[:SUGGEST_DOC_CHARS], inp.names, inp.lang, self._masks)
+            head = self._masks.value("doc", names[chunk.document_id])
+            body = rules.mask_outbound(chunk.text[:PARTNER_DOC_CHARS], inp.names, inp.lang, self._masks)
+            token = head.strip("[]")
+            ctx.docs.setdefault(token, (chunk.document_id, chunk.text))
+            ctx.labels[token] = names[chunk.document_id]
             out.append(f"{head}: {body}")
         return out
 
-    async def _suggest_call(self, session_id, inp, segments, words, locale, addressed=None):
-        window = [s for s in segments if inp.now_ms - s.end_ms <= SUGGEST_WINDOW_MS]
-        session = await self._store.get_session(session_id)
-        shown = [c.text for c in await self._store.list_advisor_comments(session_id) if c.kind == "suggestion"]
-        masked = [rules.mask_outbound(text, inp.names, inp.lang) for text in shown]
-        again = [text for text in masked if "[" not in text]  # nome que entrou no cadastro depois: fica fora
+    async def _meetings(self, session_id: str, query: str, inp: rules.RuleInput, ctx: _Context) -> list[str]:
+        """Até PARTNER_MEETINGS_MAX registros de outras reuniões: só tipo, data e texto mascarado. Título, pasta e
+        quem falou ficam no PC; o token [reuniaoN] volta ao registro pelo mapa local."""
+        if self._recall is None:
+            return []
+        try:
+            sources = await self._recall.load(exclude=session_id, learned=self._learned)
+            found = await self._recall.records_for(query, sources, names=inp.names)
+        except Exception as exc:
+            log.warning("advisor recall failed: %s", type(exc).__name__)
+            return []
+        found = [r for r in found if not self._learned.blocks(r) and not rules.sensitive(r.text)]
+        ranked = rules.rank_meetings(query, found, inp.names, df=sources.df, docs=sources.docs,
+                                     limit=PARTNER_MEETINGS_MAX)
+        out = []
+        for n, record in enumerate(ranked, start=1):
+            token = f"reuniao{n}"
+            date = record.started_at.astimezone().strftime("%d/%m/%Y")
+            text = rules._one_line(rules.mask_outbound(record.text, inp.names, inp.lang, self._masks),
+                                   PARTNER_MEETING_CHARS)
+            ctx.meetings[token] = record
+            ctx.labels[token] = date
+            out.append(f"[{token}] {date} {_TIPO.get(record.kind, 'fala')}: {text}")
+        return out
+
+    def _masked(self, texts, inp: rules.RuleInput, limit: int) -> list[str]:
+        kept = [rules.mask_outbound(text, inp.names, inp.lang, self._masks) for text in texts
+                if not rules.sensitive(text)]
+        return [text for text in kept if text][-limit:]
+
+    async def _context(
+        self, session_id: str, inp: rules.RuleInput, trigger: rules.Trigger, history
+    ) -> _Context | None:
+        """Monta a consulta. None: nada da conversa pode sair."""
+        window = [s for s in inp.segments if inp.now_ms - s.end_ms <= WINDOW_MS]
         labels = await self._labels(window, inp)  # antes dos documentos: registra quem é [VOCÊ]
-        documents = await self._documents(session_id, window, inp, addressed)
-        pending = next((i for i, s in enumerate(window) if addressed is not None and s.id == addressed.id), None)
-        prompt, sent = advisor_suggest_prompt(
-            window, title=session.title if session else "", shown=again, names=inp.names, locale=locale,
-            lang=inp.lang, masks=self._masks, labels=labels, now_ms=inp.now_ms,
-            documents=documents, pending=pending,
+        focus = trigger.segment
+        ctx = _Context(prompt="", recent=[])
+        documents = await self._documents(session_id, window, inp, ctx, focus)
+        last = " ".join(s.text for s in window if inp.now_ms - s.end_ms <= rules.RECENT_MS)
+        query = f"{rules.untag(focus.text)} {last}" if focus is not None else last
+        meetings = await self._meetings(session_id, query, inp, ctx)
+        shown = [c.text for c in history if c.kind in rules.PARTNER_KINDS][-PARTNER_SHOWN_MAX:]
+        instructions, _tone, _length = await stored_style(self._store)
+        prompt, sent = advisor_partner_prompt(
+            window, labels=labels, now_ms=inp.now_ms, trigger=trigger.token,
+            trigger_id=focus.id if focus is not None else None, names=inp.names, lang=inp.lang, masks=self._masks,
+            state=rules.render_state(self._state), documents=documents, meetings=meetings,
+            tasks=self._masked([t.text for t in self._pending], inp, PARTNER_TASKS_MAX),
+            shown=self._masked(shown, inp, PARTNER_SHOWN_MAX), instructions=instructions,
         )
         if not sent:
-            code = "gate:person"  # nada da janela pode sair
-        elif not await self._spend_day():
-            code = "capped:day"
-        else:
-            code = ""
+            return None
+        ctx.prompt = prompt
+        ctx.recent = [
+            text for i, text in sent
+            if inp.now_ms - window[i].end_ms <= rules.RECENT_MS and window[i].id != (focus.id if focus else None)
+        ]
+        return ctx
+
+    # ------------------------------------------------------------------ a consulta
+
+    async def _partner(
+        self, session_id: str, inp: rules.RuleInput, trigger: rules.Trigger, kinds: frozenset[str], history, *,
+        origin: str,
+    ) -> AdvisorComment | None:
+        """Uma consulta ao modelo (mais uma pesquisa, se ele pedir) para um gatilho. Pulo (`skipped:*`) não gasta a
+        fala; a partir do envio ela não volta, também com erro ou tempo esgotado."""
+        asked = trigger.token in ("pergunta_para_voce", "pedido")
+        code = ""
+        if self._capture.asr_busy():
+            code = "skipped:asr_busy"
+        elif getattr(self._chat, "active", 0):
+            code = "skipped:chat_active"
+        elif self._fails >= FAILS_MAX:
+            code = "capped:fails"
+        elif self._partner_calls >= PARTNER_CALLS_MAX:
+            code = "capped:partner"
         if code:
-            self._note("suggestion", code, inp.now_ms)
-            return None, None, code
-        _instructions, tone, _length = await stored_style(self._store)
-        tuning: dict[str, Any] = {"max_tokens": SUGGEST_MAX_TOKENS}
-        if addressed is not None:
-            self._addressed_calls += 1
-            self._addressed_tried.add(addressed.id)  # antes do await: a pergunta nunca custa duas chamadas
-            if getattr(self._llm, "is_cloud", False):  # só o roteador do app sabe o motor; teste e Ollama não
-                tuning = {"max_tokens": ADDRESSED_MAX_TOKENS, "reasoning": "low"}
-        else:
-            self._suggest_calls += 1
-        self._suggest_tried_ms, self._suggest_tried_words = inp.now_ms, words  # antes do await
+            self._note("partner", code, inp.now_ms)
+            return None
+        self._spend(trigger, inp)
+        if trigger.segment is not None and rules.sensitive(trigger.segment.text):
+            self._note("partner", "gate:person", inp.now_ms)
+            return None
+        ctx = await self._context(session_id, inp, trigger, history)
+        if ctx is None:
+            self._note("partner", "gate:person", inp.now_ms)
+            return None
+        if not await self._spend_day():
+            self._note("partner", "capped:day", inp.now_ms)
+            return None
+        locale = self._ui_language()
+        _instructions, tone, length = await stored_style(self._store)
+        tuning: dict[str, Any] = {"max_tokens": PARTNER_MAX_TOKENS}
+        if getattr(self._llm, "is_cloud", False):  # só o roteador do app sabe o motor; teste e Ollama não
+            tuning["reasoning"] = "low"
+        check = rules.PartnerCtx(
+            trigger=trigger.token, kinds=kinds, masks=self._masks, sources=ctx.labels, recent=ctx.recent,
+            shown=self._masked([c.text for c in history if c.kind in rules.PARTNER_KINDS], inp, PARTNER_SHOWN_MAX),
+            locale=locale, names=inp.names,
+        )
+        self._partner_calls += 1
         start = self._clock()
-        got = None
+        partner = None
         try:
             raw = await asyncio.wait_for(
-                self._llm.generate_json(prompt, system=advisor_suggest_system(locale, tone), **tuning),
-                SUGGEST_BUDGET_S,
+                self._llm.generate_json(ctx.prompt, system=advisor_partner_system(locale, tone, length), **tuning),
+                PARTNER_ASKED_BUDGET_S if asked else PARTNER_BUDGET_S,
             )
-            got, code = rules.read_suggestion(raw, [text for _, text in sent], shown[-3:], locale, inp.names,
-                                              masks=self._masks, excerpts=documents)
         except TimeoutError:
             self._fails += 1
             code = "timeout"
@@ -592,122 +524,122 @@ class AdvisorService:
             code = "error"
         else:
             self._fails = 0
-        code = code or "suggest:ok"
+            state = rules.read_state(raw, inp.names, inp.lang, self._masks)
+            if state is not None:
+                self._state = state
+            partner, code = rules.read_partner(raw, check)
+        url = None
+        if partner is not None and partner.action == "pesquisar":
+            spent = self._clock() - start
+            budget = max(1.0, PARTNER_WEB_TOTAL_S - spent) if trigger.token == "pedido" else advisor_web.WEB_BUDGET_S
+            partner, url, code = await self._search(session_id, inp, partner, check, tone, length, budget)
         ms = int((self._clock() - start) * 1000)
-        log.info("advisor call session=%s kind=suggestion path=suggest outcome=%s ms=%d", session_id, code, ms)
-        self._note("suggestion", code, inp.now_ms)
-        if got is None:
-            return None, None, code
-        if got.line < 0:  # base num trecho de documento: o segmento é a pergunta pendente ou a última linha
-            return got, addressed or window[sent[-1][0]], code
-        return got, window[sent[got.line][0]], code
-
-    async def _suggestion(
-        self, session_id: str, inp: rules.RuleInput, history, kinds, addressed: TranscriptSegment | None = None
-    ) -> AdvisorComment | None:
-        """S3 no tique: espaço e intervalo da espécie antes da chamada; depois dela, a releitura (suggest:stale) e o
-        insert com a chave do segmento base. Pergunta para quem usa o app: só os 30 s desde o último comentário;
-        o teto de 3 em 5 min não segura (teste ao vivo 2.7: a pergunta passava dos 2 min esperando a vaga)."""
-        if addressed is not None:
-            if not rules.room(history, now_ms=inp.now_ms, burst=False):
-                return None
-        else:
-            probe = rules.Candidate("suggestion", "suggestion:", {})
-            if rules.pick([probe], history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace) is None:
-                return None
-        got, base, _code = await self._suggest(session_id, inp, addressed=addressed)
-        if got is None or base is None:
-            return None
-        fresh = await self._store.list_segments(session_id)
-        state = self._capture.state
-        same = next((s for s in fresh if s.id == base.id), None)
-        known = {s.id for s in inp.segments}
-        later = " ".join(s.text for s in fresh if s.id not in known)  # falas que chegaram durante a chamada
-        if (
-            not state.recording or state.paused or state.session_id != session_id
-            or same is None or same.text != base.text
-            or (fresh and fresh[-1].end_ms - inp.now_ms > SUGGEST_STALE_MS)
-            or (later and rules._repeats(got.text, [later]))
-        ):
-            self._note("suggestion", "suggest:stale", inp.now_ms)
-            return None
-        candidate = rules.Candidate("suggestion", f"suggestion:{base.id}", {}, base.start_ms)
-        comment = await self._store_comment(session_id, candidate, at_ms=inp.now_ms, origin="rule",
-                                            answer=(got.text, None))
-        if comment is None:
-            self._note("suggestion", "suggest:repeat", inp.now_ms)  # outra sugestão já usou este segmento base
-            return None
-        self._suggest_shown_ms = inp.now_ms
-        self._note("suggestion", "shown", inp.now_ms)
+        comment = None
+        if partner is not None:
+            comment = await self._store_partner(session_id, inp, trigger, partner, ctx, url, origin=origin)
+            code = "shown" if comment is not None else "partner:stored"
+        log.info("advisor call session=%s kind=partner trigger=%s outcome=%s ms=%d", session_id, trigger.token, code,
+                 ms)
+        self._note("partner", code, inp.now_ms)
         return comment
 
-    def _forget(self, candidate: rules.Candidate) -> None:
-        """Insert recusado: a fonte mudou ou saiu. A fala volta a ser buscada no próximo tique."""
-        segment_id = candidate.key.split(":", 1)[1]
-        self._records.pop(segment_id, None)
-        self._looked.discard(segment_id)
+    def _spend(self, trigger: rules.Trigger, inp: rules.RuleInput) -> None:
+        """Antes do await: a fala (ou a varredura) nunca custa duas consultas."""
+        if trigger.token == "varredura":
+            self._sweep_done(inp)
+        elif trigger.segment is not None:
+            self._partner_tried.add(trigger.segment.id)
 
-    async def _input(self, session_id: str, *, asked: bool, outside_path: str | None = None) -> rules.RuleInput:
-        segments = await self._store.list_segments(session_id)
-        self_id = await self._store.get_setting("self_person_id") or ""
-        owner = bool(self_id) and await self._store.get_person(self_id) is not None
+    async def _search(
+        self, session_id: str, inp: rules.RuleInput, partner: rules.Partner, check: rules.PartnerCtx, tone: str,
+        length: str, budget: float,
+    ) -> tuple[rules.Partner | None, str | None, str]:
+        """O modelo pediu um fato público de fora. Sai só a pergunta reescrita, se passar no portão de saída e não
+        tiver token de máscara; a resposta passa pelos mesmos portões do texto. Sem pesquisa ligada: silêncio."""
+        if self._web is None or await self._store.get_setting("advisor_web") != "1":
+            return None, None, "partner:silent"
+        locale = self._ui_language()
+        ask, _why = rules.outbound_question_why(partner.query, lang=locale, names=inp.names)
+        if ask is None or re.search(r"\[[^\[\]]*\]", partner.query):
+            return None, None, "web:gate"
+        today = self._wall().astimezone().date().isoformat()
+        usage = advisor_web.spend(await self._store.get_setting("advisor_web_usage"), today=today,
+                                  session_id=session_id, fact=False)
+        if usage is None:
+            return None, None, ("capped:web_session" if self._web_calls >= advisor_web.WEB_SESSION_MAX
+                                else "capped:web_day")
+        if not await self._spend_day():
+            return None, None, "capped:day"
+        await self._store.set_setting("advisor_web_usage", usage)  # contado antes do await
+        self._web_calls += 1
+        try:
+            body = advisor_web.build_request(ask, model=self._web.model, **advisor_style(locale, tone, length))
+            payload = await asyncio.wait_for(self._web.responses(body), budget)
+        except TimeoutError:
+            self._fails += 1
+            return None, None, "web:timeout"
+        except Exception:  # a mensagem pode ter a pergunta: só o código
+            self._fails += 1
+            return None, None, "web:error"
+        got, why = advisor_web.read_answer_why(payload, locale=locale, names=inp.names)
+        if got is None:
+            return None, None, f"web:{why}"
+        masked = rules.mask_outbound(got.text, inp.names, inp.lang, self._masks)
+        code = rules.partner_text_code(masked, "responder", check, sourced=True)
+        if not code and partner.kind not in check.kinds:
+            code = "partner:off"
+        if code:
+            return None, None, code
+        return rules.Partner(partner.action, partner.kind, got.text), got.url, ""
 
-        def mine(segment: TranscriptSegment) -> bool:
-            return segment.speaker_id == self_id if owner else segment.source == "mic"
-
-        end = self._capture.planned_end
-        left = (end - self._wall()).total_seconds() / 60 if end is not None else None
-        return rules.RuleInput(
-            segments=segments,
-            now_ms=self._now_ms(segments),
-            mine=mine,
-            can_tell_user=not self._capture.state.mic_only or owner,
-            pending=self._pending,
-            minutes_left=left,
-            asked=asked,
-            names=[person.name for person in await self._store.list_people()],
-            lang=self._lang or "",
-            outside_path=outside_path,
+    async def _store_partner(
+        self, session_id: str, inp: rules.RuleInput, trigger: rules.Trigger, partner: rules.Partner, ctx: _Context,
+        url: str | None, *, origin: str,
+    ) -> AdvisorComment | None:
+        """Fonte principal: reuniaoN > docN > endereço da web > conversa (sem fonte)."""
+        meeting = next((ctx.meetings[t] for t in partner.sources if t in ctx.meetings), None)
+        doc = next((ctx.docs[t] for t in partner.sources if t in ctx.docs), None)
+        source: dict[str, Any] = {}
+        source_text = None
+        if meeting is not None:
+            source = {"source_kind": meeting.kind, "source_session_id": meeting.session_id,
+                      "source_id": meeting.source_id, "source_ms": meeting.ms, "quote": rules._one_line(meeting.text)}
+            source_text = meeting.raw
+        elif doc is not None:
+            source = {"source_kind": "document", "source_session_id": session_id, "source_id": doc[0],
+                      "quote": rules._one_line(doc[1], 200)}
+            source_text = doc[1]
+        elif url:
+            source = {"source_kind": "web", "source_url": url}
+        key = trigger.key if trigger.token in ("pedido", "varredura") else f"{partner.kind}:{trigger.key}"
+        comment = AdvisorComment(
+            id=new_id(), session_id=session_id, at_ms=inp.now_ms, kind=partner.kind,
+            text=partner.text[:rules.TEXT_MAX], dedupe_key=key, origin=origin, created_at=self._wall(),
+            seek_ms=trigger.segment.start_ms if trigger.segment is not None else None, worded=True, **source,
         )
+        return await self._insert(comment, source_text)
+
+    # ------------------------------------------------------------------ gravar e publicar
+
+    async def _insert(self, comment: AdvisorComment, source_text: str | None) -> AdvisorComment | None:
+        """Grava pelo insert guardado e relê pela leitura que junta a origem. None quando nada foi gravado (chave
+        usada, fonte mudou ou saiu) ou quando a origem foi para a lixeira entre o insert e a leitura."""
+        if not await self._store.add_advisor_comment(comment, source_text=source_text):
+            return None
+        log.info("advisor comment session=%s kind=%s origin=%s", comment.session_id, comment.kind, comment.origin)
+        rows = await self._store.list_advisor_comments(comment.session_id)
+        return next((row for row in rows if row.id == comment.id), None)
 
     async def _store_comment(
-        self,
-        session_id: str,
-        candidate: rules.Candidate,
-        *,
-        at_ms: int,
-        origin: str,
-        answer: tuple[str, str | None] | None = None,
+        self, session_id: str, candidate: rules.Candidate, *, at_ms: int, origin: str
     ) -> AdvisorComment | None:
-        """Grava pelo insert guardado e relê pela leitura que junta a origem (título e data de hoje). None quando
-        nada foi gravado ou quando a origem foi para a lixeira entre o insert e a leitura (sem evento).
-        `answer`: a resposta de fora (texto e endereço da web ou None), gravada como veio, sem modelo de texto."""
-        record = candidate.record
-        url = answer[1] if answer else None
+        """Aviso fixo (tarefa, tempo, tempo de fala): texto do modelo de frase, sem modelo de linguagem."""
         comment = AdvisorComment(
-            id=new_id(),
-            session_id=session_id,
-            at_ms=at_ms,
-            kind=candidate.kind,
-            text=answer[0] if answer else rules.render(candidate, self._ui_language()),
-            dedupe_key=candidate.key,
-            origin=origin,
-            created_at=self._wall(),
-            seek_ms=candidate.seek_ms,
-            worded=candidate.kind == "suggestion",
-            source_kind=record.kind if record else ("web" if url else None),
-            source_session_id=record.session_id if record else None,
-            source_id=record.source_id if record else None,
-            source_ms=record.ms if record else None,
-            source_url=url,
-            quote=str(candidate.params.get("quote")) if record else None,
+            id=new_id(), session_id=session_id, at_ms=at_ms, kind=candidate.kind,
+            text=rules.render(candidate, self._ui_language()), dedupe_key=candidate.key, origin=origin,
+            created_at=self._wall(), seek_ms=candidate.seek_ms,
         )
-        if not await self._store.add_advisor_comment(comment, source_text=candidate.source):
-            if record is not None:
-                self._forget(candidate)
-            return None  # outro tique ganhou a chave, ou a fonte mudou ou saiu
-        log.info("advisor comment session=%s kind=%s origin=%s", session_id, comment.kind, origin)
-        return next((row for row in await self._store.list_advisor_comments(session_id) if row.id == comment.id), None)
+        return await self._insert(comment, candidate.source)
 
     async def tick(self) -> AdvisorComment | None:
         comment = await self._tick()
@@ -715,10 +647,10 @@ class AdvisorService:
         return comment
 
     async def _tick(self) -> AdvisorComment | None:
+        session_id = self._live_session()
         mode = await advisor_mode(self._store)
         if mode not in ("auto", "quiet") or await self.available() != "ok":
             return None
-        session_id = self._live_session()
         if session_id is None or not await self._enter(session_id):
             return None
         if self._capture.asr_busy() or self._busy:
@@ -727,30 +659,14 @@ class AdvisorService:
         try:
             await self._read_feedback()
             kinds = await advisor_kinds(self._store)
-            path = await self._outside_path() if "outside" in kinds else None
-            inp = await self._input(session_id, asked=False, outside_path=path)
-            inp = await self._lookup(session_id, inp, kinds)
+            inp = await self._input(session_id, asked=False)
             history = await self._store.list_advisor_history(session_id)
-            found = [c for c in rules.candidates(inp) if not (c.kind == "outside" and c.key in self._tried)]
-            found = self._open(found)
-            if path and "outside" not in self._aside and not any(c.kind == "outside" for c in found):
-                self._outside_gate(inp)
-            addressed = await self._addressed(inp) if "suggestion" in kinds else None
-            # A pergunta para quem usa o app vira "Diga:", nunca o aviso fixo "ficou sem resposta".
-            asked = {f"question:{key}" for key in self._addressed_tried | ({addressed.id} if addressed else set())}
-            found = [c for c in found if c.key not in asked]
-            chosen = rules.pick(found, history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace)
+            chosen = rules.pick(rules.candidates(inp), history, kinds=kinds, now_ms=inp.now_ms,
+                                pace=self._learned.pace)
             comment = None
-            if "suggestion" in kinds and (addressed is not None or chosen is None):
-                tried = self._suggest_tried_ms
-                comment = await self._suggestion(session_id, inp, history, kinds, addressed=addressed)
-                if comment is not None or self._suggest_tried_ms != tried:
-                    chosen = None  # uma chamada de modelo por tique
-            if chosen is not None and chosen.kind == "outside":
-                comment = await self._outside(session_id, chosen, inp, found, history, kinds)
-            elif chosen is not None and chosen.record is not None:
-                comment = await self._checked_comment(session_id, inp, chosen, origin="rule")
-            elif chosen is not None:
+            if chosen is None or chosen.kind != "time":
+                comment = await self._partner_tick(session_id, inp, kinds, history)
+            if comment is None and chosen is not None:
                 comment = await self._store_comment(session_id, chosen, at_ms=inp.now_ms, origin="rule")
             if comment is not None:
                 await self._publish(comment, silent=mode == "quiet")
@@ -758,9 +674,22 @@ class AdvisorService:
         finally:
             self._busy = False
 
+    async def _partner_tick(self, session_id: str, inp: rules.RuleInput, kinds, history) -> AdvisorComment | None:
+        """O primeiro gatilho com vaga no ritmo vira uma consulta; no máximo uma por tique. Gatilho sem vaga espera o
+        próximo tique enquanto está na janela dele; a varredura sem vaga é descartada."""
+        if not any(k in kinds and k not in self._aside for k in rules.PARTNER_KINDS):
+            return None
+        for trigger in await self._triggers(inp):
+            paced = self._paced(trigger, inp, history, kinds)
+            if paced:
+                return await self._partner(session_id, inp, trigger, paced, history, origin="rule")
+            if trigger.token == "varredura":
+                self._sweep_done(inp)
+        return None
+
     async def check_now(self) -> list[AdvisorComment]:
-        """Pedido da pessoa ("O que vale notar agora?"): até três. Nunca a resposta de fora nem a sugestão; recall e
-        fact passam pela checagem do modelo, dentro dos mesmos tetos."""
+        """Pedido da pessoa ("Ponto de apoio"): no máximo um comentário do parceiro, sem ritmo e dentro dos tetos, e
+        os avisos de tarefa e tempo."""
         out = await self._check_now()
         await self.publish_status()
         return out
@@ -769,147 +698,36 @@ class AdvisorService:
         if await self.available() != "ok":
             return []
         session_id = self._live_session()
-        if session_id is None or not await self._enter(session_id) or self._busy:
+        if session_id is None or not await self._enter(session_id):
             return []
+        waited = 0.0
+        while self._busy and waited < CHECK_NOW_WAIT_S:  # um tique rodando: espera, nunca um vazio falso
+            await asyncio.sleep(0.05)
+            waited += 0.05
         self._busy = True
         try:
             await self._read_feedback()
-            # A resposta de fora é só do tique automático.
-            kinds = [kind for kind in await advisor_kinds(self._store) if kind != "outside"]
-            if self._capture.asr_busy():  # transcrição atrasada: só o que não depende da fala recente
-                kinds = [kind for kind in kinds if kind in ("task", "time")]
-            inp = await self._lookup(session_id, await self._input(session_id, asked=True), kinds)
+            kinds = await advisor_kinds(self._store)
+            inp = await self._input(session_id, asked=True)
             history = await self._store.list_advisor_history(session_id)
             out = []
-            for candidate in rules.pick_asked(self._open(rules.candidates(inp)), history, kinds=kinds):
-                if candidate.record is not None:
-                    comment = await self._checked_comment(session_id, inp, candidate, origin="asked")
-                else:
-                    comment = await self._store_comment(session_id, candidate, at_ms=inp.now_ms, origin="asked")
+            partner_kinds = frozenset(k for k in rules.PARTNER_KINDS if k in kinds and k not in self._aside)
+            if partner_kinds:
+                n = 1 + sum(c.dedupe_key.startswith("asked:") for c in history)
+                trigger = rules.Trigger("pedido", None, f"asked:{n}")
+                comment = await self._partner(session_id, inp, trigger, partner_kinds, history, origin="asked")
+                if comment is not None:
+                    await self._publish(comment, silent=True)
+                    out.append(comment)
+            rule_kinds = [kind for kind in kinds if kind in ("task", "time")]
+            for candidate in rules.pick_asked(rules.candidates(inp), history, kinds=rule_kinds):
+                comment = await self._store_comment(session_id, candidate, at_ms=inp.now_ms, origin="asked")
                 if comment is not None:
                     await self._publish(comment, silent=True)
                     out.append(comment)
             return out
         finally:
             self._busy = False
-
-    # ------------------------------------------------------------------ S5: resposta de fora
-
-    async def _outside_path(self) -> str | None:
-        if self._llm is None:
-            return None
-        key = (await self._store.get_setting("asr_api_key") or "").strip()
-        accepted = await self._store.get_setting("openai_disclaimer_accepted") == "1"
-        return rules.outside_path(
-            provider=getattr(self._llm, "provider", "neste_pc"),  # o roteador já normaliza
-            cloud_ok=bool(key) and accepted,
-            web_on=self._web is not None and await self._store.get_setting("advisor_web") == "1",
-            heavy=self._heavy(),
-            ui_lang=self._ui_language(),
-        )
-
-    async def _outside(
-        self, session_id: str, chosen: rules.Candidate, inp: rules.RuleInput, found, history, kinds
-    ) -> AdvisorComment | None:
-        """Os seis passos da spec: portões, chamada, checagem de saída, a regra de novo, gravar ou o modelo fixo."""
-        path = inp.outside_path or ""
-        start = self._clock()
-        answer, outcome = await self._call(session_id, chosen.ask or "", path, inp.names, key=chosen.key)
-        comment = None
-        if answer is not None:
-            fresh = await self._input(session_id, asked=False, outside_path=inp.outside_path)
-            if any(c.kind == "outside" and c.key == chosen.key for c in rules.candidates(fresh)):
-                comment = await self._store_comment(
-                    session_id, chosen, at_ms=inp.now_ms, origin="rule", answer=answer
-                )
-            else:
-                outcome = "stale"  # alguém respondeu enquanto o modelo escrevia
-        ms = int((self._clock() - start) * 1000)
-        log.info("advisor call session=%s kind=outside path=%s outcome=%s ms=%d", session_id, path, outcome, ms)
-        self._note("outside", outcome, inp.now_ms)
-        if answer is not None or outcome.startswith("skipped:"):
-            return comment  # skipped: a pergunta espera o próximo tique, sem o modelo fixo no lugar
-        line = chosen.key.split(":", 1)[1]  # outside:<id> -> question:<id>, a mesma fala
-        fallback = next((c for c in found if c.kind == "question" and c.key == f"question:{line}"), None)
-        if fallback and rules.pick([fallback], history, kinds=kinds, now_ms=inp.now_ms, pace=self._learned.pace):
-            return await self._store_comment(session_id, fallback, at_ms=inp.now_ms, origin="rule")
-        return None
-
-    def _outside_gate(self, inp: rules.RuleInput) -> None:
-        """A pergunta sem resposta que o portão de saída segurou: só o código vai para o status (nada sai)."""
-        if not inp.can_tell_user:
-            return
-        q = next(iter(rules._unanswered(inp, mine_too=True, wait_ms=rules.OUTSIDE_WAIT_MS,
-                                        answer_ms=rules.OUTSIDE_ANSWER_WINDOW_MS)), None)
-        if q is None:
-            return
-        _ask, code = rules.outbound_question_why(q.text, lang=q.language or inp.lang, names=inp.names)
-        if code:
-            self._note("outside", code, inp.now_ms)
-
-    async def _call(
-        self, session_id: str, ask: str, path: str, names, *, key: str
-    ) -> tuple[tuple[str, str | None] | None, str]:
-        """Uma chamada, ou nenhuma. Devolve (resposta, resultado para o log). A pergunta só é gasta (`_tried`) por um
-        pedido que saiu de fato (2.6.1 S5.4): `skipped:*` e `capped:*` deixam tentar de novo."""
-        if self._capture.asr_busy():
-            return None, "skipped:asr_busy"
-        if getattr(self._chat, "active", 0):
-            return None, "skipped:chat_active"
-        if self._calls >= MODEL_CALLS_MAX:
-            return None, "capped:calls"
-        if self._fails >= FAILS_MAX:
-            return None, "capped:fails"
-        if path == "local" and self._local_off:
-            return None, "skipped:local"
-        locale = self._ui_language()
-        instructions, tone, length = await stored_style(self._store)
-        style = advisor_style(locale, tone, length)
-        web_usage = None
-        if path == "web":
-            today = self._wall().astimezone().date().isoformat()
-            web_usage = advisor_web.spend(
-                await self._store.get_setting("advisor_web_usage"), today=today, session_id=session_id, fact=False
-            )
-            if web_usage is None:
-                return None, "capped:web_session" if self._web_calls >= advisor_web.WEB_SESSION_MAX else "capped:web_day"
-        if not await self._spend_day():  # teto do dia, contado antes do await
-            return None, "capped:day"
-        if web_usage is not None:
-            await self._store.set_setting("advisor_web_usage", web_usage)  # contado antes do await
-            self._web_calls += 1
-        cold = path == "local" and not self._local_used
-        self._local_used = self._local_used or path == "local"
-        self._calls += 1
-        self._tried.add(key)  # uma pergunta nunca custa duas chamadas
-        try:
-            if path == "web":
-                body = advisor_web.build_request(ask, model=self._web.model, **style)
-                payload = await asyncio.wait_for(self._web.responses(body), advisor_web.WEB_BUDGET_S)
-                got, why = advisor_web.read_answer_why(payload, locale=locale, names=names)
-                answer = (got.text, got.url) if got else None
-            else:
-                raw = await asyncio.wait_for(
-                    self._llm.generate_json(
-                        advisor_outside_prompt(ask, instructions=instructions),
-                        system=ADVISOR_OUTSIDE_SYSTEM.format(**style),
-                        max_tokens=OUTSIDE_MAX_TOKENS,
-                    ),
-                    OUTSIDE_COLD_BUDGET_S if cold else OUTSIDE_BUDGET_S,
-                )
-                text, why = rules.safe_answer_why(raw, locale=locale, names=names)
-                answer = (text, None) if text else None
-        except TimeoutError:
-            self._fails += 1
-            self._local_off = self._local_off or cold
-            return None, "timeout"
-        except Exception:  # a mensagem pode ter a pergunta: o log fica só com o resultado
-            self._fails += 1
-            return None, "error"
-        if answer is None:
-            return None, f"filtered:{why}"  # só o código, nunca o texto
-        self._fails = 0
-        return answer, "shown"
 
     async def _publish(self, comment: AdvisorComment, *, silent: bool) -> None:
         await self._bus.publish(

@@ -1,4 +1,4 @@
-"""Conselheiro S5, portão de saída (spec docs/specs/advisor.md: C60, C61 a). Puro, sem modelo, sem rede."""
+"""Conselheiro, portão de saída da pergunta à pesquisa e máscara. Puro, sem modelo, sem rede."""
 
 from __future__ import annotations
 
@@ -61,90 +61,15 @@ def test_a36_inside_has_no_prefix_rule() -> None:
     assert "_same" not in body
 
 
-# ------------------------------------------------------------------------- advisor 2.6.1 S5.5 (A-39)
-
-Q = "Qual o limite de requisições por minuto da API pública?"
-
-
-def _seg(i, text, start_s, end_s, cluster):
-    from app.domain.models import TranscriptSegment
-
-    return TranscriptSegment(id=f"s{i}", session_id="S", start_ms=int(start_s * 1000), end_ms=int(end_s * 1000),
-                             text=text, speaker_cluster=cluster, source="loopback")
-
-
-def _kinds_at(segments, now_s, *, path="cloud") -> list[str]:
-    inp = rules.RuleInput(segments=segments, now_ms=int(now_s * 1000), mine=lambda s: False, can_tell_user=True,
-                          pending=(), minutes_left=None, lang="pt", outside_path=path)
-    return [c.kind for c in rules.candidates(inp)]
-
-
-def test_a39_outside_wait_and_answer_rule() -> None:
-    asked = [_seg(0, Q, 0, 5, "v1")]
-    assert "outside" not in _kinds_at(asked, 5 + 14)
-    assert "outside" in _kinds_at(asked, 5 + 15)
-    later = [
-        ("Não sei, vou ver isso depois.", True),
-        ("O limite é 100 por minuto.", False),  # número
-        ("Acho que o limite muda com o plano.", False),  # palavra em comum
-        ("Vamos falar agora do evento de fim de ano com o time todo.", True),  # 10 palavras sem relação
-    ]
-    for text, stays in later:
-        segs = asked + [_seg(1, text, 8, 11, "v2")]
-        assert ("outside" in _kinds_at(segs, 5 + 15)) is stays, text
-    late = asked + [_seg(1, "O limite é 100 por minuto.", 5 + 21, 5 + 24, "v2")]
-    assert "outside" in _kinds_at(late, 5 + 30)  # começou 21 s depois: não conta
-
-
-def test_a39_question_template_keeps_its_rule() -> None:
-    asked = [_seg(0, Q, 0, 5, "v1")]
-    assert "question" not in _kinds_at(asked, 5 + 39, path=None)
-    assert "question" in _kinds_at(asked, 5 + 40, path=None)
-    answered = asked + [_seg(1, "Não sei, vou ver isso depois.", 8, 11, "v2")]
-    assert "question" not in _kinds_at(answered, 5 + 40, path=None)
-
-
-# ------------------------------------------------------------------------- C61 (a)
-
-PATHS = [
-    # ui_lang, provider, cloud_ok, web_on, heavy, esperado
-    ("de", "openai", True, True, False, None),
-    ("pt", "openai", False, True, False, None),
-    ("pt", "openai", True, True, False, "web"),
-    ("pt", "openai", True, False, False, "cloud"),
-    ("pt", "neste_pc", False, False, False, "local"),
-    ("pt", "neste_pc", True, True, True, None),
-    # extras do C61 (a)
-    ("en", "openai", True, True, True, "web"),
-    ("es", "openai", True, False, True, "cloud"),
-    ("pt-BR", "neste_pc", True, True, False, "local"),
-]
-
-
-@pytest.mark.parametrize("ui_lang,provider,cloud_ok,web_on,heavy,want", PATHS)
-def test_c61_outside_path(ui_lang, provider, cloud_ok, web_on, heavy, want) -> None:
-    got = rules.outside_path(provider=provider, cloud_ok=cloud_ok, web_on=web_on, heavy=heavy, ui_lang=ui_lang)
-    assert got == want
-
-
-def test_c61_local_answer_switch(monkeypatch) -> None:
-    monkeypatch.setattr(rules, "LOCAL_ANSWER", False)
-    assert rules.outside_path(provider="neste_pc", cloud_ok=True, web_on=False, heavy=False, ui_lang="pt") is None
-    assert rules.outside_path(provider="openai", cloud_ok=True, web_on=False, heavy=False, ui_lang="pt") == "cloud"
-
-
-# Teste ao vivo de 2026-12-04 (OpenAI): "**digladiar**:" saiu "digladiar :" na tela.
 def test_clean_plain_joins_punctuation() -> None:
     raw = 'A forma correta é **digladiar**: de corpo e alma subirem ao ringue para "digladiar".'
     assert rules.clean_plain(raw, locale="pt", names=()) == (
         "A forma correta é digladiar: de corpo e alma subirem ao ringue para digladiar."
     )
-    answer = json.dumps({"geral": True, "sei": True, "resposta": raw})
-    assert " :" not in rules.safe_answer(answer, locale="pt", names=())
     assert rules.clean_plain("Oui, **voilà** : c'est ça.", locale="fr", names=()) == "Oui, voilà : c'est ça."
 
 
-# ------------------------------------------------------------------------- advisor 2.7: máscara com índice
+# ------------------------------------------------------------------------- máscara com índice
 
 
 def test_mask_reversible_roundtrip() -> None:
@@ -158,46 +83,11 @@ def test_mask_reversible_roundtrip() -> None:
     assert again == "O seguro R$ [valor2] continua com a [P1]."  # mesmo valor, mesmo token
     assert masks.unmask("Diga: o frete de R$ [valor1] fica com [P1].") == "Diga: o frete de R$ 8.500 fica com Marina Prado."
     assert "Marina" not in out and "8.500" not in out and "12345678" not in out
-    # Sem `masks`: os tokens de antes (checagem de relevância e o que já estava gravado).
+    # Sem `masks`: os tokens sem índice.
     assert rules.mask_outbound(line, ["Marina Prado"], "pt") .startswith("A [nome] [nome] disse")
 
 
-def test_unknown_bracket_still_dropped() -> None:
-    masks = rules.Masks()
-    rules.mask_outbound("O frete custa R$ 8.500 e o lote sai na sexta.", [], "pt", masks)
-    window = ["O frete custa R$ [valor1] e o lote sai na sexta."]
-
-    def say(text: str) -> tuple:
-        raw = json.dumps({"tipo": "sugestao", "categoria": "resposta", "texto": text,
-                          "base": "o lote sai na sexta"})
-        return rules.read_suggestion(raw, window, [], "pt", [], masks=masks)
-
-    got, code = say("Diga: o frete de R$ [valor1] já está fechado e o lote sai na sexta.")
-    assert code == "" and got.text == "Diga: o frete de R$ 8.500 já está fechado e o lote sai na sexta."
-    assert say("Diga: confirme com [nome] o frete de R$ [valor1] desta semana.") == (None, "suggest:clean")
-    assert say("Diga: o frete de R$ [valor7] já está fechado e o lote sai.") == (None, "suggest:clean")
-
-
-def test_speaker_labels_voce_and_pn_never_names() -> None:
-    from app.application.prompts import advisor_suggest_prompt
-    from app.domain.models import TranscriptSegment
-
-    masks = rules.Masks()
-    masks.people["raul tessa"] = 0
-    window = [TranscriptSegment(id=f"s{i}", session_id="S", start_ms=i * 10_000, end_ms=i * 10_000 + 5000,
-                                text=text, source="loopback") for i, text in enumerate(
-        ["Carla Mota abriu a pauta do projeto.", "Raul, você consegue mandar a planilha?"])]
-    labels = [masks.person("carla mota", "Carla Mota"), "[VOCÊ]"]
-    prompt, _sent = advisor_suggest_prompt(window, title="Pauta", shown=[], names=["Carla Mota", "Raul Tessa"],
-                                           locale="pt", masks=masks, labels=labels, now_ms=20_000, pending=1)
-    conversa = prompt.split("<conversa>\n")[1].split("\n</conversa>")[0].splitlines()
-    assert conversa == ["[-0:20] [P1]: [P1] abriu a pauta do projeto.",
-                        "[-0:10] [VOCÊ]: [VOCÊ], você consegue mandar a planilha?"]
-    assert "Carla" not in prompt and "Raul" not in prompt and "Tessa" not in prompt
-    assert prompt.split("<pendente_para_voce>\n")[1].startswith("[-0:10] [VOCÊ]: ")
-
-
-# ------------------------------------------------------------------------- advisor 2.7, correções da validação
+# ------------------------------------------------------------------------- colchetes escritos e nomes parecidos
 
 
 def test_bracketed_money_and_numbers_still_masked() -> None:
@@ -236,44 +126,66 @@ def test_word_shared_by_two_people_never_unmasks_to_the_wrong_one() -> None:
     assert rules.mask_outbound("O Prado confirma.", ["Raul Tessa", "Raul Prado"], "pt", masks) == "O [P1] confirma."
 
 
-def test_person_token_only_as_the_listener() -> None:
-    masks = rules.Masks()
-    window = [rules.mask_outbound("Marina Prado: o lote sai na sexta e o frete já foi fechado.", ["Marina Prado"],
-                                  "pt", masks)]
-
-    def say(text: str) -> tuple:
-        raw = json.dumps({"tipo": "sugestao", "categoria": "resposta", "texto": text, "base": "o lote sai na sexta"})
-        return rules.read_suggestion(raw, window, [], "pt", ["Marina Prado"], masks=masks)
-
-    got, code = say("Diga: [P1], o lote sai na sexta e o frete já foi fechado.")
-    assert code == "" and got.text.startswith("Diga: Marina Prado, o lote")
-    got, code = say("Pergunte: o lote sai mesmo na sexta, [P1]?")
-    assert code == "" and got.text.endswith("Marina Prado?")
-    assert say("Diga: o atraso do lote foi do [P1], que não fechou o frete.") == (None, "suggest:clean")
-
-
-def test_digit_of_a_person_token_is_not_a_number() -> None:
-    masks = rules.Masks()
-    masks.person("voice:v1", "Voz 1")
-    masks.person("voice:v2", "Voz 2")  # [P2] só como rótulo de quem fala, fora do texto
-    window = ["o lote sai na sexta e o frete já foi fechado."]
-    raw = json.dumps({"tipo": "sugestao", "categoria": "resposta", "texto": "Diga: [P2], o lote sai na sexta.",
-                      "base": "o lote sai na sexta"})
-    got, code = rules.read_suggestion(raw, window, [], "pt", [], masks=masks)
-    assert code == "" and got.text == "Diga: Voz 2, o lote sai na sexta."
-
-
-def test_group_order_rule_is_portuguese_only() -> None:
-    window = ["stream the review to the whole team before Friday please."]
-    raw = json.dumps({"tipo": "sugestao", "categoria": "proximo_passo", "texto": "Streamline the review before "
-                      "Friday with the whole team.", "base": "the review to the whole team"})
-    got, code = rules.read_suggestion(raw, window, [], "en", [])
-    assert code == "" and got is not None
-    assert rules.group_order("Definam o responsável pelo lote.")
-
-
 def test_calls_user_known_wide_matches() -> None:
     """Risco aceito (spec advisor-2.7): o nome contido numa palavra maior também chama ("Contessa" por "Tessa",
     "Raulino" por "Raul"). Se mudar, mude de propósito."""
     tokens = rules.self_tokens("Raul Tessa")
     assert rules._calls_user("contessa", tokens) and rules._calls_user("raulino", tokens)
+
+
+# ------------------------------------------------------------------------- tokens no texto do parceiro
+
+
+def _partner(masks: rules.Masks, text: str, action: str = "responder", fontes=("conversa",), names=()) -> tuple:
+    ctx = rules.PartnerCtx(trigger="pedido", kinds=frozenset(rules.PARTNER_KINDS), masks=masks, names=names)
+    return rules.read_partner(json.dumps({"acao": action, "texto": text, "fontes": list(fontes)}), ctx)
+
+
+def test_unknown_bracket_still_dropped() -> None:
+    masks = rules.Masks()
+    rules.mask_outbound("O frete custa R$ 8.500 e o lote sai na sexta.", [], "pt", masks)
+    got, code = _partner(masks, "O frete de R$ [valor1] já está fechado e o lote sai na sexta.")
+    assert code == "" and got.text == "O frete de R$ 8.500 já está fechado e o lote sai na sexta."
+    assert _partner(masks, "Confirme com [nome] o frete de R$ [valor1] desta semana.")[1] == "partner:token"
+    assert _partner(masks, "O frete de R$ [valor7] já está fechado e o lote sai.")[1] == "partner:token"
+
+
+def test_speaker_labels_voce_and_pn_never_names() -> None:
+    from app.application.prompts import advisor_partner_prompt
+    from app.domain.models import TranscriptSegment
+
+    masks = rules.Masks()
+    masks.people["raul tessa"] = 0
+    window = [TranscriptSegment(id=f"s{i}", session_id="S", start_ms=i * 10_000, end_ms=i * 10_000 + 5000,
+                                text=text, source="loopback") for i, text in enumerate(
+        ["Carla Mota abriu a pauta do projeto.", "Raul, você consegue mandar a planilha?"])]
+    labels = [masks.person("carla mota", "Carla Mota"), "[VOCÊ]"]
+    prompt, _sent = advisor_partner_prompt(window, labels=labels, now_ms=20_000, trigger="pergunta_para_voce",
+                                           trigger_id="s1", names=["Carla Mota", "Raul Tessa"], masks=masks)
+    conversa = prompt.split("<conversa>\n")[1].split("\n</conversa>")[0].splitlines()
+    assert conversa == ["[-0:20] [P1]: [P1] abriu a pauta do projeto.",
+                        ">> [-0:10] [VOCÊ]: [VOCÊ], você consegue mandar a planilha?"]
+    assert "Carla" not in prompt and "Raul" not in prompt and "Tessa" not in prompt
+    assert prompt.split("<gatilho>\n")[1].startswith("pergunta_para_voce\n>> [-0:10] [VOCÊ]: ")
+
+
+def test_person_token_as_listener_only_in_an_answer() -> None:
+    masks = rules.Masks()
+    rules.mask_outbound("Marina Prado: o lote sai na sexta e o frete já foi fechado.", ["Marina Prado"], "pt", masks)
+    got, code = _partner(masks, "[P1], o lote sai na sexta e o frete já foi fechado.")
+    assert code == "" and got.text.startswith("Marina Prado, o lote")
+    ctx_docs = ("doc1",)
+    masks.value("doc", "Contrato")
+    for action in ("corrigir", "alertar"):
+        assert _partner(masks, "O prazo registrado do lote com [P1] é sexta.", action, ctx_docs)[1] in (
+            "partner:person", "partner:source")
+
+
+def test_token_in_an_answer_needs_a_source() -> None:
+    masks = rules.Masks()
+    masks.person("voice:v1", "Voz 1")
+    masks.person("voice:v2", "Voz 2")
+    got, code = _partner(masks, "[P2], o lote sai na sexta-feira.")
+    assert code == "" and got.text == "Voz 2, o lote sai na sexta-feira."
+    assert _partner(masks, "[P2], o lote sai na sexta-feira.", fontes=())[1] == "partner:source"
+    assert _partner(masks, "O lote sai na sexta-feira com certeza.", fontes=())[1] == ""

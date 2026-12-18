@@ -13,9 +13,10 @@ import aiosqlite
 from app.core.secrets import DPAPI_PREFIX, SECRET_SETTING_KEYS, protect_setting, unprotect_setting
 from app.core.textclean import clean_text
 from app.domain.models import (
-    ADVISOR_KINDS,
+    ADVISOR_DOC_QUOTE_MAX,
     ADVISOR_ORIGINS,
     ADVISOR_SOURCE_KINDS,
+    ADVISOR_STORED_KINDS,
     ADVISOR_TEXT_MAX,
     AdvisorComment,
     ChatImage,
@@ -976,6 +977,7 @@ class SqliteStore:
                 "DELETE FROM document_chunks WHERE document_id IN (SELECT id FROM documents WHERE chat_id = ?)",
                 (chat_id,),
             )
+            await db.execute(_FORGET_DOCUMENT_QUOTES + "(SELECT id FROM documents WHERE chat_id = ?)", (chat_id,))
             await db.execute("DELETE FROM documents WHERE chat_id = ?", (chat_id,))
             await db.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
             await db.commit()
@@ -1111,19 +1113,24 @@ class SqliteStore:
 
     async def add_advisor_comment(self, comment: AdvisorComment, *, source_text: str | None = None) -> bool:
         """True quando gravou; False quando a chave já existe na sessão. Erros com texto fixo (sem fala)."""
-        if comment.kind not in ADVISOR_KINDS:
+        if comment.kind not in ADVISOR_STORED_KINDS:
             raise ValueError("advisor kind")
         if comment.origin not in ADVISOR_ORIGINS:
             raise ValueError("advisor origin")
+        document = comment.source_kind == "document"
         if comment.source_kind is not None and (
             comment.source_kind not in ADVISOR_SOURCE_KINDS
             or (comment.source_kind == "web" and not comment.source_url)
-            or (comment.source_kind != "web" and (not comment.source_session_id or source_text is None))
+            # Documento é sempre desta gravação: fica na exportação e sai com ela.
+            or (document and (comment.source_session_id != comment.session_id or not comment.source_id))
+            or (comment.source_kind not in ("web", "document")
+                and (not comment.source_session_id or source_text is None))
         ):
             raise ValueError("advisor source")
         # Cópia segue a fonte, no mesmo SQL do insert; source_text nunca vai para coluna. Sem source_kind:
         # `task` e `question` só entram se a tarefa (ainda aberta) ou a fala tem hoje o mesmo texto lido. Com
-        # fonte de registro (S4): a conversa de origem existe fora da lixeira e o texto lido é o de hoje.
+        # fonte de registro: a conversa de origem existe fora da lixeira e o texto lido é o de hoje. Com
+        # documento: ele existe e é desta gravação ou de um chat focado nela (sem comparar texto).
         async with aiosqlite.connect(self._path) as db:
             cur = await db.execute(
                 """
@@ -1134,6 +1141,10 @@ class SqliteStore:
                        :source_kind, :source_session_id, :source_id, :source_ms, :source_url, :quote
                 WHERE CASE
                     WHEN :source_kind = 'web' THEN 1
+                    WHEN :source_kind = 'document' THEN
+                        EXISTS (SELECT 1 FROM documents WHERE id = :source_id
+                                AND (session_id = :source_session_id
+                                     OR chat_id IN (SELECT id FROM chats WHERE focus_session_id = :source_session_id)))
                     WHEN :source_kind IS NOT NULL THEN
                         EXISTS (SELECT 1 FROM sessions WHERE id = :source_session_id AND deleted_at IS NULL)
                         AND CASE :source_kind
@@ -1157,7 +1168,8 @@ class SqliteStore:
                     "key": comment.dedupe_key, "origin": comment.origin, "worded": 1 if comment.worded else 0,
                     "created_at": _dump_dt(comment.created_at), "source_kind": comment.source_kind,
                     "source_session_id": comment.source_session_id, "source_id": comment.source_id,
-                    "source_ms": comment.source_ms, "source_url": comment.source_url, "quote": comment.quote,
+                    "source_ms": comment.source_ms, "source_url": comment.source_url,
+                    "quote": comment.quote[:ADVISOR_DOC_QUOTE_MAX] if document and comment.quote else comment.quote,
                     "source_text": source_text,
                 },
             )
@@ -1165,14 +1177,18 @@ class SqliteStore:
             return cur.rowcount > 0
 
     async def list_advisor_comments(self, session_id: str) -> list[AdvisorComment]:
-        """Leitura de saída (tela, hello, exportação, evento): junta título e início da conversa de origem e
-        esconde o comentário cuja origem está na lixeira (volta quando ela é restaurada)."""
+        """Leitura de saída (tela, hello, exportação, evento): junta título e início da conversa de origem (ou o
+        nome do documento, sem data; documento apagado: título nulo) e esconde o comentário cuja origem está na
+        lixeira (volta quando ela é restaurada)."""
         async with aiosqlite.connect(self._path) as db:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(
                 """
-                SELECT c.*, src.title AS source_title, src.started_at AS source_started_at
+                SELECT c.*,
+                       CASE WHEN c.source_kind = 'document' THEN doc.name ELSE src.title END AS source_title,
+                       CASE WHEN c.source_kind = 'document' THEN NULL ELSE src.started_at END AS source_started_at
                 FROM advisor_comments c LEFT JOIN sessions src ON src.id = c.source_session_id
+                LEFT JOIN documents doc ON c.source_kind = 'document' AND doc.id = c.source_id
                 WHERE c.session_id = ?
                   AND (c.source_session_id IS NULL OR (src.id IS NOT NULL AND src.deleted_at IS NULL))
                 ORDER BY c.at_ms ASC, c.created_at ASC
@@ -1591,6 +1607,7 @@ class SqliteStore:
     async def delete_document(self, document_id: str) -> bool:
         async with aiosqlite.connect(self._path) as db:
             await db.execute("DELETE FROM document_chunks WHERE document_id = ?", (document_id,))
+            await db.execute(_FORGET_DOCUMENT_QUOTES + "(?)", (document_id,))
             cur = await db.execute("DELETE FROM documents WHERE id = ?", (document_id,))
             await db.commit()
             return cur.rowcount > 0
@@ -1827,6 +1844,9 @@ class SqliteStore:
                 (session_id, fingerprint, payload_json, _dump_dt(created_at)),
             )
             await db.commit()
+
+# Documento apagado: o comentário que o cita fica (a tela mostra a fonte como removida), sem o trecho copiado.
+_FORGET_DOCUMENT_QUOTES = "UPDATE advisor_comments SET quote = NULL WHERE source_kind = 'document' AND source_id IN "
 
 # Comentário "task" cuja tarefa não existe mais. ponytail: varre todas as linhas kind = 'task' (dezenas);
 # índice em dedupe_key se um perfil mostrar.

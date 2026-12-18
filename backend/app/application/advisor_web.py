@@ -1,8 +1,9 @@
-"""Pesquisa na internet do Conselheiro (spec docs/specs/advisor.md, S5, "Web path"). Puro: sem I/O.
+"""Pesquisa na internet do Conselheiro. Puro: sem I/O.
 
-Só com o motor OpenAI e a chave "Pesquisar na internet" ligada. O pedido leva só a pergunta que passou no portão de
-saída; a resposta vira uma linha de texto simples, e um endereço só aparece quando está no resultado da ferramenta
-e o modelo o citou. Páginas lidas são texto de terceiros: dado, nunca instrução.
+Só com o motor OpenAI e a chave "Pesquisar na internet" ligada, quando o parceiro pede um fato público de fora. O
+pedido leva só a pergunta reescrita que passou no portão de saída; a resposta vira uma linha de texto simples, e
+um endereço só aparece quando está no resultado da ferramenta e o modelo o citou. Páginas lidas são texto de
+terceiros: dado, nunca instrução.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from app.application.prompts import ADVISOR_WEB_SYSTEM
 WEB_BUDGET_S = 20.0
 WEB_SESSION_MAX = 5
 WEB_DAY_MAX = 20
-ADVISOR_DAY_CALLS_MAX = 150  # advisor 2.6.1 S4: toda chamada de modelo do Conselheiro, por dia local
+ADVISOR_DAY_CALLS_MAX = 400  # toda chamada de modelo do Conselheiro (parceiro e pesquisa), por dia local
 FACT_WEB_CALLS_MAX = 2  # S5c (verificar afirmação) está segurada; o teto já vale em spend
 WEB_MAX_TOKENS = 300
 WEB_REQUEST_SEARCHES_MAX = 3

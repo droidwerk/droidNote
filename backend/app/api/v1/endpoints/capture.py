@@ -116,7 +116,8 @@ async def dismiss_idle_alert(request: Request) -> CaptureStateOut:
 
 @router.post("/advisor/check", response_model=AdvisorCheckOut)
 async def advisor_check(request: Request) -> AdvisorCheckOut | JSONResponse:
-    """"O que vale notar agora?". Erro com texto fixo, log só com o tipo. 409 diz o motivo (backend.md B2.5)."""
+    """"Ponto de apoio": os cartões que o Conselheiro tem agora. Erro com texto fixo, log só com o tipo. 409 diz o
+    motivo."""
     container = get_container(request.app)
     available = await container.advisor.available() if container.advisor is not None else "needs_openai"
     reason = (

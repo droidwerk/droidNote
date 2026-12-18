@@ -9,7 +9,7 @@ import { KindLabel } from "./KindLabel";
 
 /** Comentário novo, em dois lugares. Nunca pega o foco e nunca pergunta nada ao modelo.
  *  `live`: estado `new` da barra da gravação; tipo, texto inteiro, origem e uma ação principal (`commentActions`).
- *  Sem Sim/Não (D11) e sem "Dispensar": a barra recolhe pelo próprio botão.
+ *  Sem Sim/Não e sem "Dispensar": a barra recolhe pelo próprio botão.
  *  `capsule`: o texto abre a lista; trecho de outra reunião vira o aviso fixo. */
 export function AdvisorBalloon({
   comment,

@@ -39,3 +39,17 @@ test("todo id de WHATS_NEW tem texto whatsNew.items nos 7 catálogos", () => {
     for (const id of ids) assert.match(items, new RegExp(`\\n      ${id}: `), `${lang} sem whatsNew.items.${id}`);
   }
 });
+
+test("2.8: o aviso do que vai para a OpenAI vem primeiro, nos 7 catálogos", async () => {
+  const three = ["advisorData", "advisorPartner", "advisorSupport"];
+  // A versão dos arquivos sobe na release; até lá o app ainda é 2.7.0 e a chave 2.8.0 já espera.
+  assert.ok(["2.7.0", "2.8.0"].includes(versionOf("../../../package.json")));
+  assert.deepEqual(newsBetween("2.7.0", "2.8.0"), three);
+  assert.deepEqual(newsBetween("2.6.3", "2.8.0"), three);
+  assert.deepEqual(WHATS_NEW["2.8"], three);
+  for (const lang of ["pt", "en", "es", "de", "fr", "it", "ru"]) {
+    const items = (await import(`../i18n/catalogs/${lang}.ts`))[lang].whatsNew.items;
+    for (const id of three) assert.ok(items[id]?.length > 0, `${lang} ${id}`);
+    assert.match(items.advisorData, /OpenAI/, lang);
+  }
+});

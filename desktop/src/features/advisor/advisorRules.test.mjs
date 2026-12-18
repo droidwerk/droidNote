@@ -27,11 +27,14 @@ import {
   mergeComments,
   modeFrom,
   noticeKey,
-  outsideNote,
+  otherMeeting,
   refusedAsk,
   settingsTabFrom,
   shownMode,
   sourceLabel,
+  sourceLine,
+  sourceTitle,
+  inCapsule,
   leadParagraphs,
   sourceLink,
   statusFrom,
@@ -176,6 +179,13 @@ const recall = {
 };
 const plain = { ...recall, id: "q1", kind: "question", text: "Uma pergunta ficou sem resposta.", source: null };
 const web = { ...recall, id: "w1", kind: "outside", text: "Resposta", source: { kind: "web", url: "https://learn.example.com/a" } };
+const doc = {
+  ...recall,
+  id: "d1",
+  kind: "answer",
+  text: "O prazo de entrega é 20/01.",
+  source: { kind: "document", session_id: "b", title: "Proposta comercial.pdf", started_at: null, ms: null, url: null },
+};
 
 test("C61 (e) sourceLabel: título com a data fica sozinho", () => {
   assert.equal(sourceLabel("Reunião 27/11/2026 14:00", "27/11/2026"), "Reunião 27/11/2026 14:00");
@@ -190,6 +200,35 @@ test("C61 (e) capsuleText: outra reunião vira o aviso fixo, também curta", () 
   assert.equal(capsuleText(plain, t), plain.text);
   assert.equal(capsuleText(web, t), "Resposta", "fonte da web mostra o texto");
   assert.equal(capsuleText({ ...plain, source: undefined }, t), plain.text);
+  // Ponto de apoio e balão na bolha: "Confira este dado" só com o nome do tipo; documento desta gravação mostra o texto.
+  assert.equal(capsuleText({ ...plain, kind: "correct", text: "O contrato diz 15%." }, t), "advisor.kind_correct");
+  assert.equal(capsuleText({ ...recall, kind: "remind" }, t), "advisor.capsuleOther");
+  assert.equal(capsuleText({ ...recall, kind: "answer" }, t), "advisor.capsuleOther");
+  assert.equal(capsuleText(doc, t), doc.text);
+});
+
+test("2.8 fonte documento: nome, ou Fonte removida; nunca abre reunião", () => {
+  const day = () => "27/11/2026";
+  const tt = (key, vars) => (vars ? `${key} ${JSON.stringify(vars)}` : key);
+  assert.equal(sourceTitle(doc.source, day), "Proposta comercial.pdf");
+  assert.equal(sourceTitle({ ...doc.source, title: null }, day), null);
+  assert.equal(sourceLine(doc.source, "answer", tt, day), 'advisor.fromDocument {"name":"Proposta comercial.pdf"}');
+  assert.equal(sourceLine({ ...doc.source, title: null }, "remind", tt, day), "advisor.sourceGone");
+  assert.equal(sourceLine(recall.source, "remind", tt, day), 'advisor.fromMeeting {"title":"Kickoff\u00a0·\u00a027/11/2026"}');
+  assert.equal(sourceLine(recall.source, "task", tt, day), 'advisor.fromRecord {"title":"Kickoff\u00a0·\u00a027/11/2026"}');
+  assert.equal(sourceLine(recall.source, "correct", tt, day), 'advisor.fromRecord {"title":"Kickoff\u00a0·\u00a027/11/2026"}');
+  assert.equal(sourceLine(null, "answer", tt, day), null);
+  assert.equal(sourceLine(web.source, "answer", tt, day), null, "a web tem a própria linha");
+  assert.equal(otherMeeting(doc.source), false);
+  assert.equal(otherMeeting(recall.source), true);
+  assert.deepEqual(commentActions(doc, "main"), { primary: "goTo", more: ["delete"] });
+  assert.deepEqual(commentActions({ ...doc, seek_ms: null }, "main"), { primary: null, more: ["delete"] });
+  assert.equal(commentFrom(doc).source.kind, "document");
+  for (const lang of LANGS) {
+    assert.ok(at(CATALOGS[lang], "advisor.fromDocument").includes("{name}"), lang);
+    assert.ok(at(CATALOGS[lang], "advisor.sourceGone").length > 0, lang);
+  }
+  assert.equal(CATALOGS.pt.advisor.sourceGone, "Fonte removida");
 });
 
 test("S4 commentFrom guarda a fonte e descarta forma estranha", () => {
@@ -201,15 +240,27 @@ test("S4 commentFrom guarda a fonte e descarta forma estranha", () => {
   assert.equal(commentFrom({ ...recall, source: { kind: 3 } }).source, null);
 });
 
-test("C34 oito tipos: sugestão ligada por padrão, depois da pergunta", () => {
-  assert.deepEqual(ADVISOR_KINDS, ["task", "time", "question", "suggestion", "talk_time", "recall", "fact", "outside"]);
-  assert.deepEqual(DEFAULT_KINDS, ["task", "time", "question", "suggestion", "recall", "fact", "outside"]);
+// Tipos antigos: só em comentários guardados (lista, leitor, exportação), nunca nas Preferências.
+const OLD_KINDS = ["question", "recall", "fact", "outside", "suggestion"];
+
+test("2.8 sete tipos na ordem das Preferências; tempo de fala desligado; antigos fora da lista", () => {
+  assert.deepEqual(ADVISOR_KINDS, ["answer", "remind", "correct", "alert", "task", "time", "talk_time"]);
+  assert.deepEqual(DEFAULT_KINDS, ["answer", "remind", "correct", "alert", "task", "time"]);
+  for (const kind of OLD_KINDS) assert.ok(!ADVISOR_KINDS.includes(kind), kind);
+  for (const lang of LANGS) {
+    for (const kind of [...ADVISOR_KINDS, ...OLD_KINDS]) assert.ok(at(CATALOGS[lang], `advisor.kind_${kind}`)?.length > 0, `${lang} ${kind}`);
+    for (const kind of ADVISOR_KINDS) assert.ok(at(CATALOGS[lang], `advisor.kindHelp_${kind}`)?.length > 0, `${lang} help ${kind}`);
+  }
+  assert.deepEqual(
+    ["answer", "remind", "correct", "alert"].map((k) => CATALOGS.pt.advisor[`kind_${k}`]),
+    ["Resposta para você", "Você pode precisar disto", "Confira este dado", "Ponto de atenção"],
+  );
 });
 
 const TOKENS = ["--ok", "--accent-text", "--warn", "--text-soft", "--info", "--danger"];
 
-test("F-42 kindMeta: ícone e token para os 8 tipos; desconhecido = pergunta neutra", () => {
-  for (const kind of ADVISOR_KINDS) {
+test("F-42 kindMeta: ícone e token para os 12 tipos; desconhecido = pergunta neutra", () => {
+  for (const kind of [...ADVISOR_KINDS, ...OLD_KINDS]) {
     const meta = kindMeta(kind);
     assert.ok(meta.icon, kind);
     assert.ok(TOKENS.includes(meta.color), kind);
@@ -223,7 +274,7 @@ test("F-42 kindMeta: ícone e token para os 8 tipos; desconhecido = pergunta neu
 
 test("F-42 kindMeta: o ícone existe em Icon.tsx", () => {
   const icons = readFileSync(new URL("../../shared/ui/Icon.tsx", import.meta.url), "utf8");
-  for (const kind of ADVISOR_KINDS) assert.match(icons, new RegExp(`\\n  ${kindMeta(kind).icon}: `), kind);
+  for (const kind of [...ADVISOR_KINDS, ...OLD_KINDS]) assert.match(icons, new RegExp(`\\n  ${kindMeta(kind).icon}: `), kind);
 });
 
 const SPACING = /^(0|auto|2px|18px|var\(--s-[1-6]\))$/;
@@ -258,7 +309,7 @@ test("F-36 availableFrom: os quatro códigos passam; o resto vale needs_openai",
 });
 
 const status = (over = {}) => ({ available: "ok", web: "on", last: null, counts: {}, caps: {}, ...over });
-const lastCode = (code) => status({ last: { kind: "outside", code, at_ms: 767000 } });
+const lastCode = (code) => status({ last: { kind: "partner", code, at_ms: 767000 } });
 
 test("F-38 whyLine: um código por linha da tabela; fora dela, nada", () => {
   const table = {
@@ -274,29 +325,34 @@ test("F-38 whyLine: um código por linha da tabela; fora dela, nada", () => {
     "suggest:ungrounded": "refused", stale: "stale", "suggest:stale": "stale",
     "check:different": "otherSubject", "check:generic": "otherSubject", "check:not_useful": "otherSubject", "check:none": "otherSubject",
     "check:person": "person", "gate:person": "person", "suggest:silence": "noSuggestion", "suggest:repeat": "repeat",
+    "partner:json": "refused", "partner:action": "refused", "partner:silent": "noSuggestion", "partner:non_answer": "refused",
+    "partner:short": "refused", "partner:clean": "refused", "partner:risky": "refused", "partner:sensitive": "person",
+    "partner:token": "refused", "partner:source": "refused", "partner:repeat": "repeat", "partner:person": "refused",
+    "partner:off": "kindOff", "web:gate": "webGate", "capped:partner": "capMeeting",
   };
   for (const [code, key] of Object.entries(table)) {
-    assert.deepEqual(whyLine(lastCode(code), "auto", ["outside"]), { key: `advisor.why.${key}`, atMs: 767000 }, code);
+    assert.deepEqual(whyLine(lastCode(code), "auto", ["answer"]), { key: `advisor.why.${key}`, atMs: 767000 }, code);
     assert.equal(typeof at(CATALOGS.pt, `advisor.why.${key}`), "string", key);
   }
   for (const code of ["shown", "check:ok", "gate:generic", "gate:no_match", "novo:codigo", "Pergunta sobre o contrato do cliente", "toString"]) {
-    assert.equal(whyLine(lastCode(code), "auto", ["outside"]), null, code);
+    assert.equal(whyLine(lastCode(code), "auto", ["answer"]), null, code);
   }
   const webOff = { key: "advisor.why.webOff", atMs: null };
-  assert.deepEqual(whyLine(status({ web: "off" }), "auto", ["outside"]), webOff);
-  assert.deepEqual(whyLine(status({ web: "off" }), "quiet", ["outside"]), webOff);
-  assert.equal(whyLine(status({ web: "off" }), "ask", ["outside"]), null);
+  assert.deepEqual(whyLine(status({ web: "off" }), "auto", ["answer"]), webOff);
+  assert.deepEqual(whyLine(status({ web: "off" }), "quiet", ["answer"]), webOff);
+  assert.equal(whyLine(status({ web: "off" }), "ask", ["answer"]), null);
   assert.equal(whyLine(status({ web: "off" }), "auto", ["question"]), null);
-  assert.deepEqual(whyLine(status({ web: "off", last: { kind: "outside", code: "shown", at_ms: 1 } }), "auto", ["outside"]), webOff);
+  assert.deepEqual(whyLine(status({ web: "off", last: { kind: "partner", code: "shown", at_ms: 1 } }), "auto", ["answer"]), webOff);
+  assert.equal(whyLine(status({ web: "off" }), "auto", ["outside"]), null, "o tipo antigo não liga a linha");
 });
 
 test("F-39 statusFrom: só as chaves de S5.6, só códigos e números", () => {
   const raw = {
     available: "ok",
     web: "on",
-    last: { kind: "outside", code: "gate:name", at_ms: 5, question: "Qual o prazo do contrato?" },
-    counts: { check: 2, suggest: 1, day: 9, person: 3, note: "texto" },
-    caps: { check: 40, web_day: 20, extra: 1 },
+    last: { kind: "partner", code: "partner:source", at_ms: 5, question: "Qual o prazo do contrato?" },
+    counts: { partner: 2, check: 1, suggest: 1, day: 9, person: 3, note: "texto" },
+    caps: { partner: 120, check: 40, web_day: 20, extra: 1 },
     title: "Reunião com cliente",
     answer: "texto da resposta",
   };
@@ -304,12 +360,13 @@ test("F-39 statusFrom: só as chaves de S5.6, só códigos e números", () => {
   assert.deepEqual(out, {
     available: "ok",
     web: "on",
-    last: { kind: "outside", code: "gate:name", at_ms: 5 },
-    counts: { check: 2, suggest: 1, day: 9 },
-    caps: { check: 40, web_day: 20 },
+    last: { kind: "partner", code: "partner:source", at_ms: 5 },
+    counts: { partner: 2, day: 9 },
+    caps: { partner: 120, web_day: 20 },
   });
   const json = JSON.stringify(out);
-  for (const leak of ["contrato", "cliente", "texto", "person", "extra"]) assert.ok(!json.includes(leak), leak);
+  for (const leak of ["contrato", "cliente", "texto", "person", "extra", "check", "suggest"]) assert.ok(!json.includes(leak), leak);
+  assert.equal(statusFrom({ last: { kind: "outside", code: "gate:name", at_ms: 1 } }).last, null, "tipo antigo fora");
   assert.deepEqual(statusFrom(undefined), { available: "needs_openai", web: "off", last: null, counts: {}, caps: {} });
   assert.equal(statusFrom({ last: { kind: "x", code: "c", at_ms: 1 } }).last, null);
   assert.equal(statusFrom({ last: { kind: "recall", code: 5, at_ms: 1 } }).last, null);
@@ -326,20 +383,17 @@ test("F-27 withRelevant: muda só a linha do id", () => {
   assert.equal(withRelevant(list, "x", true), list);
 });
 
-test("F-69 capsuleComments: sem sugestão, na mesma ordem", () => {
-  const list = [c("a", 1), c("s", 2, { kind: "suggestion" }), c("b", 3, { kind: "recall" })];
-  assert.deepEqual(capsuleComments(list).map((x) => x.id), ["a", "b"]);
-  const plainList = [c("a", 1), c("b", 2)];
+test("2.8 capsuleComments: resposta, lembrete, conferir, tarefa e tempo; na mesma ordem", () => {
+  const kinds = ["answer", "alert", "remind", "talk_time", "correct", "suggestion", "task", "recall", "time", "outside", "question", "fact"];
+  const list = kinds.map((kind, i) => c(kind, i, { kind }));
+  assert.deepEqual(capsuleComments(list).map((x) => x.id), ["answer", "remind", "correct", "task", "time"]);
+  const plainList = [c("a", 1, { kind: "answer" }), c("b", 2, { kind: "task" })];
   assert.equal(capsuleComments(plainList), plainList);
-});
-
-test("C61 (a) outsideNote: só as três linhas da OpenAI (língua, pesquisa, modelo)", () => {
-  assert.equal(outsideNote({ web: false, lang: "de" }), "advisor.outsideLang");
-  assert.equal(outsideNote({ web: true, lang: "de" }), "advisor.outsideLang");
-  assert.equal(outsideNote({ web: true, lang: "pt" }), "advisor.outsideWeb");
-  assert.equal(outsideNote({ web: false, lang: "pt" }), "advisor.outsideCloud");
-  assert.equal(outsideNote({ web: false, lang: "en" }), "advisor.outsideCloud");
-  assert.equal(outsideNote({ web: true, lang: "es" }), "advisor.outsideWeb");
+  for (const kind of ["alert", "talk_time", ...OLD_KINDS]) assert.equal(inCapsule(kind), false, kind);
+  // Na bolha, "Confira este dado" não abre a fonte da web.
+  const correctWeb = { ...web, kind: "correct" };
+  assert.deepEqual(commentActions(correctWeb, "capsule"), { primary: null, more: [] });
+  assert.deepEqual(commentActions(correctWeb, "main"), { primary: "sourceWeb", more: ["delete"] });
 });
 
 test("F-3 commentActions: no máximo uma ação principal; o resto em Mais", () => {
@@ -404,7 +458,7 @@ test("polish 2: apagar a última linha devolve null (foco no pai), senão a vizi
   assert.equal(focusAfterDelete(["a", "b"], "x"), null);
 });
 
-// 2.6.1, catálogos (frontend.md F8, F9; legal L-1 a L-10, Rodada 2). Carregados no topo do arquivo.
+// Textos dos catálogos, carregados no topo do arquivo.
 // Fonte do texto pt: frontend.md F6, F8, F9 (caractere por caractere).
 const PT = {
   "advisor.kind_suggestion": "Sugestão para esta conversa",
@@ -451,8 +505,8 @@ const PT = {
   "advisor.why.stale": "A conversa já tinha seguido adiante. Nada foi mostrado.",
   "advisor.why.otherSubject": "Havia registros de outras reuniões, mas não eram do mesmo assunto.",
   "advisor.why.person": "Não comentou: a fala ou o registro tinha assunto pessoal ou sensível.",
-  "advisor.why.noSuggestion": "Leu a conversa e não viu nada que valesse uma sugestão.",
-  "advisor.why.repeat": "A sugestão seria repetida. Nada foi mostrado.",
+  "advisor.why.noSuggestion": "Leu a conversa e não viu nada que valesse um comentário.",
+  "advisor.why.repeat": "O comentário seria repetido. Nada foi mostrado.",
   "advisor.why.webOff": "Pesquisa na internet desligada.",
   "advisor.forget": "Esquecer o que o Conselheiro aprendeu",
   "advisor.forgetHint": "Apaga as respostas Sim e Não deste computador. Os comentários continuam nas reuniões.",
@@ -462,24 +516,22 @@ const PT = {
   "advisor.forgetConfirm": "Esquecer",
   "advisor.forgetDone": "Pronto. As respostas Sim e Não foram apagadas deste computador.",
   "advisor.modeHint_auto":
-    "Mostra o comentário novo na barra do Conselheiro, embaixo da tela da gravação, e na bolha. Se o DroidNote estiver atrás de outra janela, minimize para ver na bolha. Se você estiver compartilhando a tela, os outros podem ver o comentário. Sugestões para esta conversa aparecem só na janela principal.",
+    "Mostra o comentário novo na barra do Conselheiro, embaixo da tela da gravação, e na bolha. Se o DroidNote estiver atrás de outra janela, minimize para ver na bolha. Se você estiver compartilhando a tela, os outros podem ver o comentário. “Ponto de atenção” aparece só na janela principal; na bolha, “Confira este dado” aparece sem o texto.",
   "advisor.balloonLabel": "Tempo do comentário novo na tela",
-  "advisor.outsideCloud":
-    "A resposta vem do modelo da OpenAI, sem pesquisa na internet. Suas instruções do Conselheiro vão junto com a pergunta.",
   "consent.advisorCloud":
-    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, trechos do texto desta conversa e de reuniões anteriores são enviados à OpenAI, fora do Brasil, durante a reunião.",
+    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com nomes e valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras.",
   "consent.advisorCloudWeb":
-    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, trechos do texto desta conversa e de reuniões anteriores são enviados à OpenAI, fora do Brasil, durante a reunião. Perguntas feitas na conversa podem ser pesquisadas na internet.",
+    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com nomes e valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras. Só fatos públicos, como lei ou norma, podem ser pesquisados na internet.",
   "advisor.lead":
-    "Comentários curtos sobre a conversa, durante a gravação. Ele lembra o que já foi tratado em outras reuniões, quando o assunto é o mesmo, mostra de onde veio e sugere o que fazer a partir da conversa. Funciona com o motor OpenAI: durante a reunião, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes, e até 4 trechos dos documentos desta gravação, escolhidos pelo assunto, o título da reunião, até 3 sugestões que ele já mostrou nesta reunião e algumas linhas de reuniões anteriores, também das gravadas com modelos locais. Nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome que não está no cadastro pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
+    "Comentários curtos durante a gravação, só quando há algo útil. Quando alguém pergunta algo a você, ele mostra uma resposta pronta; traz o dado que você esqueceu, de documentos e reuniões anteriores; e aponta um número, data ou valor que não bate com uma fonte escrita, sempre com a fonte. Funciona com o motor OpenAI: durante a reunião, em cada consulta, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes, um resumo curto desta reunião, que fica só na memória durante a gravação, até 4 trechos dos documentos desta gravação, até 6 trechos de reuniões anteriores, também das gravadas com modelos locais, com o tipo do trecho e a data da reunião, sem o título e sem quem falou, até 5 tarefas abertas da série, sem o responsável, os últimos 4 comentários que ele mostrou, e o seu tom e as suas instruções. Nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome que não está no cadastro pode ir junto. Consulta a OpenAI até 120 vezes por reunião. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
   "about.controlHint":
-    "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat e, durante uma gravação, os últimos 10 minutos da conversa e os últimos comentários do Conselheiro; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes, e até 4 trechos dos documentos desta gravação, escolhidos pelo assunto; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...) ou barram o envio, e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais.",
+    "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat e, durante uma gravação, os últimos 10 minutos da conversa e os últimos comentários do Conselheiro; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião, em cada consulta: os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes; um resumo curto desta reunião, escrito pelo Conselheiro e guardado só na memória durante a gravação; até 4 trechos dos documentos desta gravação; até 6 trechos de reuniões anteriores, com o tipo do trecho e a data da reunião, sem o título, a pasta e quem falou; até 5 tarefas abertas da série, sem o responsável; os últimos 4 comentários que ele mostrou; o seu tom e as suas instruções do Conselheiro; e, com a pesquisa na internet ligada, uma pergunta curta sobre um fato público, escrita pelo Conselheiro. No Conselheiro, nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais.",
   "privacy.openaiBody":
-    "Se você ligar a API OpenAI, saem deste computador e vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat e, durante uma gravação, os últimos 10 minutos da conversa e os últimos comentários do Conselheiro; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião: os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes, e até 4 trechos dos documentos desta gravação, escolhidos pelo assunto; o título da reunião; até 3 sugestões que ele já mostrou nesta reunião; algumas linhas de reuniões anteriores; e as perguntas que ele responde ou pesquisa, com as suas instruções do Conselheiro quando responde sem pesquisar. No Conselheiro, nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...) ou barram o envio, e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais. O DroidNote não é o provedor do modelo. Vale a política de privacidade e os termos da OpenAI. Apagar algo no DroidNote não apaga o que já foi enviado.",
+    "Se você ligar a API OpenAI, saem deste computador e vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat e, durante uma gravação, os últimos 10 minutos da conversa e os últimos comentários do Conselheiro; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião, em cada consulta: os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes; um resumo curto desta reunião, escrito pelo Conselheiro e guardado só na memória durante a gravação; até 4 trechos dos documentos desta gravação; até 6 trechos de reuniões anteriores, com o tipo do trecho e a data da reunião, sem o título, a pasta e quem falou; até 5 tarefas abertas da série, sem o responsável; os últimos 4 comentários que ele mostrou; o seu tom e as suas instruções do Conselheiro; e, com a pesquisa na internet ligada, uma pergunta curta sobre um fato público, escrita pelo Conselheiro. No Conselheiro, nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais. O DroidNote não é o provedor do modelo. Vale a política de privacidade e os termos da OpenAI. Apagar algo no DroidNote não apaga o que já foi enviado.",
   "privacy.localBody":
     "Áudio, transcrição e notas permanecem neste computador. O arquivo WAV é opcional e pode ser desligado em Preferências. Se depois você ligar a API OpenAI, textos dessas reuniões podem ir para a OpenAI quando o app os consulta: no Chat, na ata, na conferência de tarefas e, com o Conselheiro ligado, como linhas de reuniões anteriores.",
   "advisor.webHint":
-    "Quando uma dúvida fica sem resposta, o Conselheiro pesquisa na internet pela OpenAI e mostra a fonte. Para a pesquisa, só a pergunta é enviada. Nomes cadastrados são barrados; um nome que não está no seu cadastro de pessoas pode ir junto. A pergunta vai inteira, como foi dita: o DroidNote não sabe se o assunto é interno, e nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Custa cerca de US$ 0,02 por pesquisa na sua conta da OpenAI, já contando o texto das páginas lidas, até {session} pesquisas por reunião e {max} por dia.",
+    "Só pesquisa fatos públicos de fora das suas reuniões, como lei, norma ou versão de produto. Ele escreve a pergunta e só ela é enviada à OpenAI, que pesquisa na internet e mostra a fonte. A pergunta não é enviada se tiver nome do seu cadastro, código de pessoa, valor em dinheiro, número longo, link ou palavra de assunto sensível. O DroidNote não sabe se o assunto é interno: nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Custa cerca de US$ 0,02 por pesquisa na sua conta da OpenAI, já contando o texto das páginas lidas, até {session} pesquisas por reunião e {max} por dia.",
   "whatsNew.items.today":
     "Nova tela inicial, Hoje: suas próximas reuniões, as tarefas abertas, as últimas conversas e um botão Gravar agora.",
   "whatsNew.items.tasksAuto":
@@ -495,18 +547,29 @@ const PT = {
   "whatsNew.items.advisorSuggest":
     "O Conselheiro só lembra de outra reunião quando o assunto é o mesmo, e agora também sugere o que fazer a partir da conversa em andamento. Para isso, com ele ligado, os últimos minutos do texto da conversa, o título da reunião e algumas linhas de reuniões anteriores, inclusive das gravadas com modelos locais, vão para a OpenAI, fora do Brasil, durante a reunião. Para desligar: Preferências, Conselheiro.",
   "help.faq.advisor.a":
-    "Ele acompanha o texto da conversa e faz comentários curtos, como uma pergunta que ficou sem resposta.\nEle também lembra o que já foi dito em outras reuniões, mostra de qual reunião veio e sugere o que fazer a partir da conversa. Funciona só com o motor da OpenAI: durante a reunião, trechos desta conversa e de reuniões anteriores, inclusive das gravadas com modelos locais, vão para a OpenAI, fora do Brasil. A lista completa está na Política de uso e privacidade. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
+    "Ele acompanha o texto da conversa e faz comentários curtos, como uma resposta quando perguntam algo a você ou um dado que você esqueceu.\nEle também lembra o que já foi dito em outras reuniões e nos documentos, mostra de onde veio e aponta um dado que não bate com uma fonte escrita. Funciona só com o motor da OpenAI: durante a reunião, trechos desta conversa, até 6 trechos de reuniões anteriores com a data da reunião, inclusive das gravadas com modelos locais, com nomes e valores trocados por códigos, e um resumo curto desta reunião vão para a OpenAI, fora do Brasil. A pesquisa na internet, se ligada, é só para fatos públicos de fora. A lista completa está na Política de uso e privacidade. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
   "help.faq.advisorWeb.a":
-    "Quando uma dúvida fica sem resposta na chamada, o Conselheiro pode responder com o modelo da OpenAI. A pergunta vai inteira, com as suas instruções do Conselheiro.\nVocê também pode ligar “Pesquisar na internet”. Aí ele pesquisa e mostra a fonte. Vem desligado. Para a pesquisa, só a pergunta é enviada. Nomes do seu cadastro de pessoas barram o envio; um nome que não está no cadastro pode ir junto, e nome de empresa, cliente ou projeto também. Avise os participantes antes.\nCada pesquisa custa cerca de US$ 0,02 na sua conta da OpenAI, com limite por reunião e por dia.\nComo todo comentário automático, a resposta pode errar.",
+    "Quando alguém pergunta algo a você, o Conselheiro mostra uma resposta pronta, a partir da conversa, dos documentos e das reuniões anteriores, com a fonte. Para isso usa o modelo da OpenAI, com as suas instruções do Conselheiro; vão junto até 6 trechos de reuniões anteriores, com a data e com nomes e valores trocados por códigos, e um resumo curto desta reunião.\nVocê também pode ligar “Pesquisar na internet”. Vem desligado. Ele só pesquisa fatos públicos de fora das suas reuniões, como lei, norma ou versão de produto. Ele escreve a pergunta e só ela é enviada. Nomes do seu cadastro de pessoas, códigos e valores barram o envio; nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes.\nCada pesquisa custa cerca de US$ 0,02 na sua conta da OpenAI, com limite por reunião e por dia.\nComo todo comentário automático, a resposta pode errar.",
+  "advisor.why.kindOff": "Achou algo, mas esse tipo de comentário está desligado.",
+  "advisor.why.webGate": "Pesquisa não enviada: a pergunta tinha um nome, um código ou um dado da reunião.",
+  "whatsNew.items.advisorData": "O que vai para a OpenAI agora: com o Conselheiro ligado, além dos últimos minutos da conversa e dos trechos dos documentos, vão até 6 trechos de reuniões anteriores (decisões, atas, tarefas e falas, também das gravadas com modelos locais), com a data da reunião, sem o título e sem quem falou, e um resumo curto desta reunião, que fica só na memória durante a gravação. Nomes do seu cadastro e valores viram códigos; um nome fora do cadastro pode ir junto. Ele consulta a OpenAI mais vezes, até 120 por reunião. A pesquisa na internet, se ligada, é só para fatos públicos de fora, como lei, norma ou versão de produto. Tudo vai para a OpenAI, fora do Brasil. Para desligar: Preferências, Conselheiro.",
+  "whatsNew.items.advisorPartner": "O Conselheiro agora trabalha como seu parceiro na reunião: quando alguém pergunta algo a você, mostra uma resposta pronta; quando você esquece um dado, traz o que está nos documentos e nas reuniões anteriores; quando alguém diz um número, data ou valor que não bate com uma fonte escrita, mostra o dado certo e a fonte. Fora disso, fica quieto: não comenta cumprimentos nem conversa à toa.",
+  "whatsNew.items.advisorSupport": "Ponto de apoio: um botão novo na bolha da gravação. Toque nele e o Conselheiro olha a conversa na hora e mostra o que pode ajudar agora, com a fonte. Ele substitui “O que eu falo agora?”.",
+  "advisor.fromDocument": "Do documento {name}",
+  "advisor.sourceGone": "Fonte removida",
+  "mini.askLabel_support": "Ponto de apoio",
 };
 const NEW_KEYS = Object.keys(PT).filter(
-  (k) => !["advisor.modeHint_auto", "advisor.balloonLabel", "advisor.outsideCloud", "advisor.webHint", "advisor.lead"].includes(k) && !/^(consent|about|privacy)\./.test(k),
+  (k) => !["advisor.modeHint_auto", "advisor.balloonLabel", "advisor.webHint", "advisor.lead"].includes(k) && !/^(consent|about|privacy)\./.test(k),
 );
-const REMOVED = ["limitsLabel", "maxLabel", "heavy", "webLocal", "outsideLocal", "outsideWeak", "outsideNoKey", "openSourceNamed"];
+const REMOVED = [
+  "limitsLabel", "maxLabel", "heavy", "webLocal", "outsideLocal", "outsideWeak", "outsideNoKey", "openSourceNamed",
+  "checkNow", "outsideWeb", "outsideCloud", "outsideLang",
+];
 
-test("F-45 / F-43 chaves novas nos 7 catálogos (22 why, 7 novidades, kind_suggestion)", () => {
-  assert.equal(NEW_KEYS.filter((k) => k.startsWith("advisor.why.")).length, 22);
-  assert.equal(NEW_KEYS.filter((k) => k.startsWith("whatsNew.items.")).length, 7);
+test("F-45 / F-43 chaves novas nos 7 catálogos (24 why, 10 novidades, kind_suggestion)", () => {
+  assert.equal(NEW_KEYS.filter((k) => k.startsWith("advisor.why.")).length, 24);
+  assert.equal(NEW_KEYS.filter((k) => k.startsWith("whatsNew.items.")).length, 10);
   for (const lang of LANGS) {
     for (const key of NEW_KEYS) assert.equal(typeof at(CATALOGS[lang], key), "string", `${lang} ${key}`);
     assert.ok(at(CATALOGS[lang], "advisor.kind_suggestion").length > 0, lang);
@@ -515,6 +578,7 @@ test("F-45 / F-43 chaves novas nos 7 catálogos (22 why, 7 novidades, kind_sugge
 
 test("F-45 chaves removidas fora dos 7 catálogos", () => {
   for (const lang of LANGS) for (const key of REMOVED) assert.equal(CATALOGS[lang].advisor[key], undefined, `${lang} ${key}`);
+  for (const lang of LANGS) for (const key of ["askLabel_suggest", "ask_suggest"]) assert.equal(CATALOGS[lang].mini[key], undefined, `${lang} ${key}`);
 });
 
 test("FE-6d lead em 3 parágrafos, as mesmas palavras, nos 7 catálogos", () => {
@@ -565,12 +629,45 @@ test("F-59 textos legais mudaram desde a 2.6.0 e citam a OpenAI, nos 7 catálogo
     assert.match(at(CATALOGS[lang], "whatsNew.items.advisorSuggest"), /OpenAI/, lang);
   }
   const pt = CATALOGS.pt;
-  assert.ok(pt.advisor.webHint.includes("pode ir junto. A pergunta vai inteira, como foi dita"));
-  assert.ok(pt.advisor.webHint.includes("Para a pesquisa, só a pergunta é enviada"));
+  assert.ok(pt.advisor.webHint.startsWith("Só pesquisa fatos públicos de fora das suas reuniões"));
+  assert.ok(pt.advisor.webHint.includes("Ele escreve a pergunta e só ela é enviada"));
   for (const key of ["advisor.lead", "about.controlHint", "privacy.openaiBody"]) assert.ok(at(pt, key).includes("gravadas com modelos locais"), key);
 });
 
-// Uma lista só: A-63 + F-60 + B-42 (build-order, decisão 6).
+// O aviso de gravação diz que a conversa pode ser consultada em reuniões futuras; as chaves do Conselheiro dizem
+// os 3 dados novos: até 6 trechos de reuniões anteriores com a data, o resumo da reunião e a web só para fato público.
+const FUTURE = {
+  pt: "Trechos desta conversa também podem ser consultados assim em reuniões futuras.",
+  en: "Excerpts of this conversation may also be used this way in future meetings.",
+};
+test("2.8 avisos: frase de reuniões futuras, 6 trechos, resumo e web só para fato público", () => {
+  for (const [lang, line] of Object.entries(FUTURE)) {
+    assert.ok(CATALOGS[lang].consent.advisorCloud.endsWith(line), lang);
+    const web = CATALOGS[lang].consent.advisorCloudWeb;
+    assert.ok(web.indexOf(line) > 0 && web.indexOf(line) < web.length - line.length, `${lang}: antes da frase da internet`);
+  }
+  for (const lang of LANGS) {
+    for (const key of ["consent.advisorCloud", "consent.advisorCloudWeb", "help.faq.advisor.a", "help.faq.advisorWeb.a", "whatsNew.items.advisorData", "advisor.lead"]) {
+      const text = at(CATALOGS[lang], key);
+      assert.match(text, /OpenAI/, `${lang} ${key}`);
+      assert.match(text, /\b6\b/, `${lang} ${key}: até 6 trechos`);
+      // Só o preço por pesquisa (medido) fica; nenhum custo por hora de reunião.
+      if (key !== "help.faq.advisorWeb.a") assert.doesNotMatch(text, /US\$/, `${lang} ${key}: sem valor de custo`);
+    }
+    for (const key of ["advisor.lead", "whatsNew.items.advisorData"]) assert.match(at(CATALOGS[lang], key), /\b120\b/, `${lang} ${key}`);
+  }
+  const pt = CATALOGS.pt;
+  for (const key of ["consent.advisorCloud", "help.faq.advisor.a", "whatsNew.items.advisorData", "advisor.lead"]) assert.match(at(pt, key), /resumo curto/, key);
+  for (const key of ["consent.advisorCloudWeb", "help.faq.advisor.a", "help.faq.advisorWeb.a", "whatsNew.items.advisorData", "advisor.webHint"]) {
+    assert.match(at(pt, key), /fatos? públicos?/, key);
+  }
+  for (const key of ["advisor.lead", "about.controlHint", "privacy.openaiBody"]) {
+    assert.doesNotMatch(at(pt, key), /título da reunião;|até 3 sugestões/, key);
+    assert.match(at(pt, key), /sem o título/, key);
+  }
+});
+
+// Uma lista só: A-63 + F-60 + B-42.
 const FORBIDDEN = [
   "anônim", "anonim", "não treina", "nao treina", "retenção", "30 dias", "conformidade",
   "anonym", "not train", "retention", "30 days", "complian",
@@ -630,7 +727,7 @@ test("F-66 evento do WS: o que cada um pede à tela ao vivo", () => {
   const fresh = advisorEventEffect({ type: "advisor", session_id: "s1", comment: { ...row, id: "c2" } });
   assert.equal(fresh.openNew, true);
   assert.equal(fresh.comment?.id, "c2");
-  // (d) só status (V6, do tick): atualiza o status, não toca a lista
+  // (d) só status (do tick): atualiza o status, não toca a lista
   const status = advisorEventEffect({ type: "advisor", session_id: "s1", status: { available: "ok", web: "off", last: null, counts: {}, caps: {} } });
   assert.equal(status.ignore, false);
   assert.equal(status.status?.available, "ok");
@@ -645,8 +742,8 @@ test("F-66 evento do WS: o que cada um pede à tela ao vivo", () => {
   assert.equal(advisorEventEffect({ type: "hello" }).ignore, true);
 });
 
-test("2.7 live ask: style live, one chat per recording, still 4 quick asks", () => {
-  assert.deepEqual([...QUICK_ASKS], ["sofar", "decided", "missed", "suggest"]);
+test("live ask: style live, one chat per recording, still 4 quick asks", () => {
+  assert.deepEqual([...QUICK_ASKS], ["sofar", "decided", "missed", "support"]);
   assert.equal(liveAskBody("o que eu falo agora?", null, "s1", "pt").style, "live");
   const items = new Map();
   const storage = { getItem: (k) => items.get(k) ?? null, setItem: (k, v) => items.set(k, v) };
@@ -660,6 +757,12 @@ test("2.7 live ask: style live, one chat per recording, still 4 quick asks", () 
   const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("full"); } };
   assert.equal(readLiveChat(broken, "s1"), null);
   saveLiveChat(broken, "s1", "x");
-  assert.equal(CATALOGS.pt.mini.askLabel_suggest, "O que eu falo agora?");
-  for (const lang of LANGS) assert.ok(CATALOGS[lang].mini.askLabel_suggest.endsWith("?"), lang);
+  // "Ponto de apoio" não é pergunta ao Chat: só o rótulo, sem "?" e sem texto de pergunta.
+  assert.equal(CATALOGS.pt.mini.askLabel_support, "Ponto de apoio");
+  for (const lang of LANGS) {
+    const label = CATALOGS[lang].mini.askLabel_support;
+    assert.ok(label.length > 0 && !label.includes("?"), lang);
+    assert.equal(CATALOGS[lang].mini.ask_support, undefined, lang);
+    for (const id of QUICK_ASKS.filter((x) => x !== "support")) assert.ok(CATALOGS[lang].mini[`ask_${id}`], `${lang} ${id}`);
+  }
 });
