@@ -154,7 +154,7 @@ def test_a53_long_record_cut_at_sentence_end() -> None:
     assert len(quote) <= 600 and quote.endswith("dados.") and "…" not in quote
 
 
-# Pares de csq-testes: a regra de 6 letras perdia plurais e verbos curtos.
+# Pares de revisão: a regra de 6 letras perdia plurais e verbos curtos.
 @pytest.mark.parametrize("pair", [("custo", "custos"), ("verba", "verbas"), ("custa", "custam"),
                                   ("prazo", "prazos"), ("contrato", "contratos"), ("proposta", "propostas")])
 def test_close_short_inflections(pair) -> None:

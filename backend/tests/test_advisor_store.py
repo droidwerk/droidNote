@@ -154,7 +154,7 @@ async def test_c44_copy_follows_segment(tmp_path) -> None:
     await store.save_segment(replace(seg, text="E quem valida o pedido?"))
     assert await _keys(store, s.id) == [f"suggestion:{other.id}", "time:10"]
 
-    # B-6 (legal L-2): uma sugestão por linha-base na reunião.
+    # Uma sugestão por linha-base na reunião.
     assert await store.add_advisor_comment(_comment(s.id, f"suggestion:{other.id}", kind="suggestion")) is False
 
 

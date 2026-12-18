@@ -370,7 +370,7 @@ FORBIDDEN = (
 
 
 def test_b5_no_forbidden_words() -> None:
-    """B-42 (legal L-10): textos que esta parte põe em backend/app e a nota de build não usam as palavras proibidas.
+    """Textos que esta parte põe em backend/app e a nota de build não usam as palavras proibidas.
     Arquivos sem o assunto antes do 2.6.1 são lidos inteiros; nos outros (que já falam de retenção de áudio),
     o código e as docstrings do 2.6.1 são lidos pelo inspect."""
     import inspect

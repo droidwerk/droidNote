@@ -56,7 +56,7 @@ async def live(app):
         id=new_id(), session_id=session.id, start_ms=0, end_ms=60_000, text="Bom dia, vamos começar a reunião",
         speaker_cluster="v1", source="loopback"))
     task = await container.store.save_task(TaskItem(id=new_id(), text=TASK_TEXT, created_at=datetime.now(tz=UTC)))
-    # 2.6.1 (backend.md B6, K4): o portão do V1 pede OpenAI, chave e aviso aceito; nenhum motor real.
+    # o portão de disponibilidade pede OpenAI, chave e aviso aceito; nenhum motor real.
     await container.store.set_setting("asr_api_key", "sk-test-invented")
     await container.store.set_setting("openai_disclaimer_accepted", "1")
     container.advisor = AdvisorService(container.store, container.bus, container.capture, FakeBrief([task]),

@@ -23,7 +23,7 @@ WEB_DAY_MAX = 20
 ADVISOR_DAY_CALLS_MAX = 400  # toda chamada de modelo do Conselheiro (parceiro e pesquisa), por dia local
 WEB_MAX_TOKENS = 300
 WEB_REQUEST_SEARCHES_MAX = 3
-WEB_REQUEST_TOKENS_MAX = 12_000  # marca do portão G5, por pedido
+WEB_REQUEST_TOKENS_MAX = 12_000  # teto por pedido
 SENTINEL = "SEM_RESPOSTA"
 URL_MAX = 500
 HOST_MAX = 60
@@ -44,7 +44,7 @@ class WebAnswer:
 
 
 def build_request(ask: str, *, model: str, language: str, max_words: int, tone: str) -> dict:
-    """Corpo do Responses API. Nomes dos campos fixados no portão G5 (referência da API lida em 2026-12-04)."""
+    """Corpo do Responses API. Nomes dos campos conforme a referência da API lida em 2026-12-04."""
     return {
         "model": model,
         "instructions": ADVISOR_WEB_SYSTEM.format(language=language, max_words=max_words, tone=tone),

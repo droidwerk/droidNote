@@ -1,6 +1,6 @@
 """Conselheiro S5, pesquisa na internet (spec docs/specs/advisor.md: C61 d, C64 corpo, C65, C66 adaptador, C73 puro).
 
-Sem rede: payloads escritos à mão a partir do formato documentado; `good.json` é o capturado no portão G5
+Sem rede: payloads escritos à mão a partir do formato documentado; `good.json` é uma resposta real capturada uma vez
 (ids trocados). O adaptador roda com httpx.MockTransport.
 """
 

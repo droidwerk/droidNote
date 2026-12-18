@@ -26,7 +26,7 @@ DEFAULT_MODE = "ask"
 POLL_SECONDS = 2.0
 START_AFTER_S = 3.0
 END_AFTER_S = 6.0
-# Desligado por decisão do CEO (pós-2.4): a detecção não funcionava bem. Com
+# Desligado desde a 2.4: a detecção não funcionava bem. Com
 # False o watcher nunca sobe (nem pergunta, nem grava sozinho) e o status diz
 # available=False, seja qual for o ajuste salvo. True religa tudo.
 MEETING_DETECTION_ENABLED = False

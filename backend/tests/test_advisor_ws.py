@@ -172,7 +172,7 @@ async def test_b2_status_closed_default(app, monkeypatch) -> None:
 
 
 async def test_b2_status_has_no_text_and_no_people(app) -> None:
-    """B-16, metade da forma (a rodada completa é do V6): chaves exatas, nada de texto, título, URL ou pessoa."""
+    """Forma do status: chaves exatas, nada de texto, título, URL ou pessoa."""
     import json
     from datetime import UTC, datetime
 
