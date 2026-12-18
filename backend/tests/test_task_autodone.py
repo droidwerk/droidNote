@@ -1538,7 +1538,7 @@ def test_eval_case_through_the_code_without_a_model(case: dict) -> None:
 
 # O que o código faz hoje quando o modelo erra e devolve "feito" com a frase `wrong` do caso. Num motor que
 # não é leve, promessa, pergunta, outro assunto e a ordem ditada na boca do dono viram tique: o código não
-# lê o sentido da frase (limite aceito na spec; quem segura é o portão G2). Mudou uma linha daqui, mudou a regra.
+# lê o sentido da frase (limite aceito na spec; a avaliação com modelo real é quem segura). Mudou uma linha daqui, mudou a regra.
 WRONG_FEITO = {
     "trap-promise": "tick",
     "trap-question": "tick",

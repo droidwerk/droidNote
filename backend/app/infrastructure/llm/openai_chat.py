@@ -173,7 +173,7 @@ class OpenAIChatEngine:
             **request_tuning(self.model),
         }
         if reasoning and "reasoning_effort" in body:
-            # Chat ao vivo e pergunta para quem usa o app (CEO 2026-12-11): "low". Com raciocínio, sem temperature.
+            # Chat ao vivo e pergunta para quem usa o app: "low". Com raciocínio, sem temperature.
             body["reasoning_effort"] = reasoning
             if reasoning != "none":
                 body.pop("temperature", None)

@@ -129,10 +129,11 @@ def _summary_markdown(summary: Summary | None, locale: str | None) -> str:
 
 
 def exportable(comments: Sequence[AdvisorComment]) -> list[AdvisorComment]:
-    """Comentário que cita outra conversa nunca sai na exportação (PDF, Word, Markdown, JSON), em nenhum modo.
-    ponytail: sem opção; um "Incluir o que veio de outras reuniões" desmarcado só quando alguém pedir.
-    Comentário marcado "Não" (2.6.1) também fica fora; o voto em si nunca é impresso."""
-    return [item for item in comments if item.source_session_id is None and item.relevant is not False]
+    """Comentário que cita outra conversa nunca sai na exportação (PDF, Word, Markdown, JSON), em nenhum modo; o que
+    cita um documento desta mesma gravação sai. ponytail: sem opção; um "Incluir o que veio de outras reuniões"
+    desmarcado só quando alguém pedir. Comentário marcado "Não" também fica fora; o voto em si nunca é impresso."""
+    return [item for item in comments
+            if item.source_session_id in (None, item.session_id) and item.relevant is not False]
 
 
 def advisor_markdown(comments: Sequence[AdvisorComment], locale: str | None) -> str:

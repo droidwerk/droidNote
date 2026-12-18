@@ -530,8 +530,15 @@ class MemoryOut(BaseModel):
     pending: list[TaskOut] = Field(default_factory=list)
 
 
+# Mesma lista de app.domain.models.ADVISOR_STORED_KINDS (teste confere).
+AdvisorStoredKind = Literal[
+    "answer", "remind", "correct", "alert", "task", "time", "talk_time",
+    "question", "recall", "fact", "outside", "suggestion",
+]
+
+
 class AdvisorSourceOut(BaseModel):
-    kind: Literal["decision", "minutes", "task", "segment", "web"]
+    kind: Literal["decision", "minutes", "task", "segment", "web", "document"]
     session_id: str | None = None
     title: str | None = None
     started_at: datetime | None = None
@@ -549,7 +556,7 @@ class AdvisorCommentOut(BaseModel):
     origin: str
     created_at: datetime
     worded: bool = False
-    source: AdvisorSourceOut | None = None  # S4: conversa de origem (título e data juntados na leitura)
+    source: AdvisorSourceOut | None = None  # conversa ou documento de origem (título e data juntados na leitura)
     relevant: bool | None = None  # 2.6.1: resposta Sim (true) / Não (false); null = sem resposta
 
 
@@ -562,7 +569,7 @@ class AdvisorFeedbackResetOut(BaseModel):
 
 
 class AdvisorLastOut(BaseModel):
-    kind: Literal["outside", "recall", "fact", "suggestion"]
+    kind: Literal["partner", "outside", "recall", "fact", "suggestion"]
     code: str  # str: um código novo não quebra cliente antigo; a tela não mostra o que não conhece
     at_ms: int
 
@@ -574,8 +581,8 @@ class AdvisorStatusOut(BaseModel):
     available: Literal["ok", "needs_openai", "needs_key", "needs_notice"] = "needs_openai"
     web: Literal["on", "off"] = "off"
     last: AdvisorLastOut | None = None
-    counts: dict[str, int] = Field(default_factory=dict)  # check, suggest, addressed, outside, web_session, web_day, day
-    caps: dict[str, int] = Field(default_factory=dict)  # mesmas seis chaves
+    counts: dict[str, int] = Field(default_factory=dict)  # partner, day, web_session, web_day
+    caps: dict[str, int] = Field(default_factory=dict)  # mesmas chaves
 
 
 class AdvisorCheckOut(BaseModel):
@@ -728,13 +735,11 @@ class SettingsOut(BaseModel):
     # Conselheiro: vem desligado. advisor_heavy é só leitura (modelo local pesa neste PC).
     advisor_mode: Literal["off", "ask", "auto", "quiet"] = "off"
     advisor_heavy: bool = False
-    advisor_kinds: list[str] = Field(
-        default_factory=lambda: ["task", "time", "question", "recall", "fact", "outside", "suggestion"]
-    )
-    # 2.6.1 (CEO D4): só roda com OpenAI, chave e aviso. Ausente ou desconhecido = indisponível.
+    advisor_kinds: list[str] = Field(default_factory=lambda: ["answer", "remind", "correct", "alert", "task", "time"])
+    # Só roda com OpenAI, chave e aviso. Ausente ou desconhecido = indisponível.
     advisor_available: Literal["ok", "needs_openai", "needs_key", "needs_notice"] = "needs_openai"
     advisor_balloon_s: int = 15
-    # S5: "Pesquisar na internet" (só com o motor OpenAI) e os tetos que a dica mostra (só leitura).
+    # "Pesquisar na internet" (só com o motor OpenAI) e os tetos que a dica mostra (só leitura).
     advisor_web: bool = False
     advisor_web_day_max: int = 20
     advisor_web_session_max: int = 5
@@ -771,9 +776,8 @@ class SettingsIn(BaseModel):
     calendar_auto_record: bool | None = None
     calendar_record_busy: bool | None = None
     advisor_mode: Literal["off", "ask", "auto", "quiet"] | None = None
-    advisor_kinds: list[
-        Literal["task", "time", "question", "talk_time", "recall", "fact", "outside", "suggestion"]
-    ] | None = Field(default=None, max_length=8)
+    # Aceita ids antigos (janela de versão anterior); o serviço troca pelos de hoje antes de gravar.
+    advisor_kinds: list[AdvisorStoredKind] | None = Field(default=None, max_length=12)
     # O teto de comentários saiu no 2.6.1: janela antiga que ainda manda o campo recebe 200 (sem extra=forbid).
     advisor_balloon_s: Literal[0, 10, 15, 30] | None = None
     # Com o motor que não é OpenAI fica guardado desligado, mesmo vindo true.

@@ -38,7 +38,7 @@ OLLAMA_DOWNLOAD_GB: dict[str, float] = {
     "gemma3:12b": 8.1,
 }
 VRAM_TURBO_GB = 6.0
-# Hipótese até o gate G2 medir: abaixo disso o modelo sugerido já é o leve.
+# Hipótese até haver medição: abaixo disso o modelo sugerido já é o leve.
 ADVISOR_MIN_RAM_GB = 16.0
 
 

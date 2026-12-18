@@ -655,8 +655,8 @@ async def test_named_voice_never_merges_into_another(voices, monkeypatch, how) -
                 await store.save_segment(replace(item, speaker_id=ana.id))
     before = await _keys(store, session_id)
 
-    # Nada se funde numa voz com nome, nem a sem nome que soa igual (decisão do
-    # CEO: até voz de mulher já entrou na de um homem com nome). Sem impressão
+    # Nada se funde numa voz com nome, nem a sem nome que soa igual (já houve
+    # voz de mulher entrando na de um homem com nome). Sem impressão
     # salva, o vínculo "por impressão" daqui cai na 1ª rodada; por isso só uma.
     for final in (False, True) if how == "user" else (True,):
         refined = await service.refine(session_id, final=final)

@@ -142,7 +142,7 @@ async def reset_advisor_feedback(request: Request) -> AdvisorFeedbackResetOut:
     cleared = await container.store.clear_advisor_feedback()
     log.info("advisor feedback cleared n=%d", cleared)  # só a contagem
     if container.advisor is not None:
-        container.advisor.feedback_changed()  # antes da resposta: o próximo tique já lê vazio (legal L-7)
+        container.advisor.feedback_changed()  # antes da resposta: o próximo tique já lê vazio
     await container.bus.publish({"type": "advisor", "feedback_reset": True})
     return AdvisorFeedbackResetOut(cleared=cleared)
 

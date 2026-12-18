@@ -2,18 +2,18 @@ import type { AdvisorComment, AdvisorSource } from "../../shared/api/types";
 import { useT } from "../../shared/i18n";
 import { formatClock, formatDay } from "../../shared/lib/format";
 import { openExternal } from "../../shared/lib/openExternal";
-import { sourceLink, sourceTitle } from "./advisorRules";
+import { capsuleText, sourceLine, sourceLink } from "./advisorRules";
 import { KindLabel } from "./KindLabel";
 
-/** Reunião de origem como texto: "Da reunião {título · data}", ou "Registro usado: ..." para fato e tarefa.
+/** Origem como texto: "Da reunião {título · data}", "Registro usado: ..." (fato e tarefa) ou "Do documento ...".
  *  O título quebra a linha inteiro, sem corte. "Abrir reunião" fica só no leitor. */
-export function SourceLine({ source, kind }: { source: AdvisorSource | null | undefined; kind?: string }) {
+export function SourceLine({ source, kind = "" }: { source: AdvisorSource | null | undefined; kind?: string }) {
   const t = useT();
-  const label = sourceTitle(source, formatDay);
-  if (label === null) return null;
+  const line = sourceLine(source, kind, t, formatDay);
+  if (line === null) return null;
   return (
     <p className="advisor-source">
-      <span>{t(kind === "fact" || kind === "task" ? "advisor.fromRecord" : "advisor.fromMeeting", { title: label })}</span>
+      <span>{line}</span>
     </p>
   );
 }
@@ -41,16 +41,19 @@ export function WebSource({ source }: { source: AdvisorSource | null | undefined
 /** Lista dos comentários do Conselheiro, na grade única `.advisor-row` (hora, ícone, corpo).
  *  Texto puro e inteiro sempre. Cada linha tem no máximo um controle: a hora vira "Ir para o trecho"
  *  quando há trecho e `onSeek`. `note`: false quando outra lista do mesmo painel já mostra o aviso.
- *  Apagar e "Abrir reunião" ficam só no leitor (`AdvisorReader`). */
+ *  Apagar e "Abrir reunião" ficam só no leitor (`AdvisorReader`).
+ *  `capsule`: bolha sobre a chamada, com o texto de `capsuleText` e sem a linha da reunião de origem. */
 export function AdvisorList({
   comments,
   compact = false,
   note = true,
+  capsule = false,
   onSeek,
 }: {
   comments: AdvisorComment[];
   compact?: boolean;
   note?: boolean;
+  capsule?: boolean;
   onSeek?: (ms: number) => void;
 }) {
   const t = useT();
@@ -76,9 +79,9 @@ export function AdvisorList({
                 <span className="advisor-time">{time}</span>
               )}
               <KindLabel kind={item.kind} />
-              <p className="advisor-text">{item.text}</p>
-              <SourceLine source={item.source} kind={item.kind} />
-              <WebSource source={item.source} />
+              <p className="advisor-text">{capsule ? capsuleText(item, t) : item.text}</p>
+              {capsule ? null : <SourceLine source={item.source} kind={item.kind} />}
+              {capsule && item.kind === "correct" ? null : <WebSource source={item.source} />}
             </li>
           );
         })}
