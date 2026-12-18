@@ -51,7 +51,7 @@ PARTNER_DOCS = 4
 WINDOW_MS = 480_000  # últimos 8 minutos de transcrição no prompt
 SWEEP_EVERY_MS = 180_000
 SWEEP_MIN_WORDS = 80
-CHECK_NOW_WAIT_S = 5.0  # "Ponto de apoio" com um tique rodando: espera por ele, depois roda
+CHECK_NOW_WAIT_S = 5.0  # "Ponto de apoio" com um tique rodando: espera por ele; depois disso, vazio
 # Teto atingido: o status diz por quê (uma vez) e as espécies saem dos candidatos da gravação.
 ASIDE = {code: rules.PARTNER_KINDS for code in ("capped:partner", "capped:fails", "capped:day")}
 _TIPO = {"decision": "decisão", "minutes": "ata", "task": "tarefa", "segment": "fala"}
@@ -127,7 +127,7 @@ class AdvisorService:
         self._ui_language = ui_language
         self._clock = clock
         self._wall = wall
-        self._busy = False
+        self._lock = asyncio.Lock()  # um tique ou um "Ponto de apoio" por vez: nunca duas chamadas juntas
         self._session_id: str | None = None
         self._meeting = False
         self._pending: list[TaskItem] = []
@@ -475,11 +475,15 @@ class AdvisorService:
         """Uma consulta ao modelo (mais uma pesquisa, se ele pedir) para um gatilho. Pulo (`skipped:*`) não gasta a
         fala; a partir do envio ela não volta, também com erro ou tempo esgotado."""
         asked = trigger.token in ("pergunta_para_voce", "pedido")
+        # Gravação em "auto" não tem idioma na sessão: vale o detectado na fala (a do gatilho ou a última).
+        spoken = trigger.segment or (inp.segments[-1] if inp.segments else None)
         code = ""
         if self._capture.asr_busy():
             code = "skipped:asr_busy"
         elif getattr(self._chat, "active", 0):
             code = "skipped:chat_active"
+        elif rules.record_lang(spoken.language if spoken else None, inp.lang) is None:
+            code = "skipped:lang"  # o filtro de dado sensível só conhece pt, en e es
         elif self._fails >= FAILS_MAX:
             code = "capped:fails"
         elif self._partner_calls >= PARTNER_CALLS_MAX:
@@ -489,11 +493,11 @@ class AdvisorService:
             return None
         self._spend(trigger, inp)
         if trigger.segment is not None and rules.sensitive(trigger.segment.text):
-            self._note("partner", "gate:person", inp.now_ms)
+            self._note("partner", "partner:sensitive", inp.now_ms)
             return None
         ctx = await self._context(session_id, inp, trigger, history)
         if ctx is None:
-            self._note("partner", "gate:person", inp.now_ms)
+            self._note("partner", "partner:empty", inp.now_ms)
             return None
         if not await self._spend_day():
             self._note("partner", "capped:day", inp.now_ms)
@@ -564,7 +568,7 @@ class AdvisorService:
             return None, None, "web:gate"
         today = self._wall().astimezone().date().isoformat()
         usage = advisor_web.spend(await self._store.get_setting("advisor_web_usage"), today=today,
-                                  session_id=session_id, fact=False)
+                                  session_id=session_id)
         if usage is None:
             return None, None, ("capped:web_session" if self._web_calls >= advisor_web.WEB_SESSION_MAX
                                 else "capped:web_day")
@@ -653,10 +657,9 @@ class AdvisorService:
             return None
         if session_id is None or not await self._enter(session_id):
             return None
-        if self._capture.asr_busy() or self._busy:
+        if self._capture.asr_busy() or self._lock.locked():
             return None
-        self._busy = True
-        try:
+        async with self._lock:
             await self._read_feedback()
             kinds = await advisor_kinds(self._store)
             inp = await self._input(session_id, asked=False)
@@ -671,8 +674,6 @@ class AdvisorService:
             if comment is not None:
                 await self._publish(comment, silent=mode == "quiet")
             return comment
-        finally:
-            self._busy = False
 
     async def _partner_tick(self, session_id: str, inp: rules.RuleInput, kinds, history) -> AdvisorComment | None:
         """O primeiro gatilho com vaga no ritmo vira uma consulta; no máximo uma por tique. Gatilho sem vaga espera o
@@ -700,11 +701,11 @@ class AdvisorService:
         session_id = self._live_session()
         if session_id is None or not await self._enter(session_id):
             return []
-        waited = 0.0
-        while self._busy and waited < CHECK_NOW_WAIT_S:  # um tique rodando: espera, nunca um vazio falso
-            await asyncio.sleep(0.05)
-            waited += 0.05
-        self._busy = True
+        try:
+            await asyncio.wait_for(self._lock.acquire(), CHECK_NOW_WAIT_S)
+        except TimeoutError:
+            self._note("partner", "skipped:busy", self._last["at_ms"] if self._last else 0)
+            return []
         try:
             await self._read_feedback()
             kinds = await advisor_kinds(self._store)
@@ -727,7 +728,7 @@ class AdvisorService:
                     out.append(comment)
             return out
         finally:
-            self._busy = False
+            self._lock.release()
 
     async def _publish(self, comment: AdvisorComment, *, silent: bool) -> None:
         await self._bus.publish(

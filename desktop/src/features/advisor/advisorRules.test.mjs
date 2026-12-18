@@ -200,8 +200,13 @@ test("C61 (e) capsuleText: outra reunião vira o aviso fixo, também curta", () 
   assert.equal(capsuleText(plain, t), plain.text);
   assert.equal(capsuleText(web, t), "Resposta", "fonte da web mostra o texto");
   assert.equal(capsuleText({ ...plain, source: undefined }, t), plain.text);
-  // Ponto de apoio e balão na bolha: "Confira este dado" só com o nome do tipo; documento desta gravação mostra o texto.
-  assert.equal(capsuleText({ ...plain, kind: "correct", text: "O contrato diz 15%." }, t), "advisor.kind_correct");
+  // Ponto de apoio e balão na bolha: "Confira este dado" aponta a janela principal (nunca repete o nome do tipo);
+  // documento desta gravação mostra o texto.
+  assert.equal(capsuleText({ ...plain, kind: "correct", text: "O contrato diz 15%." }, t), "advisor.capsuleCorrect");
+  for (const lang of LANGS) {
+    const tl = (key) => at(CATALOGS[lang], key);
+    assert.notEqual(capsuleText({ ...plain, kind: "correct" }, tl), tl("advisor.kind_correct"), lang);
+  }
   assert.equal(capsuleText({ ...recall, kind: "remind" }, t), "advisor.capsuleOther");
   assert.equal(capsuleText({ ...recall, kind: "answer" }, t), "advisor.capsuleOther");
   assert.equal(capsuleText(doc, t), doc.text);
@@ -329,6 +334,7 @@ test("F-38 whyLine: um código por linha da tabela; fora dela, nada", () => {
     "partner:short": "refused", "partner:clean": "refused", "partner:risky": "refused", "partner:sensitive": "person",
     "partner:token": "refused", "partner:source": "refused", "partner:repeat": "repeat", "partner:person": "refused",
     "partner:off": "kindOff", "web:gate": "webGate", "capped:partner": "capMeeting",
+    "skipped:busy": "busyRetry", "partner:empty": "noSuggestion",
   };
   for (const [code, key] of Object.entries(table)) {
     assert.deepEqual(whyLine(lastCode(code), "auto", ["answer"]), { key: `advisor.why.${key}`, atMs: 767000 }, code);
@@ -519,11 +525,11 @@ const PT = {
     "Mostra o comentário novo na barra do Conselheiro, embaixo da tela da gravação, e na bolha. Se o DroidNote estiver atrás de outra janela, minimize para ver na bolha. Se você estiver compartilhando a tela, os outros podem ver o comentário. “Ponto de atenção” aparece só na janela principal; na bolha, “Confira este dado” aparece sem o texto.",
   "advisor.balloonLabel": "Tempo do comentário novo na tela",
   "consent.advisorCloud":
-    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com nomes e valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras.",
+    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com os nomes cadastrados e os valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras.",
   "consent.advisorCloudWeb":
-    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com nomes e valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras. Só fatos públicos, como lei ou norma, podem ser pesquisados na internet.",
+    "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com os nomes cadastrados e os valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras. Só fatos públicos, como lei ou norma, podem ser pesquisados na internet.",
   "advisor.lead":
-    "Comentários curtos durante a gravação, só quando há algo útil. Quando alguém pergunta algo a você, ele mostra uma resposta pronta; traz o dado que você esqueceu, de documentos e reuniões anteriores; e aponta um número, data ou valor que não bate com uma fonte escrita, sempre com a fonte. Funciona com o motor OpenAI: durante a reunião, em cada consulta, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes, um resumo curto desta reunião, que fica só na memória durante a gravação, até 4 trechos dos documentos desta gravação, até 6 trechos de reuniões anteriores, também das gravadas com modelos locais, com o tipo do trecho e a data da reunião, sem o título e sem quem falou, até 5 tarefas abertas da série, sem o responsável, os últimos 4 comentários que ele mostrou, e o seu tom e as suas instruções. Nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome que não está no cadastro pode ir junto. Consulta a OpenAI até 120 vezes por reunião. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
+    "Comentários curtos durante a gravação, só quando há algo útil. Quando alguém pergunta algo a você, ele mostra uma resposta pronta; traz o dado que você esqueceu, de documentos e reuniões anteriores; e aponta um número, data ou valor que não bate com uma fonte escrita, sempre com a fonte. Funciona com o motor OpenAI: durante a reunião, em cada consulta, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa (até 8), com quem falou trocado por códigos ([VOCÊ], [P1]...), um resumo curto desta reunião, que fica só na memória durante a gravação, até 4 trechos dos documentos desta gravação, até 6 trechos de reuniões anteriores, também das gravadas com modelos locais, com o tipo do trecho e a data da reunião, sem o título e sem quem falou, até 5 tarefas abertas da série, sem o responsável, os últimos 4 comentários que ele mostrou, e o seu tom e as suas instruções. Nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome que não está no cadastro pode ir junto. Consulta a OpenAI até 120 vezes por reunião. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
   "about.controlHint":
     "No modo Modelos locais, áudio e texto não deixam a máquina. Com a API OpenAI ligada, vão para a OpenAI, fora do Brasil: o áudio da transcrição, mesmo sem salvar o WAV; trechos de transcrições e atas desta e de outras reuniões, com os nomes de quem fala, o título e a data; as tarefas abertas, com o nome do responsável; as suas anotações e o que você escreve no Chat e, durante uma gravação, os últimos 10 minutos da conversa e os últimos comentários do Conselheiro; trechos dos documentos que você juntou; o título e os tópicos do mapa mental, quando você pede para reorganizar; e nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou. Com o Conselheiro ligado, também vão, durante a reunião, em cada consulta: os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes; um resumo curto desta reunião, escrito pelo Conselheiro e guardado só na memória durante a gravação; até 4 trechos dos documentos desta gravação; até 6 trechos de reuniões anteriores, com o tipo do trecho e a data da reunião, sem o título, a pasta e quem falou; até 5 tarefas abertas da série, sem o responsável; os últimos 4 comentários que ele mostrou; o seu tom e as suas instruções do Conselheiro; e, com a pesquisa na internet ligada, uma pergunta curta sobre um fato público, escrita pelo Conselheiro. No Conselheiro, nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome fora do cadastro pode ir junto. Outras reuniões e reuniões anteriores incluem também as gravadas com modelos locais.",
   "privacy.openaiBody":
@@ -547,17 +553,20 @@ const PT = {
   "whatsNew.items.advisorSuggest":
     "O Conselheiro só lembra de outra reunião quando o assunto é o mesmo, e agora também sugere o que fazer a partir da conversa em andamento. Para isso, com ele ligado, os últimos minutos do texto da conversa, o título da reunião e algumas linhas de reuniões anteriores, inclusive das gravadas com modelos locais, vão para a OpenAI, fora do Brasil, durante a reunião. Para desligar: Preferências, Conselheiro.",
   "help.faq.advisor.a":
-    "Ele acompanha o texto da conversa e faz comentários curtos, como uma resposta quando perguntam algo a você ou um dado que você esqueceu.\nEle também lembra o que já foi dito em outras reuniões e nos documentos, mostra de onde veio e aponta um dado que não bate com uma fonte escrita. Funciona só com o motor da OpenAI: durante a reunião, trechos desta conversa, até 6 trechos de reuniões anteriores com a data da reunião, inclusive das gravadas com modelos locais, com nomes e valores trocados por códigos, e um resumo curto desta reunião vão para a OpenAI, fora do Brasil. A pesquisa na internet, se ligada, é só para fatos públicos de fora. A lista completa está na Política de uso e privacidade. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
+    "Ele acompanha o texto da conversa e faz comentários curtos, como uma resposta quando perguntam algo a você ou um dado que você esqueceu.\nEle também lembra o que já foi dito em outras reuniões e nos documentos, mostra de onde veio e aponta um dado que não bate com uma fonte escrita. Funciona só com o motor da OpenAI: durante a reunião, trechos desta conversa, até 6 trechos de reuniões anteriores com a data da reunião, inclusive das gravadas com modelos locais, com os nomes cadastrados e os valores trocados por códigos, e um resumo curto desta reunião vão para a OpenAI, fora do Brasil. A pesquisa na internet, se ligada, é só para fatos públicos de fora. A lista completa está na Política de uso e privacidade. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
   "help.faq.advisorWeb.a":
-    "Quando alguém pergunta algo a você, o Conselheiro mostra uma resposta pronta, a partir da conversa, dos documentos e das reuniões anteriores, com a fonte. Para isso usa o modelo da OpenAI, com as suas instruções do Conselheiro; vão junto até 6 trechos de reuniões anteriores, com a data e com nomes e valores trocados por códigos, e um resumo curto desta reunião.\nVocê também pode ligar “Pesquisar na internet”. Vem desligado. Ele só pesquisa fatos públicos de fora das suas reuniões, como lei, norma ou versão de produto. Ele escreve a pergunta e só ela é enviada. Nomes do seu cadastro de pessoas, códigos e valores barram o envio; nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes.\nCada pesquisa custa cerca de US$ 0,02 na sua conta da OpenAI, com limite por reunião e por dia.\nComo todo comentário automático, a resposta pode errar.",
+    "Quando alguém pergunta algo a você, o Conselheiro mostra uma resposta pronta, a partir da conversa, dos documentos e das reuniões anteriores, com a fonte. Para isso usa o modelo da OpenAI, com as suas instruções do Conselheiro; vão junto até 6 trechos de reuniões anteriores, com a data e com os nomes cadastrados e os valores trocados por códigos, e um resumo curto desta reunião.\nVocê também pode ligar “Pesquisar na internet”. Vem desligado. Ele só pesquisa fatos públicos de fora das suas reuniões, como lei, norma ou versão de produto. Ele escreve a pergunta e só ela é enviada. Nomes do seu cadastro de pessoas, códigos e valores barram o envio; nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes.\nCada pesquisa custa cerca de US$ 0,02 na sua conta da OpenAI, com limite por reunião e por dia.\nComo todo comentário automático, a resposta pode errar.",
   "advisor.why.kindOff": "Achou algo, mas esse tipo de comentário está desligado.",
   "advisor.why.webGate": "Pesquisa não enviada: a pergunta tinha um nome, um código ou um dado da reunião.",
   "whatsNew.items.advisorData": "O que vai para a OpenAI agora: com o Conselheiro ligado, além dos últimos minutos da conversa e dos trechos dos documentos, vão até 6 trechos de reuniões anteriores (decisões, atas, tarefas e falas, também das gravadas com modelos locais), com a data da reunião, sem o título e sem quem falou, e um resumo curto desta reunião, que fica só na memória durante a gravação. Nomes do seu cadastro e valores viram códigos; um nome fora do cadastro pode ir junto. Ele consulta a OpenAI mais vezes, até 120 por reunião. A pesquisa na internet, se ligada, é só para fatos públicos de fora, como lei, norma ou versão de produto. Tudo vai para a OpenAI, fora do Brasil. Para desligar: Preferências, Conselheiro.",
   "whatsNew.items.advisorPartner": "O Conselheiro agora trabalha como seu parceiro na reunião: quando alguém pergunta algo a você, mostra uma resposta pronta; quando você esquece um dado, traz o que está nos documentos e nas reuniões anteriores; quando alguém diz um número, data ou valor que não bate com uma fonte escrita, mostra o dado certo e a fonte. Fora disso, fica quieto: não comenta cumprimentos nem conversa à toa.",
-  "whatsNew.items.advisorSupport": "Ponto de apoio: um botão novo na bolha da gravação. Toque nele e o Conselheiro olha a conversa na hora e mostra o que pode ajudar agora, com a fonte. Ele substitui “O que eu falo agora?”.",
+  "whatsNew.items.advisorSupport": "Ponto de apoio: novo atalho em Perguntar, na bolha e na tela da gravação. Clique e o Conselheiro lê a conversa e mostra o que ajuda agora, com a fonte. Substitui “O que eu falo agora?”.",
   "advisor.fromDocument": "Do documento {name}",
   "advisor.sourceGone": "Fonte removida",
   "mini.askLabel_support": "Ponto de apoio",
+  "mini.askHint_support": "O Conselheiro lê a conversa agora e mostra o que pode ajudar.",
+  "advisor.capsuleCorrect": "Veja o dado e a fonte na janela principal.",
+  "advisor.why.busyRetry": "O Conselheiro estava ocupado. Tente de novo em instantes.",
 };
 const NEW_KEYS = Object.keys(PT).filter(
   (k) => !["advisor.modeHint_auto", "advisor.balloonLabel", "advisor.webHint", "advisor.lead"].includes(k) && !/^(consent|about|privacy)\./.test(k),
@@ -567,8 +576,8 @@ const REMOVED = [
   "checkNow", "outsideWeb", "outsideCloud", "outsideLang",
 ];
 
-test("F-45 / F-43 chaves novas nos 7 catálogos (24 why, 10 novidades, kind_suggestion)", () => {
-  assert.equal(NEW_KEYS.filter((k) => k.startsWith("advisor.why.")).length, 24);
+test("F-45 / F-43 chaves novas nos 7 catálogos (25 why, 10 novidades, kind_suggestion)", () => {
+  assert.equal(NEW_KEYS.filter((k) => k.startsWith("advisor.why.")).length, 25);
   assert.equal(NEW_KEYS.filter((k) => k.startsWith("whatsNew.items.")).length, 10);
   for (const lang of LANGS) {
     for (const key of NEW_KEYS) assert.equal(typeof at(CATALOGS[lang], key), "string", `${lang} ${key}`);
@@ -765,4 +774,24 @@ test("live ask: style live, one chat per recording, still 4 quick asks", () => {
     assert.equal(CATALOGS[lang].mini.ask_support, undefined, lang);
     for (const id of QUICK_ASKS.filter((x) => x !== "support")) assert.ok(CATALOGS[lang].mini[`ask_${id}`], `${lang} ${id}`);
   }
+});
+
+test("2.8 Ponto de apoio: clique (não toque), três lugares, dica do atalho e nomes do cadastro nos avisos", () => {
+  const TOUCH = /\b(toque|tap|tócalo|touchez|toccalo|tippen)\b|нажмите/i;
+  for (const lang of LANGS) {
+    const c = CATALOGS[lang];
+    assert.doesNotMatch(c.whatsNew.items.advisorSupport, TOUCH, lang);
+    assert.ok(c.whatsNew.items.advisorSupport.startsWith(c.mini.askLabel_support), lang);
+    assert.ok(c.whatsNew.items.advisorSupport.includes(c.mini.pane_ask), `${lang}: cita a aba Perguntar`);
+    assert.ok(c.mini.askHint_support.length > 0, lang);
+    assert.ok(c.advisor.why.busyRetry.length > 0, lang);
+  }
+  assert.equal(CATALOGS.en.mini.askLabel_support, "Quick help");
+  assert.doesNotMatch(JSON.stringify(CATALOGS.en), /Support point/);
+  assert.doesNotMatch(JSON.stringify(CATALOGS.fr), /Point d'appui/);
+  for (const key of ["consent.advisorCloud", "consent.advisorCloudWeb", "help.faq.advisor.a"]) {
+    assert.match(at(CATALOGS.pt, key), /com os nomes cadastrados e os valores trocados por códigos/, key);
+  }
+  assert.doesNotMatch(CATALOGS.pt.advisor.lead, /não como nomes/);
+  assert.doesNotMatch(CATALOGS.ru.advisor.lead, /а не именами/);
 });

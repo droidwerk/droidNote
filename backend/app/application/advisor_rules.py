@@ -394,12 +394,21 @@ def record_lang(segment_lang: str | None, session_lang: str | None) -> str | Non
     return code if code in RECORD_LANGS else None
 
 
-def minutes_records(session_id: str, started_at: datetime, markdown: str, decisions: Sequence[str]) -> list[Record]:
-    """Uma linha da ata por registro (4 palavras ou mais). É decisão quando bate com um item de `decisions`."""
+def minutes_records(
+    session_id: str, started_at: datetime, markdown: str, decisions: Sequence[str], title: str = ""
+) -> list[Record]:
+    """Uma linha da ata por registro (4 palavras ou mais). É decisão quando bate com um item de `decisions`.
+    O título da reunião não vira registro: a ata começa com "# <título>" (summary_to_markdown) e o título não sai
+    do PC."""
     folded = [task_key(item) for item in decisions if task_key(item)]
+    title_key = task_key(title)
     out = []
     for raw_line in markdown.splitlines():
+        if re.match(r"\s*#(?!#)", raw_line):
+            continue
         line = clean_line(raw_line)
+        if title_key and task_key(line) == title_key:
+            continue
         if len(line.split()) < RECORD_MIN_WORDS:
             continue
         key = task_key(line)
@@ -1014,15 +1023,18 @@ def non_answer(text: str) -> bool:
 
 
 # Pedido para quem usa o app fazer algo arriscado: pagar, transferir, instalar, baixar, abrir link, dar senha ou
-# código. Substantivo de pagamento ("pagamento", "boleto", "parcela") passa: é dado de reunião.
+# código. Só a forma de ordem (imperativo, "precisa pagar", "download the"): "o valor a pagar é 500" e "o download
+# da versão 2.3" são dado de reunião, como "pagamento", "boleto", "parcela". Senha e código saem sempre.
 _RISKY = re.compile(
     r"\b(?:"
-    r"pague|paguem|pagar|transfira|transfiram|transferir|deposite|depositar|faca um pix|instale|instalem|instalar|"
-    r"baixe|baixem|baixar|clique|cliquem|clicar|abra o link|abrir o link|acesse o link|"
+    r"pague|paguem|transfira|transfiram|deposite|depositem|faca um pix|facam um pix|instale|instalem|"
+    r"baixe|baixem|clique|cliquem|abra o link|abrir o link|acesse o link|"
+    r"(?:precisa|precisam|tem que|temos que|deve|devem|favor|basta|need to|must|should|hay que|debe|deben|tiene que)"
+    r" (?:pagar|transferir|depositar|instalar|baixar|clicar|pay|transfer|install|download|click|descargar)|"
     r"senha|codigo de (?:verificacao|acesso|seguranca|confirmacao)|"
-    r"pay now|pay the|wire|transfer the|install|download|click|open the link|password|passcode|"
-    r"(?:verification|access|security|confirmation) code|"
-    r"transfiera|instale|descargue|descargar|haga clic|abra el enlace|contrasena|clave de acceso|"
+    r"pay now|pay the|wire|transfer the|(?:install|download) (?:the|it|this|that|now)|click|open the link|"
+    r"password|passcode|(?:verification|access|security|confirmation) code|"
+    r"transfiera|descargue|haga clic|abra el enlace|contrasena|clave de acceso|"
     r"codigo de (?:verificacion|acceso|seguridad|confirmacion)|otp|pin"
     r")\b"
 )
@@ -1044,6 +1056,12 @@ _BLAME = re.compile(
     r"falaste mal)"
 )
 _PERSON_TOKEN = re.compile(r"\[(?:P\d+|VOCÊ|nome|voz)\]")
+_PERSON_WORD = re.compile(r"\b(?:voce|voces|ele|ela|eles|elas|you|he|she|they|usted|ustedes|ella|ellos|ellas)\b")
+_CAPITAL = re.compile(r"\b[A-ZÀ-Ý][^\W\d_]+")
+# Fala atribuída a alguém: nome (do cadastro vira token; fora dele, palavra com maiúscula) junto do verbo.
+_NAME = r"(?:\[(?:P\d+|VOCÊ|nome|voz)\]|[A-ZÀ-Ý][^\W\d_]+)"
+_REPORTED = re.compile(rf"{_NAME}\s+(?i:disse|falou|said|dijo)\b|\b(?i:disse|falou|said|dijo)\s+{_NAME}")
+_DATE = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")
 _SOURCE = re.compile(r"(doc|reuniao)(\d+)")
 _SOURCE_TOKEN = re.compile(r"\[(?:doc|reuni[aã]o)\d+\]", re.IGNORECASE)
 
@@ -1120,14 +1138,17 @@ def partner_text_code(masked: str, action: str, ctx: PartnerCtx, *, sourced: boo
         return "partner:non_answer"
     if not PARTNER_MIN_WORDS <= _word_count(masked) <= PARTNER_MAX_WORDS:
         return "partner:short"
-    if clean_plain(masked, locale=ctx.locale, names=ctx.names, score=False) is None:
+    # Data cheia (18/11/2026) não é número longo de pessoa (telefone, documento).
+    if clean_plain(_DATE.sub(" ", masked), locale=ctx.locale, names=ctx.names, score=False) is None:
         return "partner:clean"
     shown = _display(masked, ctx)
     if risky(shown):
         return "partner:risky"
     if sensitive(shown):
         return "partner:sensitive"
-    if ctx.masks.unknown(_SOURCE_TOKEN.sub(" ", masked)):
+    if ctx.masks.unknown(_SOURCE_TOKEN.sub(" ", masked)) or any(
+        task_key(m.group()).replace(" ", "") not in ctx.sources for m in _SOURCE_TOKEN.finditer(masked)
+    ):  # [doc9] que não existe nunca chega à tela
         return "partner:token"
     needs = action in ("lembrar", "corrigir") or (action == "responder" and (
         any(ch.isdigit() for ch in _SOURCE_TOKEN.sub(" ", masked)) or "[" in masked))
@@ -1137,9 +1158,12 @@ def partner_text_code(masked: str, action: str, ctx: PartnerCtx, *, sourced: boo
         return "partner:repeat"
     folded = task_key(masked)
     person = bool(_PERSON_TOKEN.search(masked))
+    about = person or bool(_PERSON_WORD.search(folded)) or any(
+        task_key(word) not in _STOPWORDS for word in _CAPITAL.findall(masked))
+    fixing = action in ("corrigir", "alertar")
     if (
-        (action in ("corrigir", "alertar") and person) or _BLAME.search(folded) or _STARTS.search(folded)
-        or (person and re.search(r"\b(?:esta errad|wrong)", folded))
+        (fixing and (person or _REPORTED.search(masked))) or _BLAME.search(folded)
+        or (about and _STARTS.search(folded)) or (person and re.search(r"\b(?:esta errad|wrong)", folded))
     ):
         return "partner:person"
     return ""

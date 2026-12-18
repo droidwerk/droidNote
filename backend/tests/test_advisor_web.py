@@ -219,24 +219,21 @@ def test_c64_build_request_shape() -> None:
 
 
 def _usage(**fields) -> str:
-    base = {"day": "2026-12-04", "day_n": 0, "session": "s1", "session_n": 0, "fact_n": 0}
+    base = {"day": "2026-12-04", "day_n": 0, "session": "s1", "session_n": 0}
     return json.dumps({**base, **fields})
 
 
 def test_c73_spend() -> None:
-    first = json.loads(web.spend(None, today="2026-12-04", session_id="s1", fact=False))
-    assert first["day_n"] == 1 and first["session_n"] == 1 and first["fact_n"] == 0
-    assert web.spend(_usage(session_n=web.WEB_SESSION_MAX), today="2026-12-04", session_id="s1", fact=False) is None
+    first = json.loads(web.spend(None, today="2026-12-04", session_id="s1"))
+    assert first["day_n"] == 1 and first["session_n"] == 1 and set(first) == {"day", "day_n", "session", "session_n"}
+    assert web.spend(_usage(session_n=web.WEB_SESSION_MAX), today="2026-12-04", session_id="s1") is None
     at_day = _usage(day_n=web.WEB_DAY_MAX)
-    assert web.spend(at_day, today="2026-12-04", session_id="s2", fact=False) is None
-    assert json.loads(web.spend(at_day, today="2026-12-05", session_id="s2", fact=False))["day_n"] == 1
-    other = json.loads(web.spend(_usage(day_n=4, session_n=2), today="2026-12-04", session_id="s2", fact=False))
+    assert web.spend(at_day, today="2026-12-04", session_id="s2") is None
+    assert json.loads(web.spend(at_day, today="2026-12-05", session_id="s2"))["day_n"] == 1
+    other = json.loads(web.spend(_usage(day_n=4, session_n=2), today="2026-12-04", session_id="s2"))
     assert other["day_n"] == 5 and other["session_n"] == 1
-    facts = _usage(day_n=2, session_n=2, fact_n=web.FACT_WEB_CALLS_MAX)
-    assert web.spend(facts, today="2026-12-04", session_id="s1", fact=True) is None
-    assert web.spend(facts, today="2026-12-04", session_id="s1", fact=False) is not None
     for broken in ("", "{", "[]", '{"day_n": "x"}', '{"day_n": true}', '{"day_n": -1}'):
-        assert web.spend(broken, today="2026-12-04", session_id="s1", fact=False) is None, broken
+        assert web.spend(broken, today="2026-12-04", session_id="s1") is None, broken
 
 
 def test_a31_spend_day() -> None:

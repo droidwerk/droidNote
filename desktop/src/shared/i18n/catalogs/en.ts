@@ -966,7 +966,8 @@ export const en: Messages = {
     askLabel_sofar: "Recap so far",
     askLabel_decided: "What was decided",
     askLabel_missed: "What did I miss",
-    askLabel_support: "Support point",
+    askLabel_support: "Quick help",
+    askHint_support: "The Advisor reads the conversation now and shows what can help.",
     ask_sofar: "Recap the meeting so far in a few bullet points.",
     ask_decided: "What has been decided or agreed in this meeting so far, and who owns it?",
     ask_missed: "Summarize the last few minutes of the conversation: what did I miss?",
@@ -1176,7 +1177,7 @@ export const en: Messages = {
   },
   advisor: {
     name: "Advisor",
-    lead: "Short comments during the recording, only when there is something useful. When someone asks you something, it shows a ready answer; it brings back a fact you forgot, from documents and earlier meetings; and it points out a number, date or amount that does not match a written source, always with the source. It works with the OpenAI engine: during the meeting, in each call, it sends to OpenAI, outside Brazil, the last minutes of the conversation text (up to 8), with who spoke as codes ([VOCÊ] for you, [P1]...), not names, a short summary of this meeting that stays only in memory during the recording, up to 4 excerpts of the documents of this recording, up to 6 excerpts of earlier meetings, also of those recorded with local models, with the kind of excerpt and the meeting date, without the title and without who spoke, up to 5 open tasks of the series, without the owner, the last 4 comments it showed, and your tone and instructions. Names from your people list are replaced by codes ([P1], [P2]...), and amounts and long numbers by [valor1], [número1]...; the map back stays on this computer; a name that is not in the list may go along. It calls OpenAI up to 120 times per meeting. Warn the participants first: the notice is in Preferences, Meetings. It was made not to write about people and it does not read emotion or tone of voice; it can show a passage of your meetings as it was recorded.",
+    lead: "Short comments during the recording, only when there is something useful. When someone asks you something, it shows a ready answer; it brings back a fact you forgot, from documents and earlier meetings; and it points out a number, date or amount that does not match a written source, always with the source. It works with the OpenAI engine: during the meeting, in each call, it sends to OpenAI, outside Brazil, the last minutes of the conversation text (up to 8), with who spoke replaced by codes ([VOCÊ] for you, [P1]...), a short summary of this meeting that stays only in memory during the recording, up to 4 excerpts of the documents of this recording, up to 6 excerpts of earlier meetings, also of those recorded with local models, with the kind of excerpt and the meeting date, without the title and without who spoke, up to 5 open tasks of the series, without the owner, the last 4 comments it showed, and your tone and instructions. Names from your people list are replaced by codes ([P1], [P2]...), and amounts and long numbers by [valor1], [número1]...; the map back stays on this computer; a name that is not in the list may go along. It calls OpenAI up to 120 times per meeting. Warn the participants first: the notice is in Preferences, Meetings. It was made not to write about people and it does not read emotion or tone of voice; it can show a passage of your meetings as it was recorded.",
     modeLabel: "How it works",
     mode_off: "Off",
     mode_ask: "Only when I call it",
@@ -1201,6 +1202,7 @@ export const en: Messages = {
     goTo: "Go to this moment",
     openSource: "Open meeting",
     capsuleOther: "There is a record from another meeting about this.",
+    capsuleCorrect: "See the fact and the source in the main window.",
     nothingNow: "Nothing to note now.",
     tab: "Advisor",
     minutesTitle: "Advisor comments",
@@ -1271,6 +1273,7 @@ export const en: Messages = {
     openEngine: "Open Preferences",
     why: {
       busy: "The Advisor was busy. It will try again.",
+      busyRetry: "The Advisor was busy. Try again in a moment.",
       lang: "No comment: it does not work in this language yet.",
       capMeeting: "Query limit for this meeting reached.",
       capDay: "Query limit for today reached.",
@@ -1306,8 +1309,8 @@ export const en: Messages = {
   consent: {
     advisorAdded: "DroidNote adds to your notice: “{line}”",
     advisor: "An AI assistant on my computer follows the conversation, looks up my earlier meetings and gives me suggestions.",
-    advisorCloud: "An AI assistant follows the conversation, looks up my earlier meetings and gives me suggestions. For this, during the meeting, parts of the text of this conversation, a short summary of it and up to 6 excerpts of earlier meetings, with their date and with names and amounts replaced by codes, are sent to OpenAI, outside Brazil. Excerpts of this conversation may also be used this way in future meetings.",
-    advisorCloudWeb: "An AI assistant follows the conversation, looks up my earlier meetings and gives me suggestions. For this, during the meeting, parts of the text of this conversation, a short summary of it and up to 6 excerpts of earlier meetings, with their date and with names and amounts replaced by codes, are sent to OpenAI, outside Brazil. Excerpts of this conversation may also be used this way in future meetings. Only public facts, such as a law or a standard, may be searched on the internet.",
+    advisorCloud: "An AI assistant follows the conversation, looks up my earlier meetings and gives me suggestions. For this, during the meeting, parts of the text of this conversation, a short summary of it and up to 6 excerpts of earlier meetings, with their date and with names from the people list and amounts replaced by codes, are sent to OpenAI, outside Brazil. Excerpts of this conversation may also be used this way in future meetings.",
+    advisorCloudWeb: "An AI assistant follows the conversation, looks up my earlier meetings and gives me suggestions. For this, during the meeting, parts of the text of this conversation, a short summary of it and up to 6 excerpts of earlier meetings, with their date and with names from the people list and amounts replaced by codes, are sent to OpenAI, outside Brazil. Excerpts of this conversation may also be used this way in future meetings. Only public facts, such as a law or a standard, may be searched on the internet.",
     default: "Hi! I'm using DroidNote to transcribe this conversation and take notes. Everything stays on my computer only. If you'd rather I didn't record, just let me know.",
     defaultCloud: "Hi! I'm using DroidNote to transcribe this conversation and take notes. The audio and text go through OpenAI's cloud service, and the notes stay on my computer. If you'd rather I didn't record, just let me know.",
     short: "Notice",
@@ -1460,7 +1463,7 @@ export const en: Messages = {
       voicesClean: "The Voices panel no longer fills up with short “Voice N” lanes: a short piece of speech goes back to the voice that said it, and the speech of a voice that was recognized or that you named, yours included, no longer passes to someone else.",
       advisorData: "What goes to OpenAI now: with the Advisor on, besides the last minutes of the conversation and the document excerpts, up to 6 excerpts of earlier meetings go (decisions, minutes, tasks and speech, also of meetings recorded with local models), with the meeting date, without the title and without who spoke, plus a short summary of this meeting that stays only in memory during the recording. Names from your people list and amounts become codes; a name outside the list may go along. It asks OpenAI more often, up to 120 times per meeting. Internet search, if on, is only for public facts from outside, such as a law, a standard or a product version. All of it goes to OpenAI, outside Brazil. To turn it off: Preferences, Advisor.",
       advisorPartner: "The Advisor now works as your partner in the meeting: when someone asks you something, it shows a ready answer; when you forget a fact, it brings back what is in the documents and earlier meetings; when someone says a number, date or amount that does not match a written source, it shows the right fact and the source. Otherwise it stays quiet: no comments on greetings or small talk.",
-      advisorSupport: "Support point: a new button in the recording bubble. Tap it and the Advisor looks at the conversation right away and shows what can help now, with the source. It replaces “What do I say now?”.",
+      advisorSupport: "Quick help: a new shortcut in Ask, in the bubble and on the recording screen. Click it and the Advisor reads the conversation and shows what helps now, with the source. It replaces “What do I say now?”.",
     },
     listAria: "List of what's new",
   },
@@ -1636,11 +1639,11 @@ export const en: Messages = {
     faq: {
       advisor: {
         q: "What is the Advisor?",
-        a: "It follows the conversation text and makes short comments, such as an answer when someone asks you something or a fact you forgot.\nIt also brings back what was said in other meetings and in the documents, shows where it came from and points out a fact that does not match a written source. It works only with the OpenAI engine: during the meeting, excerpts of this conversation, up to 6 excerpts of earlier meetings with the meeting date, also of those recorded with local models, with names and amounts replaced by codes, and a short summary of this meeting go to OpenAI, outside Brazil. Internet search, if on, is only for public facts from outside. The full list is in the Usage and privacy policy. It works in conversations in Portuguese, English and Spanish.\nIt is off by default. Turn it on in Preferences, Advisor tab.\nIt talks only about the conversation. It is not meant to evaluate people, as in a job interview or a performance review.",
+        a: "It follows the conversation text and makes short comments, such as an answer when someone asks you something or a fact you forgot.\nIt also brings back what was said in other meetings and in the documents, shows where it came from and points out a fact that does not match a written source. It works only with the OpenAI engine: during the meeting, excerpts of this conversation, up to 6 excerpts of earlier meetings with the meeting date, also of those recorded with local models, with names from the people list and amounts replaced by codes, and a short summary of this meeting go to OpenAI, outside Brazil. Internet search, if on, is only for public facts from outside. The full list is in the Usage and privacy policy. It works in conversations in Portuguese, English and Spanish.\nIt is off by default. Turn it on in Preferences, Advisor tab.\nIt talks only about the conversation. It is not meant to evaluate people, as in a job interview or a performance review.",
       },
       advisorWeb: {
         q: "Does the Advisor answer doubts?",
-        a: "When someone asks you something, the Advisor shows a ready answer from the conversation, the documents and earlier meetings, with the source. For this it uses the OpenAI model, with your Advisor instructions; up to 6 excerpts of earlier meetings go along, with the meeting date and with names and amounts replaced by codes, plus a short summary of this meeting.\nYou can also turn on “Search the internet”. It is off by default. It searches only public facts from outside your meetings, such as a law, a standard or a product version. It writes the question and only the question is sent. Names from your people list, codes and amounts stop the sending; a company, client or project name may go along. Warn the participants first.\nEach search costs about US$ 0.02 on your OpenAI account, with a limit per meeting and per day.\nLike every automatic comment, the answer can be wrong.",
+        a: "When someone asks you something, the Advisor shows a ready answer from the conversation, the documents and earlier meetings, with the source. For this it uses the OpenAI model, with your Advisor instructions; up to 6 excerpts of earlier meetings go along, with the meeting date and with names from the people list and amounts replaced by codes, plus a short summary of this meeting.\nYou can also turn on “Search the internet”. It is off by default. It searches only public facts from outside your meetings, such as a law, a standard or a product version. It writes the question and only the question is sent. Names from your people list, codes and amounts stop the sending; a company, client or project name may go along. Warn the participants first.\nEach search costs about US$ 0.02 on your OpenAI account, with a limit per meeting and per day.\nLike every automatic comment, the answer can be wrong.",
       },
       winWarning: {
         q: "Windows warned that the app may be unsafe. Is it safe?",

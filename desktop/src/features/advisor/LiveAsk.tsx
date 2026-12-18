@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { api, askChat } from "../../shared/api/client";
 import type { AdvisorComment } from "../../shared/api/types";
@@ -47,6 +47,7 @@ export function LiveAsk({
   const [noted, setNoted] = useState<AdvisorComment[] | null>(null);
   const [noteFail, setNoteFail] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const hintId = useId();
 
   async function check() {
     if (checking) return;
@@ -72,6 +73,8 @@ export function LiveAsk({
     const before = answer;
     setAsking(true);
     setRefused(false);
+    setNoted(null);
+    setNoteFail(null);
     setAnswer("");
     setQuestion("");
     try {
@@ -108,8 +111,19 @@ export function LiveAsk({
           {QUICK_ASKS.map((id) =>
             id === "support" ? (
               mode !== "off" && canCheck ? (
-                <button key={id} type="button" className="chip" disabled={checking} onClick={() => void check()}>
+                <button
+                  key={id}
+                  type="button"
+                  className="chip"
+                  disabled={checking}
+                  title={t("mini.askHint_support")}
+                  aria-describedby={hintId}
+                  onClick={() => void check()}
+                >
                   {t("mini.askLabel_support")}
+                  <span id={hintId} hidden>
+                    {t("mini.askHint_support")}
+                  </span>
                 </button>
               ) : null
             ) : (
@@ -140,7 +154,15 @@ export function LiveAsk({
         <div className="mini-answer" aria-live="polite">
           <Markdown text={answer} />
           {!asking ? (
-            <button type="button" className="mini-link" onClick={() => setAnswer("")}>
+            <button
+              type="button"
+              className="mini-link"
+              onClick={() => {
+                setAnswer("");
+                setNoted(null);
+                setNoteFail(null);
+              }}
+            >
               {t("mini.askAgain")}
             </button>
           ) : null}

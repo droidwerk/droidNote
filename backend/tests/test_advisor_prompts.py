@@ -87,8 +87,10 @@ def test_health_lines_dropped() -> None:
 
 
 def test_system_formats_language_tone_and_length() -> None:
-    assert prompts.ADVISOR_PARTNER_VERSION == 1
+    assert prompts.ADVISOR_PARTNER_VERSION == 2
     pt = prompts.advisor_partner_system("pt", "warm", "short")
+    assert "só repete o que foi dito nos últimos 2 minutos" in pt and "traga um único item" in pt
+    assert "reescrita a partir da conversa" in prompts.ADVISOR_WEB_SYSTEM
     assert "escreva \"texto\" em Brazilian Portuguese" in pt and "Tom: cordial." in pt
     assert "no máximo 30 palavras" in pt
     assert "no máximo 45 palavras" in prompts.advisor_partner_system("en", "neutral", "normal")

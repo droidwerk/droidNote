@@ -24,7 +24,7 @@ O DroidNote roda no seu computador. Esta página diz o que fica nele, o que sai,
 - o título e os tópicos do mapa mental, quando você pede para reorganizá-lo;
 - nomes do seu cadastro de pessoas, quando o app usa o texto para descobrir quem falou.
 
-**Conselheiro.** Vem desligado e só funciona com o motor OpenAI. Com ele ligado, durante a reunião, ele consulta a OpenAI quando alguém faz uma pergunta a você, quando você hesita ("não lembro"), quando alguém diz um número, data ou valor, quando uma pergunta fica sem resposta, quando você toca em "Ponto de apoio" e, a cada 3 minutos, para rever o assunto. Até 120 consultas por reunião. Em cada consulta vão para a OpenAI:
+**Conselheiro.** Vem desligado e só funciona com o motor OpenAI. Com ele ligado, durante a reunião, ele consulta a OpenAI quando alguém faz uma pergunta a você, quando você hesita ("não lembro"), quando alguém diz um número, data ou valor, quando uma pergunta fica sem resposta, quando você clica em "Ponto de apoio" e, a cada 3 minutos, para rever o assunto. Até 120 consultas por reunião. Em cada consulta vão para a OpenAI:
 
 - os últimos minutos do texto da conversa (até 8), com quem falou mostrado como códigos ([VOCÊ], [P1]...), não como nomes;
 - um resumo curto desta reunião (assunto, decisões, dados e pontos em aberto), escrito pelo próprio Conselheiro e reenviado na consulta seguinte. Ele fica só na memória do app durante a gravação e não é salvo;

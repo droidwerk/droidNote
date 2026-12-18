@@ -14,6 +14,7 @@ import pytest
 from app.application import advisor as advisor_module
 from app.application import advisor_rules as rules
 from app.application.advisor_recall import AdvisorRecall
+from app.application.summarize import summary_to_markdown
 from app.domain.models import (
     AdvisorComment,
     ChatDocument,
@@ -307,15 +308,16 @@ async def test_c2_answer_from_a_document(tmp_path, caplog) -> None:
 
 async def _other_meeting(env, *, days: int = 3) -> Session:
     started = datetime.now(tz=UTC) - timedelta(days=days)
-    other = Session(id=new_id(), title="ZZ-OTHER-TITLE Fornecedor", started_at=started, ended_at=started,
-                    status="stopped")
+    # Título de 4+ palavras com as palavras da consulta: sem o corte do "# título", viraria registro da ata.
+    other = Session(id=new_id(), title="ZZ-OTHER-TITLE prazo de entrega do contrato do fornecedor",
+                    started_at=started, ended_at=started, status="stopped")
     await env.store.create_session(other)
+    decisions = ["Prazo de entrega do contrato fechado em 20/01",
+                 "Marina Prado entrega o contrato revisado do fornecedor",
+                 "Prazo de entrega do contrato com licença médica da equipe"]
     await env.store.save_summary(Summary(
-        id=new_id(), session_id=other.id, highlights=[], decisions=["Prazo de entrega do contrato fechado em 20/01"],
-        action_items=[], raw_text="", created_at=started,
-        notes_markdown="## Decisões\n- Prazo de entrega do contrato fechado em 20/01\n"
-                       "- Marina Prado entrega o contrato revisado do fornecedor\n"
-                       "- Prazo de entrega do contrato com licença médica da equipe\n"))
+        id=new_id(), session_id=other.id, highlights=[], decisions=decisions[:1], action_items=[], raw_text="",
+        created_at=started, notes_markdown=summary_to_markdown(other.title, {"decisions": decisions})))
     zelia = await env.store.create_person("Zélia Quaresma")
     await env.store.add_segment(TranscriptSegment(
         id=new_id(), session_id=other.id, start_ms=0, end_ms=4000, speaker_id=zelia.id, source="ZZSYS",
@@ -665,16 +667,29 @@ async def test_t5_check_now_one_partner_card_plus_rule_cards(tmp_path) -> None:
 async def test_t5_waits_for_a_running_tick(tmp_path) -> None:
     env = await _env(tmp_path, answers=(reply("lembrar", "O prazo de entrega registrado é 20/01.", ["doc1"]),))
     await _doc(env)
-    env.service._busy = True
+    await env.service._lock.acquire()
 
     async def release() -> None:
         await asyncio.sleep(0.2)
-        env.service._busy = False
+        env.service._lock.release()
 
     task = asyncio.create_task(release())
     got = await env.service.check_now()
     await task
     assert [c.kind for c in got] == ["remind"]
+
+
+async def test_t5_tick_still_running_after_the_wait_gives_busy(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(advisor_module, "CHECK_NOW_WAIT_S", 0.1)
+    env = await _env(tmp_path, answers=(reply("lembrar", "O prazo de entrega registrado é 20/01.", ["doc1"]),))
+    await _doc(env)
+    await env.service._lock.acquire()  # o tique que não terminou
+    assert await env.service.check_now() == []
+    assert env.llm.calls == [] and _code(env) == "skipped:busy"
+    assert env.service._lock.locked()  # o pedido nunca solta a trava do tique
+    assert await env.service.tick() is None and env.llm.calls == []  # nem um tique novo corre junto
+    env.service._lock.release()
+    assert [c.kind for c in await env.service.check_now()] == ["remind"]
 
 
 # ------------------------------------------------------------------------- T6: varredura
@@ -726,15 +741,100 @@ async def test_p9_sensitive_text_never_reaches_any_block(tmp_path) -> None:
     await env.store.add_advisor_comment(AdvisorComment(
         id=new_id(), session_id=env.session.id, at_ms=0, kind="remind", text=f"O prazo da {sick} é sexta.",
         dedupe_key="remind:old", origin="asked", created_at=datetime.now(tz=UTC), worded=True))
-    env.service._state = {"assunto": f"Entrega e {sick}", "decisoes": [], "dados": [], "abertas": []}
+    # O estado entra pela resposta do modelo (read_state), como na gravação; a segunda consulta o mostra.
+    env.llm.answers = [reply(estado={"assunto": f"Entrega e {sick}", "decisoes": [f"Pausa por {sick}"],
+                                     "dados": ["Entrega do contrato em 20/01"], "abertas": []}), SILENT]
     await env.service.tick()
-    [call] = env.llm.calls
-    assert "licença" not in call["prompt"] and "médica" not in call["prompt"]
-    assert "Cláusula 4" in call["prompt"]
+    env.clock.t += 20
+    await _say(env, "Você pode confirmar o valor fixo do contrato do fornecedor?", 30_000)
+    await env.service.tick()
+    first, second = env.llm.calls
+    state = second["prompt"].split("<estado>\n")[1].split("\n</estado>")[0]
+    assert "Entrega do contrato em" in state
+    for call in (first, second):
+        assert "licença" not in call["prompt"] and "médica" not in call["prompt"]
+        assert "Cláusula 4" in call["prompt"]
 
 
 async def test_sensitive_trigger_line_makes_no_call(tmp_path) -> None:
     env = await _env(tmp_path, lines=(("Você vai tirar licença médica na semana do contrato?", 5_000, 10_000,
                                        "loopback"),))
     await _ticks(env, 3, 20)
-    assert env.llm.calls == [] and _code(env) == "gate:person"
+    assert env.llm.calls == [] and _code(env) == "partner:sensitive"
+
+
+# ------------------------------------------------------------------------- rodada 1: portões e idioma
+
+
+def test_p1_minutes_title_never_becomes_a_record() -> None:
+    title = "ZZ-OTHER-TITLE Alinhamento contrato fornecedor Acme"
+    markdown = summary_to_markdown(title, {"decisions": ["Prazo do contrato fechado em 20/01"]})
+    markdown += f"\n{title}\n"  # a mesma linha fora do cabeçalho também fica
+    found = rules.minutes_records("s1", datetime.now(tz=UTC), markdown, ["Prazo do contrato fechado em 20/01"],
+                                  title)
+    assert [(r.kind, r.text) for r in found] == [("decision", "Prazo do contrato fechado em 20/01")]
+
+
+async def test_lang_other_than_pt_en_es_makes_no_call(tmp_path) -> None:
+    store = out.SqliteStore(tmp_path / "db.sqlite")
+    await store.initialize()
+    session = Session(id=new_id(), title="T", started_at=datetime.now(tz=UTC), ended_at=None, status="recording",
+                      capture_mode="meeting", language="de")
+    await store.create_session(session)
+    env = await _env(tmp_path, answers=(ANSWER,), store=store, session=session)
+    await _say(env, "Kannst du die Lieferfrist des Vertrags mit dem Lieferanten bestätigen?", 10_000)
+    await _ticks(env, 3, 20)
+    assert env.llm.calls == [] and _code(env) == "skipped:lang"
+    assert await env.service.check_now() == [] and env.llm.calls == []
+    env.service._lang = "pt"  # a fala não foi gasta: com o idioma coberto, o mesmo gatilho consulta
+    await env.service.tick()
+    assert len(env.llm.calls) == 1
+
+
+async def test_lang_comes_from_the_detected_speech_in_auto_sessions(tmp_path) -> None:
+    store = out.SqliteStore(tmp_path / "db.sqlite")
+    await store.initialize()
+    session = Session(id=new_id(), title="T", started_at=datetime.now(tz=UTC), ended_at=None, status="recording",
+                      capture_mode="meeting", language=None)
+    await store.create_session(session)
+    env = await _env(tmp_path, answers=(ANSWER,), store=store, session=session)
+    await _say(env, "Kannst du die Lieferfrist des Vertrags mit dem Lieferanten bestätigen?", 10_000, language="de")
+    await _ticks(env, 2, 20)
+    assert env.llm.calls == [] and _code(env) == "skipped:lang"
+    await _say(env, ASK_YOU, 60_000, language="pt")
+    await env.service.tick()
+    assert len(env.llm.calls) == 1
+
+
+@pytest.mark.parametrize(("action", "text"), [
+    ("responder", "Na reunião de 18/11/2026 ficou em 2% ao mês."),
+    ("responder", "Em 30/10/2026 a gráfica ofereceu 12% de desconto."),
+    ("corrigir", "O valor da parcela está certo no contrato: 500 por mês."),
+    ("responder", "O valor a pagar na entrega é 500, segundo o contrato."),
+    ("responder", "O prazo do download da versão 2.3 é 20/01."),
+])
+def test_round1_must_pass(action, text) -> None:
+    assert rules.partner_text_code(text, action, _ctx(), sourced=True) == ""
+
+
+@pytest.mark.parametrize(("action", "text", "code"), [
+    ("responder", "O telefone do suporte é 11 98765-4321 desde ontem.", "partner:clean"),
+    ("responder", "O protocolo do pedido é 2026/123456789 no portal.", "partner:clean"),
+    ("responder", "Pague o boleto agora mesmo.", "partner:risky"),
+    ("responder", "Baixe o arquivo e instale hoje.", "partner:risky"),
+    ("responder", "Você precisa pagar a taxa hoje.", "partner:risky"),
+    ("responder", "O prazo está no [doc9], cláusula 4, em 20/01.", "partner:token"),
+    ("lembrar", "Segundo a [reuniao7], o prazo ficou em 20/01.", "partner:token"),
+    ("corrigir", "Ana disse 20; o registrado é 15.", "partner:person"),
+    ("alertar", "Como Bruno falou, a entrega não tem data.", "partner:person"),
+    ("corrigir", "The deadline is 15/03, as Bruno said.", "partner:person"),
+    ("responder", "Ana está certa, o prazo é 15/03.", "partner:person"),
+    ("responder", "Ele está errado sobre o prazo de 15/03.", "partner:person"),
+])
+def test_round1_must_fail(action, text, code) -> None:
+    assert rules.partner_text_code(text, action, _ctx(), sourced=True) == code
+
+
+def test_unknown_source_token_never_shown() -> None:
+    raw = reply("responder", "O prazo está no [doc9], cláusula 4, em 20/01.", ["doc1"])
+    assert rules.read_partner(raw, _ctx()) == (None, "partner:token")

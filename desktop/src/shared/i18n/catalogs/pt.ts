@@ -969,6 +969,7 @@ export const pt = {
     askLabel_decided: "O que foi decidido",
     askLabel_missed: "O que eu perdi",
     askLabel_support: "Ponto de apoio",
+    askHint_support: "O Conselheiro lê a conversa agora e mostra o que pode ajudar.",
     ask_sofar: "Resuma a reunião até agora em poucos tópicos.",
     ask_decided: "O que já foi decidido ou combinado nesta reunião, e quem ficou responsável?",
     ask_missed: "Resuma os últimos minutos da conversa: o que eu perdi?",
@@ -1178,7 +1179,7 @@ export const pt = {
   },
   advisor: {
     name: "Conselheiro",
-    lead: "Comentários curtos durante a gravação, só quando há algo útil. Quando alguém pergunta algo a você, ele mostra uma resposta pronta; traz o dado que você esqueceu, de documentos e reuniões anteriores; e aponta um número, data ou valor que não bate com uma fonte escrita, sempre com a fonte. Funciona com o motor OpenAI: durante a reunião, em cada consulta, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa (até 8), com quem falou como códigos ([VOCÊ], [P1]...), não como nomes, um resumo curto desta reunião, que fica só na memória durante a gravação, até 4 trechos dos documentos desta gravação, até 6 trechos de reuniões anteriores, também das gravadas com modelos locais, com o tipo do trecho e a data da reunião, sem o título e sem quem falou, até 5 tarefas abertas da série, sem o responsável, os últimos 4 comentários que ele mostrou, e o seu tom e as suas instruções. Nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome que não está no cadastro pode ir junto. Consulta a OpenAI até 120 vezes por reunião. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
+    lead: "Comentários curtos durante a gravação, só quando há algo útil. Quando alguém pergunta algo a você, ele mostra uma resposta pronta; traz o dado que você esqueceu, de documentos e reuniões anteriores; e aponta um número, data ou valor que não bate com uma fonte escrita, sempre com a fonte. Funciona com o motor OpenAI: durante a reunião, em cada consulta, envia à OpenAI, fora do Brasil, os últimos minutos do texto da conversa (até 8), com quem falou trocado por códigos ([VOCÊ], [P1]...), um resumo curto desta reunião, que fica só na memória durante a gravação, até 4 trechos dos documentos desta gravação, até 6 trechos de reuniões anteriores, também das gravadas com modelos locais, com o tipo do trecho e a data da reunião, sem o título e sem quem falou, até 5 tarefas abertas da série, sem o responsável, os últimos 4 comentários que ele mostrou, e o seu tom e as suas instruções. Nomes do seu cadastro de pessoas são trocados por códigos ([P1], [P2]...), e valores e números longos por [valor1], [número1]...; o mapa de volta fica neste computador; um nome que não está no cadastro pode ir junto. Consulta a OpenAI até 120 vezes por reunião. Avise os participantes antes: o aviso fica em Preferências, Reuniões. Ele foi feito para não escrever sobre pessoas e não lê emoção nem tom de voz; pode mostrar um trecho das suas reuniões do jeito que está registrado.",
     modeLabel: "Como ele trabalha",
     mode_off: "Desligado",
     mode_ask: "Só quando eu chamar",
@@ -1203,6 +1204,7 @@ export const pt = {
     goTo: "Ir para o trecho",
     openSource: "Abrir reunião",
     capsuleOther: "Há um registro de outra reunião sobre isso.",
+    capsuleCorrect: "Veja o dado e a fonte na janela principal.",
     nothingNow: "Nada a notar agora.",
     tab: "Conselheiro",
     minutesTitle: "Comentários do Conselheiro",
@@ -1273,6 +1275,7 @@ export const pt = {
     openEngine: "Abrir Preferências",
     why: {
       busy: "O Conselheiro estava ocupado. Ele tenta de novo.",
+      busyRetry: "O Conselheiro estava ocupado. Tente de novo em instantes.",
       lang: "Não comentou: ainda não funciona neste idioma.",
       capMeeting: "Limite de consultas desta reunião atingido.",
       capDay: "Limite de consultas de hoje atingido.",
@@ -1308,8 +1311,8 @@ export const pt = {
   consent: {
     advisorAdded: "O DroidNote acrescenta ao seu aviso: “{line}”",
     advisor: "Um assistente de IA no meu computador acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões.",
-    advisorCloud: "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com nomes e valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras.",
-    advisorCloudWeb: "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com nomes e valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras. Só fatos públicos, como lei ou norma, podem ser pesquisados na internet.",
+    advisorCloud: "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com os nomes cadastrados e os valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras.",
+    advisorCloudWeb: "Um assistente de IA acompanha a conversa, consulta minhas reuniões anteriores e me dá sugestões. Para isso, durante a reunião, trechos do texto desta conversa, um resumo curto dela e até 6 trechos de reuniões anteriores, com a data e com os nomes cadastrados e os valores trocados por códigos, são enviados à OpenAI, fora do Brasil. Trechos desta conversa também podem ser consultados assim em reuniões futuras. Só fatos públicos, como lei ou norma, podem ser pesquisados na internet.",
     default: "Olá! Estou usando o DroidNote para transcrever esta conversa e fazer as anotações. Tudo fica só no meu computador. Se preferir que eu não grave, é só avisar.",
     defaultCloud: "Olá! Estou usando o DroidNote para transcrever esta conversa e fazer as anotações. O áudio e o texto passam pela OpenAI, fora do Brasil, e as notas ficam no meu computador. Se preferir que eu não grave, é só avisar.",
     short: "Aviso",
@@ -1462,7 +1465,7 @@ export const pt = {
       voicesClean: "O painel Vozes não se enche mais de “Voz N” curtas: um trecho curto volta para a voz que o disse, e a fala de uma voz reconhecida ou que você nomeou, inclusive a sua, não passa mais para outra pessoa.",
       advisorData: "O que vai para a OpenAI agora: com o Conselheiro ligado, além dos últimos minutos da conversa e dos trechos dos documentos, vão até 6 trechos de reuniões anteriores (decisões, atas, tarefas e falas, também das gravadas com modelos locais), com a data da reunião, sem o título e sem quem falou, e um resumo curto desta reunião, que fica só na memória durante a gravação. Nomes do seu cadastro e valores viram códigos; um nome fora do cadastro pode ir junto. Ele consulta a OpenAI mais vezes, até 120 por reunião. A pesquisa na internet, se ligada, é só para fatos públicos de fora, como lei, norma ou versão de produto. Tudo vai para a OpenAI, fora do Brasil. Para desligar: Preferências, Conselheiro.",
       advisorPartner: "O Conselheiro agora trabalha como seu parceiro na reunião: quando alguém pergunta algo a você, mostra uma resposta pronta; quando você esquece um dado, traz o que está nos documentos e nas reuniões anteriores; quando alguém diz um número, data ou valor que não bate com uma fonte escrita, mostra o dado certo e a fonte. Fora disso, fica quieto: não comenta cumprimentos nem conversa à toa.",
-      advisorSupport: "Ponto de apoio: um botão novo na bolha da gravação. Toque nele e o Conselheiro olha a conversa na hora e mostra o que pode ajudar agora, com a fonte. Ele substitui “O que eu falo agora?”.",
+      advisorSupport: "Ponto de apoio: novo atalho em Perguntar, na bolha e na tela da gravação. Clique e o Conselheiro lê a conversa e mostra o que ajuda agora, com a fonte. Substitui “O que eu falo agora?”.",
     },
     listAria: "Lista de novidades",
   },
@@ -1638,11 +1641,11 @@ export const pt = {
     faq: {
       advisor: {
         q: "O que é o Conselheiro?",
-        a: "Ele acompanha o texto da conversa e faz comentários curtos, como uma resposta quando perguntam algo a você ou um dado que você esqueceu.\nEle também lembra o que já foi dito em outras reuniões e nos documentos, mostra de onde veio e aponta um dado que não bate com uma fonte escrita. Funciona só com o motor da OpenAI: durante a reunião, trechos desta conversa, até 6 trechos de reuniões anteriores com a data da reunião, inclusive das gravadas com modelos locais, com nomes e valores trocados por códigos, e um resumo curto desta reunião vão para a OpenAI, fora do Brasil. A pesquisa na internet, se ligada, é só para fatos públicos de fora. A lista completa está na Política de uso e privacidade. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
+        a: "Ele acompanha o texto da conversa e faz comentários curtos, como uma resposta quando perguntam algo a você ou um dado que você esqueceu.\nEle também lembra o que já foi dito em outras reuniões e nos documentos, mostra de onde veio e aponta um dado que não bate com uma fonte escrita. Funciona só com o motor da OpenAI: durante a reunião, trechos desta conversa, até 6 trechos de reuniões anteriores com a data da reunião, inclusive das gravadas com modelos locais, com os nomes cadastrados e os valores trocados por códigos, e um resumo curto desta reunião vão para a OpenAI, fora do Brasil. A pesquisa na internet, se ligada, é só para fatos públicos de fora. A lista completa está na Política de uso e privacidade. Funciona em conversas em português, inglês e espanhol.\nVem desligado. Ligue em Preferências, na aba Conselheiro.\nEle fala só da conversa. Não serve para avaliar pessoas, como em entrevista de emprego ou avaliação de desempenho.",
       },
       advisorWeb: {
         q: "O Conselheiro responde dúvidas?",
-        a: "Quando alguém pergunta algo a você, o Conselheiro mostra uma resposta pronta, a partir da conversa, dos documentos e das reuniões anteriores, com a fonte. Para isso usa o modelo da OpenAI, com as suas instruções do Conselheiro; vão junto até 6 trechos de reuniões anteriores, com a data e com nomes e valores trocados por códigos, e um resumo curto desta reunião.\nVocê também pode ligar “Pesquisar na internet”. Vem desligado. Ele só pesquisa fatos públicos de fora das suas reuniões, como lei, norma ou versão de produto. Ele escreve a pergunta e só ela é enviada. Nomes do seu cadastro de pessoas, códigos e valores barram o envio; nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes.\nCada pesquisa custa cerca de US$ 0,02 na sua conta da OpenAI, com limite por reunião e por dia.\nComo todo comentário automático, a resposta pode errar.",
+        a: "Quando alguém pergunta algo a você, o Conselheiro mostra uma resposta pronta, a partir da conversa, dos documentos e das reuniões anteriores, com a fonte. Para isso usa o modelo da OpenAI, com as suas instruções do Conselheiro; vão junto até 6 trechos de reuniões anteriores, com a data e com os nomes cadastrados e os valores trocados por códigos, e um resumo curto desta reunião.\nVocê também pode ligar “Pesquisar na internet”. Vem desligado. Ele só pesquisa fatos públicos de fora das suas reuniões, como lei, norma ou versão de produto. Ele escreve a pergunta e só ela é enviada. Nomes do seu cadastro de pessoas, códigos e valores barram o envio; nome de empresa, cliente ou projeto pode ir junto. Avise os participantes antes.\nCada pesquisa custa cerca de US$ 0,02 na sua conta da OpenAI, com limite por reunião e por dia.\nComo todo comentário automático, a resposta pode errar.",
       },
       winWarning: {
         q: "O Windows avisou que o app pode ser perigoso. É seguro?",

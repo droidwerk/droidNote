@@ -58,10 +58,12 @@ class AdvisorRecall:
         live = next((s for s in sessions if s.id == exclude), None)
         others = [s for s in sessions if s.id != exclude and s.id not in left_out]
         started = {s.id: s.started_at for s in others}
+        titles = {s.id: s.title for s in others}
         records: list[Record] = []
         for session_id, notes, decisions in await self._store.list_minutes():
             if session_id in started:
-                records += minutes_records(session_id, started[session_id], notes, decisions)
+                records += minutes_records(session_id, started[session_id], notes, decisions,
+                                           titles[session_id])
         for task in await self._store.list_tasks():
             if task.session_id in started:  # tarefa digitada sem conversa não tem reunião para citar
                 records.append(Record("task", task.session_id, task.id, _one_line(task.text),

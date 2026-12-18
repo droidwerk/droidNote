@@ -57,8 +57,10 @@ export function AdvisorBalloon({
   }
 
   const text = capsuleText(comment, t);
-  // Na bolha, o aviso fixo já diz o que é: sem linha do tipo.
-  const kindLine = ANSWER_KINDS.includes(comment.kind) && text === comment.text ? t(`advisor.kind_${comment.kind}`) : null;
+  // Aviso de outra reunião já diz o que é: sem linha do tipo. "Confira este dado" mostra o tipo e o aviso que aponta
+  // a janela principal, nunca o nome do tipo duas vezes.
+  const kindLine =
+    ANSWER_KINDS.includes(comment.kind) && (text === comment.text || comment.kind === "correct") ? t(`advisor.kind_${comment.kind}`) : null;
   return (
     <div className="advisor-balloon is-capsule" role="status" aria-live="polite">
       <p className="advisor-meta">

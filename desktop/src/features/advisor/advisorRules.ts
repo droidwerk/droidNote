@@ -199,6 +199,7 @@ const WHY: Record<string, WhyKey> = {
   "skipped:asr_busy": "advisor.why.busy",
   "skipped:chat_active": "advisor.why.busy",
   "skipped:lang": "advisor.why.lang",
+  "skipped:busy": "advisor.why.busyRetry",
   "gate:lang": "advisor.why.lang",
   "capped:calls": "advisor.why.capMeeting",
   "check:capped": "advisor.why.capMeeting",
@@ -248,6 +249,7 @@ const WHY: Record<string, WhyKey> = {
   "partner:clean": "advisor.why.refused",
   "partner:risky": "advisor.why.refused",
   "partner:sensitive": "advisor.why.person",
+  "partner:empty": "advisor.why.noSuggestion",
   "partner:token": "advisor.why.refused",
   "partner:source": "advisor.why.refused",
   "partner:repeat": "advisor.why.repeat",
@@ -344,10 +346,10 @@ export function sourceLine(source: AdvisorSource | null | undefined, kind: strin
   return t(["correct", "fact", "task"].includes(kind) ? "advisor.fromRecord" : "advisor.fromMeeting", { title });
 }
 
-/** Na bolha: trecho de outra reunião vira um aviso fixo e "Confira este dado" mostra só o nome do tipo;
- *  o texto inteiro fica na janela principal. */
+/** Na bolha: trecho de outra reunião vira um aviso fixo e "Confira este dado" vira um aviso que aponta a janela
+ *  principal (o nome do tipo já aparece na linha do tipo); o texto inteiro fica na janela principal. */
 export function capsuleText(comment: AdvisorComment, t: TranslateFn): string {
-  if (comment.kind === "correct") return t("advisor.kind_correct");
+  if (comment.kind === "correct") return t("advisor.capsuleCorrect");
   return otherMeeting(comment.source) ? t("advisor.capsuleOther") : comment.text;
 }
 

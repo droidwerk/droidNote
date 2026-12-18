@@ -79,7 +79,7 @@ async def _setup(tmp_path, *, mode="auto", capture_mode="meeting", brief=None, l
     await store.initialize()
     now = datetime.now(tz=UTC)
     session = Session(id=new_id(), title="Reunião", started_at=now, ended_at=None, status="recording",
-                      capture_mode=capture_mode)
+                      capture_mode=capture_mode, language="pt")
     await store.create_session(session)
     for text, start, end in lines:
         await store.add_segment(TranscriptSegment(id=new_id(), session_id=session.id, start_ms=start, end_ms=end,

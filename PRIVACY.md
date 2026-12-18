@@ -24,7 +24,7 @@ DroidNote runs on your computer. This page says what stays on it, what leaves, w
 - the mind map title and topics, when you ask to reorganize it;
 - names from your people list, when the app uses the text to find out who spoke.
 
-**Advisor.** It is off by default and works only with the OpenAI engine. With it on, during the meeting, it asks OpenAI when someone asks you something, when you hesitate ("I don't remember"), when someone says a number, date or amount, when a question is left unanswered, when you tap "Support point" and, every 3 minutes, to review the subject. Up to 120 calls per meeting. Each call sends to OpenAI:
+**Advisor.** It is off by default and works only with the OpenAI engine. With it on, during the meeting, it asks OpenAI when someone asks you something, when you hesitate ("I don't remember"), when someone says a number, date or amount, when a question is left unanswered, when you click "Quick help" and, every 3 minutes, to review the subject. Up to 120 calls per meeting. Each call sends to OpenAI:
 
 - the last minutes of the conversation text (up to 8), with who spoke shown as codes ([VOCÊ] for you, [P1]...), not names;
 - a short summary of this meeting (subject, decisions, facts and open points), written by the Advisor itself and sent again in the next call. It stays only in the app's memory during the recording and is not saved;

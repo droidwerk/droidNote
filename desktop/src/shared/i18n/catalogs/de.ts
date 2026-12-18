@@ -967,6 +967,7 @@ export const de: Messages = {
     askLabel_decided: "Was entschieden wurde",
     askLabel_missed: "Was ich verpasst habe",
     askLabel_support: "Hilfestellung",
+    askHint_support: "Der Berater liest jetzt das Gespräch und zeigt, was helfen kann.",
     ask_sofar: "Fasse das Meeting bisher in wenigen Punkten zusammen.",
     ask_decided: "Was wurde in diesem Meeting bisher entschieden oder vereinbart, und wer ist verantwortlich?",
     ask_missed: "Fasse die letzten Minuten des Gesprächs zusammen: Was habe ich verpasst?",
@@ -1201,6 +1202,7 @@ export const de: Messages = {
     goTo: "Zur Stelle springen",
     openSource: "Besprechung öffnen",
     capsuleOther: "Dazu gibt es einen Eintrag aus einer anderen Besprechung.",
+    capsuleCorrect: "Die Angabe und die Quelle stehen im Hauptfenster.",
     nothingNow: "Gerade nichts zu bemerken.",
     tab: "Berater",
     minutesTitle: "Kommentare des Beraters",
@@ -1271,6 +1273,7 @@ export const de: Messages = {
     openEngine: "Einstellungen öffnen",
     why: {
       busy: "Der Berater war beschäftigt. Er versucht es erneut.",
+      busyRetry: "Der Berater war beschäftigt. Versuchen Sie es gleich noch einmal.",
       lang: "Kein Kommentar: Das funktioniert in dieser Sprache noch nicht.",
       capMeeting: "Abfragelimit für diese Besprechung erreicht.",
       capDay: "Abfragelimit für heute erreicht.",
@@ -1306,8 +1309,8 @@ export const de: Messages = {
   consent: {
     advisorAdded: "DroidNote ergänzt deinen Hinweis um: „{line}“",
     advisor: "Ein KI-Assistent auf meinem Computer verfolgt das Gespräch, schaut in meine früheren Besprechungen und gibt mir Vorschläge.",
-    advisorCloud: "Ein KI-Assistent verfolgt das Gespräch, schaut in meine früheren Besprechungen und gibt mir Vorschläge. Dafür werden während der Besprechung Auszüge aus dem Text dieses Gesprächs, eine kurze Zusammenfassung davon und bis zu 6 Auszüge aus früheren Besprechungen, mit ihrem Datum und mit Namen und Beträgen als Codes, an OpenAI gesendet, außerhalb Brasiliens. Auszüge aus diesem Gespräch können so auch in künftigen Besprechungen verwendet werden.",
-    advisorCloudWeb: "Ein KI-Assistent verfolgt das Gespräch, schaut in meine früheren Besprechungen und gibt mir Vorschläge. Dafür werden während der Besprechung Auszüge aus dem Text dieses Gesprächs, eine kurze Zusammenfassung davon und bis zu 6 Auszüge aus früheren Besprechungen, mit ihrem Datum und mit Namen und Beträgen als Codes, an OpenAI gesendet, außerhalb Brasiliens. Auszüge aus diesem Gespräch können so auch in künftigen Besprechungen verwendet werden. Nur öffentliche Fakten, etwa ein Gesetz oder eine Norm, können im Internet gesucht werden.",
+    advisorCloud: "Ein KI-Assistent verfolgt das Gespräch, schaut in meine früheren Besprechungen und gibt mir Vorschläge. Dafür werden während der Besprechung Auszüge aus dem Text dieses Gesprächs, eine kurze Zusammenfassung davon und bis zu 6 Auszüge aus früheren Besprechungen, mit ihrem Datum und mit Namen aus der Personenliste und Beträgen als Codes, an OpenAI gesendet, außerhalb Brasiliens. Auszüge aus diesem Gespräch können so auch in künftigen Besprechungen verwendet werden.",
+    advisorCloudWeb: "Ein KI-Assistent verfolgt das Gespräch, schaut in meine früheren Besprechungen und gibt mir Vorschläge. Dafür werden während der Besprechung Auszüge aus dem Text dieses Gesprächs, eine kurze Zusammenfassung davon und bis zu 6 Auszüge aus früheren Besprechungen, mit ihrem Datum und mit Namen aus der Personenliste und Beträgen als Codes, an OpenAI gesendet, außerhalb Brasiliens. Auszüge aus diesem Gespräch können so auch in künftigen Besprechungen verwendet werden. Nur öffentliche Fakten, etwa ein Gesetz oder eine Norm, können im Internet gesucht werden.",
     default: "Hallo! Ich nutze DroidNote, um dieses Gespräch zu transkribieren und Notizen zu machen. Alles bleibt nur auf meinem Computer. Wenn du lieber nicht aufgenommen werden möchtest, sag einfach Bescheid.",
     defaultCloud: "Hallo! Ich nutze DroidNote, um dieses Gespräch zu transkribieren und Notizen zu machen. Audio und Text laufen über den Cloud-Dienst von OpenAI, die Notizen bleiben auf meinem Computer. Wenn du lieber nicht aufgenommen werden möchtest, sag einfach Bescheid.",
     short: "Hinweis",
@@ -1460,7 +1463,7 @@ export const de: Messages = {
       voicesClean: "Das Stimmen-Panel füllt sich nicht mehr mit kurzen „Stimme N“: Ein kurzes Sprachstück geht an die Stimme zurück, die es gesagt hat, und was eine erkannte oder von Ihnen benannte Stimme sagt, auch Ihre eigene, geht nicht mehr an eine andere Person.",
       advisorData: "Was jetzt an OpenAI geht: Bei eingeschaltetem Berater gehen neben den letzten Minuten des Gesprächs und den Dokumentauszügen bis zu 6 Auszüge aus früheren Besprechungen (Entscheidungen, Protokolle, Aufgaben und Gesprächsteile, auch aus Besprechungen mit lokalen Modellen), mit dem Datum der Besprechung, ohne Titel und ohne die Sprechenden, sowie eine kurze Zusammenfassung dieser Besprechung, die nur während der Aufnahme im Speicher bleibt. Namen aus Ihrer Personenliste und Beträge werden zu Codes; ein Name außerhalb der Liste kann mitgehen. Er fragt OpenAI öfter, bis zu 120 Mal pro Besprechung. Die Internetsuche ist, wenn eingeschaltet, nur für öffentliche Fakten von außen da, etwa ein Gesetz, eine Norm oder eine Produktversion. Alles geht an OpenAI, außerhalb Brasiliens. Ausschalten: Einstellungen, Berater.",
       advisorPartner: "Der Berater arbeitet jetzt als Ihr Partner in der Besprechung: Fragt Sie jemand etwas, zeigt er eine fertige Antwort; vergessen Sie eine Angabe, bringt er zurück, was in den Dokumenten und früheren Besprechungen steht; nennt jemand eine Zahl, ein Datum oder einen Betrag, der nicht zu einer schriftlichen Quelle passt, zeigt er die richtige Angabe und die Quelle. Sonst bleibt er still: keine Kommentare zu Begrüßungen oder Smalltalk.",
-      advisorSupport: "Hilfestellung: ein neuer Knopf in der Aufnahme-Blase. Tippen Sie darauf, und der Berater schaut sofort ins Gespräch und zeigt, was jetzt helfen kann, mit Quelle. Er ersetzt „Was sage ich jetzt?“.",
+      advisorSupport: "Hilfestellung: neue Abkürzung in Fragen, in der Blase und auf dem Aufnahmebildschirm. Klicken Sie darauf, und der Berater liest das Gespräch und zeigt, was jetzt hilft, mit Quelle. Sie ersetzt „Was sage ich jetzt?“.",
     },
     listAria: "Liste der Neuerungen",
   },
@@ -1636,11 +1639,11 @@ export const de: Messages = {
     faq: {
       advisor: {
         q: "Was ist der Berater?",
-        a: "Er verfolgt den Gesprächstext und macht kurze Kommentare, etwa eine Antwort, wenn Sie jemand etwas fragt, oder eine Angabe, die Ihnen entfallen ist.\nEr bringt auch zurück, was in anderen Besprechungen und in den Dokumenten gesagt wurde, zeigt, woher es kommt, und weist auf eine Angabe hin, die nicht zu einer schriftlichen Quelle passt. Er funktioniert nur mit der OpenAI-Engine: Während der Besprechung gehen Auszüge aus diesem Gespräch, bis zu 6 Auszüge aus früheren Besprechungen mit deren Datum, auch aus solchen mit lokalen Modellen, mit Namen und Beträgen als Codes, und eine kurze Zusammenfassung dieser Besprechung an OpenAI, außerhalb Brasiliens. Die Internetsuche ist, wenn eingeschaltet, nur für öffentliche Fakten von außen da. Die vollständige Liste steht in der Nutzungs- und Datenschutzrichtlinie. Er funktioniert in Gesprächen auf Portugiesisch, Englisch und Spanisch.\nEr ist anfangs ausgeschaltet. Schalten Sie ihn in den Einstellungen ein, Reiter Berater.\nEr spricht nur über das Gespräch. Er ist nicht dafür gedacht, Personen zu bewerten, etwa in einem Vorstellungsgespräch oder einer Leistungsbeurteilung.",
+        a: "Er verfolgt den Gesprächstext und macht kurze Kommentare, etwa eine Antwort, wenn Sie jemand etwas fragt, oder eine Angabe, die Ihnen entfallen ist.\nEr bringt auch zurück, was in anderen Besprechungen und in den Dokumenten gesagt wurde, zeigt, woher es kommt, und weist auf eine Angabe hin, die nicht zu einer schriftlichen Quelle passt. Er funktioniert nur mit der OpenAI-Engine: Während der Besprechung gehen Auszüge aus diesem Gespräch, bis zu 6 Auszüge aus früheren Besprechungen mit deren Datum, auch aus solchen mit lokalen Modellen, mit Namen aus der Personenliste und Beträgen als Codes, und eine kurze Zusammenfassung dieser Besprechung an OpenAI, außerhalb Brasiliens. Die Internetsuche ist, wenn eingeschaltet, nur für öffentliche Fakten von außen da. Die vollständige Liste steht in der Nutzungs- und Datenschutzrichtlinie. Er funktioniert in Gesprächen auf Portugiesisch, Englisch und Spanisch.\nEr ist anfangs ausgeschaltet. Schalten Sie ihn in den Einstellungen ein, Reiter Berater.\nEr spricht nur über das Gespräch. Er ist nicht dafür gedacht, Personen zu bewerten, etwa in einem Vorstellungsgespräch oder einer Leistungsbeurteilung.",
       },
       advisorWeb: {
         q: "Beantwortet der Berater Fragen?",
-        a: "Wenn Sie jemand etwas fragt, zeigt der Berater eine fertige Antwort aus dem Gespräch, den Dokumenten und früheren Besprechungen, mit Quelle. Dafür nutzt er das OpenAI-Modell mit Ihren Berater-Anweisungen; bis zu 6 Auszüge aus früheren Besprechungen gehen mit, mit dem Datum und mit Namen und Beträgen als Codes, dazu eine kurze Zusammenfassung dieser Besprechung.\nSie können auch „Im Internet suchen“ einschalten. Standardmäßig ist es aus. Er sucht nur öffentliche Fakten außerhalb Ihrer Besprechungen, etwa ein Gesetz, eine Norm oder eine Produktversion. Er schreibt die Frage, und nur sie wird gesendet. Namen aus Ihrer Personenliste, Codes und Beträge verhindern das Senden; ein Firmen-, Kunden- oder Projektname kann mitgehen. Informieren Sie vorher die Teilnehmenden.\nJede Suche kostet etwa 0,02 US$ in Ihrem OpenAI-Konto, mit einem Limit pro Besprechung und pro Tag.\nWie jeder automatische Kommentar kann die Antwort falsch sein.",
+        a: "Wenn Sie jemand etwas fragt, zeigt der Berater eine fertige Antwort aus dem Gespräch, den Dokumenten und früheren Besprechungen, mit Quelle. Dafür nutzt er das OpenAI-Modell mit Ihren Berater-Anweisungen; bis zu 6 Auszüge aus früheren Besprechungen gehen mit, mit dem Datum und mit Namen aus der Personenliste und Beträgen als Codes, dazu eine kurze Zusammenfassung dieser Besprechung.\nSie können auch „Im Internet suchen“ einschalten. Standardmäßig ist es aus. Er sucht nur öffentliche Fakten außerhalb Ihrer Besprechungen, etwa ein Gesetz, eine Norm oder eine Produktversion. Er schreibt die Frage, und nur sie wird gesendet. Namen aus Ihrer Personenliste, Codes und Beträge verhindern das Senden; ein Firmen-, Kunden- oder Projektname kann mitgehen. Informieren Sie vorher die Teilnehmenden.\nJede Suche kostet etwa 0,02 US$ in Ihrem OpenAI-Konto, mit einem Limit pro Besprechung und pro Tag.\nWie jeder automatische Kommentar kann die Antwort falsch sein.",
       },
       winWarning: {
         q: "Windows warnt, die App könnte gefährlich sein. Ist sie sicher?",
