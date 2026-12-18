@@ -1,4 +1,4 @@
-"""Conselheiro S2, regras puras (spec docs/specs/advisor.md: C14 a C19). Falas inventadas."""
+"""Conselheiro, regras puras dos avisos fixos, do ritmo e da pergunta a quem usa o app. Falas inventadas."""
 
 from __future__ import annotations
 
@@ -49,10 +49,10 @@ def test_c14_fixture_size() -> None:
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_c14_question_eval(case) -> None:
     segments = [_seg(i, t, int(a * 1000), int(b * 1000), v, src) for i, (t, a, b, v, src) in enumerate(case["lines"])]
-    found = [c for c in candidates(_inp(segments, case["now_s"] * 1000)) if c.kind == "question"]
+    # A pergunta ao grupo sem resposta (o motor do gatilho T4); o aviso fixo "question" não é mais produzido.
+    found = list(rules._unanswered(_inp(segments, case["now_s"] * 1000), mine_too=False))
     assert bool(found) is case["fires"]
-    if found:
-        assert found[0].key.startswith("question:") and found[0].seek_ms is not None
+    assert not [c for c in candidates(_inp(segments, case["now_s"] * 1000)) if c.kind == "question"]
 
 
 # ------------------------------------------------------------------------- C15
@@ -115,7 +115,8 @@ def _row(kind: str, key: str, at_ms: int, origin: str = "rule") -> AdvisorCommen
                           origin=origin, created_at=NOW)
 
 
-ALL = rules.KINDS
+# Todas as espécies que pick ordena, também as antigas (linhas guardadas ainda contam no ritmo).
+ALL = rules.PRIORITY
 
 
 def test_c18_pick() -> None:
@@ -139,7 +140,7 @@ def test_c18_pick() -> None:
     talk = Candidate("talk_time", "talk:a", {"minutes": 4})
     task = Candidate("task", "task:9", {"text": "x"})
     assert pick([talk, task, q, t], [], kinds=ALL, now_ms=now) == t
-    assert pick([talk, task, q], [], kinds=ALL, now_ms=now) == q
+    assert pick([talk, task, q], [], kinds=ALL, now_ms=now) == task  # espécie antiga fica no fim
     assert pick([talk, task], [], kinds=ALL, now_ms=now) == task
 
 
@@ -153,7 +154,7 @@ def test_c56_pick_answer_kinds() -> None:
     assert pick([recall], [_row("task", "task:1", now - 30_000)], kinds=ALL, now_ms=now) == recall
     assert pick([task], [_row("recall", "recall:r", now - 30_000)], kinds=ALL, now_ms=now) == task
     t = Candidate("time", "time:10", {"minutes": 9, "count": 0})
-    assert pick([t], [_row("recall", "recall:r", now - 10_000)], kinds=ALL, now_ms=now) == t  # EOG: só aviso segura
+    assert pick([t], [_row("recall", "recall:r", now - 10_000)], kinds=ALL, now_ms=now) == t  # só aviso segura
     assert pick([t], [_row("question", "question:r", now - 10_000)], kinds=ALL, now_ms=now) is None
     assert pick([recall], [_row("recall", "recall:r", now - 119_000)], kinds=ALL, now_ms=now) is None
     assert pick([recall], [_row("recall", "recall:r", now - 120_000)], kinds=ALL, now_ms=now) == recall
@@ -168,7 +169,8 @@ def test_c56_pick_answer_kinds() -> None:
     while (chosen := pick(order, [], kinds=ALL, now_ms=now)) is not None:
         picked.append(chosen.kind)
         order = [c for c in order if c is not chosen]
-    assert picked == ["time", "fact", "recall", "outside", "question", "suggestion", "task", "talk_time"]
+    assert picked == ["time", "answer", "correct", "remind", "alert", "task", "talk_time",
+                      "fact", "recall", "outside", "question", "suggestion"]
 
 
 def test_c56_hidden_row_still_counts() -> None:
@@ -216,7 +218,7 @@ def test_a29_sixty_minutes_every_rule_fires() -> None:
     count = {kind: sum(c.kind == kind for c in history) for kind in rules.PRIORITY}
     assert len(history) <= 37
     assert count["time"] == 1 and count["task"] <= 2 and count["fact"] <= 3 and count["talk_time"] <= 2
-    assert count["suggestion"] <= 6 and count["recall"] > 6  # recall e question sem conta própria
+    assert count["answer"] > 6  # resposta sem intervalo próprio: só o espaço mínimo e a rajada seguram
     ats = sorted(c.at_ms for c in history if c.kind != "time")
     assert all(b - a >= rules.MIN_GAP_MS for a, b in itertools.pairwise(ats))
     assert all(ats[i + 3] - ats[i] >= rules.BURST_WINDOW_MS for i in range(len(ats) - 3))
@@ -241,7 +243,7 @@ def test_pick_asked_no_cap_three_max() -> None:
     found = [Candidate("talk_time", "talk:a", {"minutes": 4}), Candidate("task", "task:9", {"text": "x"}),
              Candidate("question", "question:a", {"quote": "x"}), Candidate("time", "time:10", {"minutes": 9})]
     history = [_row("time", f"k{i}", 0) for i in range(10)]
-    assert [c.kind for c in pick_asked(found, history, kinds=ALL)] == ["time", "question", "task"]
+    assert [c.kind for c in pick_asked(found, history, kinds=ALL)] == ["time", "task", "talk_time"]
     assert pick_asked(found, [_row("time", "time:10", 0)], kinds=("time",)) == []
 
 
@@ -275,37 +277,9 @@ def test_c19_clip_and_braces_and_no_names() -> None:
             TranscriptSegment(id="u2", session_id="S", start_ms=61_000, end_ms=5 * MIN, text="e sigo explicando",
                               source="mic")]
     found = candidates(_inp(question, 50_000)) + candidates(_inp(talk, 5 * MIN + 5000, minutes_left=5))
-    assert {"question", "time", "talk_time"} <= set(_kinds(found))
+    assert {"time", "talk_time"} <= set(_kinds(found))
     for candidate in found:
         assert "Marina" not in render(candidate, "pt") and "Prado" not in render(candidate, "pt")
-
-
-# ------------------------------------------------------------------------- S5: regra outside (C62, C63)
-
-OUTSIDE_Q = "O Arquivo Norte permite um índice maior que 1 GB?"
-
-
-def _outside_inp(segments, *, path="local", can_tell_user=True, names=()) -> RuleInput:
-    return RuleInput(segments=segments, now_ms=60_000, mine=_mine, can_tell_user=can_tell_user, pending=(),
-                     minutes_left=None, names=names, lang="pt", outside_path=path)
-
-
-def test_s5_outside_rule() -> None:
-    other = [_seg(1, OUTSIDE_Q, 5_000, 10_000)]
-    found = candidates(_outside_inp(other))
-    assert _kinds(found) == ["outside", "question"]
-    assert (found[0].key, found[1].key) == ("outside:s1", "question:s1")  # 2.6.1 S5.1: chaves separadas
-    assert found[0].ask == OUTSIDE_Q and found[0].seek_ms == 5_000 and found[0].params == {}
-    assert _kinds(candidates(_outside_inp(other, path=None))) == ["question"]
-    assert _kinds(candidates(_outside_inp(other, can_tell_user=False))) == ["question"]
-    own = [_seg(1, OUTSIDE_Q, 5_000, 10_000, cluster="v9", source="mic")]
-    assert _kinds(candidates(_outside_inp(own))) == ["outside"]  # a própria pergunta: só a resposta de fora
-    inside = [_seg(1, "Quando nossos clientes migram para o plano novo?", 5_000, 10_000)]
-    assert _kinds(candidates(_outside_inp(inside))) == ["question"]  # o portão recusa: fica o modelo fixo
-    named = [_seg(1, "A Marina já aprovou o orçamento do plano?", 5_000, 10_000)]
-    assert _kinds(candidates(_outside_inp(named, names=["Marina Prado"]))) == ["question"]
-    answered = other + [_seg(2, "Permite sim, até dois gigas", 12_000, 15_000, cluster="v2")]
-    assert candidates(_outside_inp(answered)) == []
 
 
 # ------------------------------------------------------------------------- advisor 2.6.1, S1 (A-1)
@@ -328,32 +302,7 @@ def test_a1_availability(provider, has_key, accepted, code) -> None:
     assert rules.availability(provider=provider, has_key=has_key, accepted=accepted) == code
 
 
-# ------------------------------------------------------------------------- advisor 2.6.1, S7 (A-52, A-53)
-
-
-def test_a52_a53_answer_whole_or_refused() -> None:
-    words = ("A documentação informa que o limite permanece em cem requisições simultâneas por minuto por projeto, "
-             "ampliável mediante solicitação formal ao suporte especializado.")
-    assert len(words.split()) == 22 and 160 <= len(words) <= rules.ANSWER_MAX
-    raw = json.dumps({"geral": True, "sei": True, "resposta": words})
-    assert rules.safe_answer_why(raw, locale="pt", names=()) == (words, "")
-    endless = " ".join(["palavra"] * 113)[:900]
-    assert len(endless) == 900
-    raw = json.dumps({"geral": True, "sei": True, "resposta": endless})
-    assert rules.safe_answer_why(raw, locale="pt", names=()) == (None, "clean")
-
-
-# ------------------------------------------------------------------------- advisor 2.6.1, S5.1 e S2 (A-34, A-14, B-7)
-
-
-def test_a34_question_and_outside_of_one_line_block_each_other() -> None:
-    q = Candidate("question", "question:s1", {"quote": "x"})
-    out = Candidate("outside", "outside:s1", {}, ask="x")
-    other = Candidate("question", "question:s2", {"quote": "x"})
-    assert pick_asked([q, other], [_row("outside", "outside:s1", 0)], kinds=ALL) == [other]
-    assert pick_asked([out], [_row("question", "question:s1", 0)], kinds=ALL) == []
-    assert pick_asked([out], [_row("recall", "recall:s1", 0)], kinds=ALL) == [out]  # a lembrança não bloqueia
-    assert pick_asked([q], [_row("recall", "recall:s1", 0)], kinds=ALL) == []  # mas segura o aviso fixo
+# ------------------------------------------------------------------------- registro citado (B-7)
 
 
 Y = rules.Record("decision", "A", None, "Ferramenta de relatórios: o erro de exportação volta na sprint 12.", NOW,
@@ -364,19 +313,6 @@ def _cited(kind: str, key: str, record: rules.Record, quote: str) -> AdvisorComm
     return AdvisorComment(id=key, session_id="S", at_ms=0, kind=kind, text="x", dedupe_key=key, origin="rule",
                           created_at=NOW, source_kind=record.kind, source_session_id=record.session_id,
                           source_id=record.source_id, quote=quote)
-
-
-def test_a14_record_cited_once_per_recording() -> None:
-    quote = rules._one_line(Y.text)
-    first = Candidate("recall", "recall:q1", {"quote": quote}, 0, record=Y)
-    second = Candidate("recall", "recall:q2", {"quote": quote}, 0, record=Y)
-    fact = Candidate("fact", "fact:q3", {"quote": quote}, 0, record=Y)
-    assert pick_asked([first], [], kinds=ALL) == [first]
-    shown = [_cited("recall", "recall:q1", Y, quote)]
-    assert pick_asked([second, fact], shown, kinds=ALL) == []
-    other = rules.Record("decision", "A", None, "Contrato de suporte renovado por dois anos com o fornecedor.", NOW)
-    third = Candidate("recall", "recall:q4", {"quote": other.text}, 0, record=other)
-    assert pick_asked([third], shown, kinds=ALL) == [third]
 
 
 def test_b1_record_key() -> None:
@@ -438,28 +374,11 @@ def test_addressed_ignores_user_own_lines() -> None:
 def test_tag_question_ta_bom_not_question() -> None:
     line = "Tá, gente, eu mandei um e-mail com a planilha para todos ontem, tá bom?"
     assert rules.untag(line) == "Tá, gente, eu mandei um e-mail com a planilha para todos ontem"
-    assert not rules._is_question(line)
     inp = _inp([_seg(0, line, 0, 3000)], 60_000)
-    assert [c for c in candidates(inp) if c.kind == "question"] == []
+    assert list(rules._unanswered(inp, mine_too=False)) == []
     assert _addressed([(line, 40_000, "loopback")]) is None
-    assert rules._is_question("Quem fecha a pauta da sexta-feira? Tá bom?")
-
-
-@pytest.mark.parametrize(("text", "group"), [
-    ("Definam quem fecha a pauta da sexta.", True),
-    ("Confirmem o prazo do lote com o fornecedor.", True),
-    ("Alinhem a lista de grupos antes da migração.", True),
-    ("Diga: eu fecho a pauta até sexta.", False),
-    ("Pergunte quem fecha a pauta da sexta.", False),
-    ("Também vale conferir o prazo do lote.", False),
-    ("Mensagem do fornecedor ainda não chegou, confirme.", False),
-])
-def test_group_imperative_dropped(text, group) -> None:
-    assert rules.group_order(text) is group
-    raw = json.dumps({"tipo": "sugestao", "categoria": "proximo_passo", "texto": text,
-                      "base": "quem fecha a pauta da sexta"})
-    _got, code = rules.read_suggestion(raw, ["e quem fecha a pauta da sexta afinal"], [], "pt", [])
-    assert (code == "suggest:group") is group
+    asked = _inp([_seg(0, "Quem fecha a pauta da sexta-feira? Tá bom?", 0, 3000)], 60_000)
+    assert [q.id for q in rules._unanswered(asked, mine_too=False)] == ["s0"]
 
 
 def test_addressed_full_name_of_another_person_does_not_call_user() -> None:
@@ -522,7 +441,7 @@ def test_addressed_common_word_is_not_the_misheard_name(text) -> None:
     assert _to_user(text) is None
 
 
-# Teste ao vivo 2.7, rodada 4: vocativo no meio da fala; pergunta já respondida por outra voz.
+# Vocativo no meio da fala; pergunta já respondida por outra voz.
 @pytest.mark.parametrize("text", [
     "O Renato falou de um grupo, Renato, que a gente criou ontem... Você lembra qual que é esse grupo? É um só?",
     "Sobre o painel de custos, Sofia, você consegue mandar o link hoje?",
@@ -554,7 +473,7 @@ def test_addressed_dropped_when_asker_moves_on() -> None:
 
 
 def test_addressed_kept_when_asker_follows_up_after_short_reply() -> None:
-    # Achado csq-testes rodada 4: a continuação de quem perguntou não conta como resposta de outra voz.
+    # A continuação de quem perguntou não conta como resposta de outra voz.
     ask = ("Tessa, você sabe qual é o prazo do lote?", 40_000, "v1")
     rows = (ask, ("Não sei não", 50_000, "v2"), ("Tem o número aí?", 53_000, "v1"))
     assert _turns(*rows, now_ms=70_000).id == "s0"

@@ -65,7 +65,7 @@ def test_a44_caps_untouched() -> None:
     for case in CASES:
         rules.learned(_rows(case))
     assert rules.KIND_MAX == kind_max and rules.KIND_COOLDOWN_MS == cooldown
-    assert advisor.MODEL_CALLS_MAX == 5 and advisor_web.ADVISOR_DAY_CALLS_MAX == 150 and rules.SUGGEST_CALLS_MAX == 60
+    assert advisor.PARTNER_CALLS_MAX == 120 and advisor_web.ADVISOR_DAY_CALLS_MAX == 400
     assert not {"KIND_MAX", "calls", "max"} & set(rules.Learned.__dataclass_fields__)
 
 
@@ -100,16 +100,29 @@ def test_n1_blocks_the_cited_record_and_2_6_0_cut_quote() -> None:
     assert rules.learned([_row("c4", "fact", "nao", "A", 1, quote="outro texto", source_id="t-1")]).blocks(task)
 
 
-def test_a43_feedback_enters_the_score() -> None:
+def test_a43_feedback_enters_the_rank() -> None:
     text = "Ferramenta de relatórios: o erro de exportação volta a ser tratado na sprint 12."
     score = rules.learned([_row("c1", "recall", "nao", "A", 1), _row("c2", "recall", "sim", "A", 2)]).conversations
-    base = rules.Record("decision", "A", None, text, T0, proximity=1)
+    assert score["A"] == -1
+    base = rules.Record("decision", "B", None, text, T0, proximity=1)
     voted = rules.Record("decision", "A", None, text, T0, proximity=1, feedback=score["A"])
-    assert rules._score(2, 1, voted) == rules._score(2, 1, base) - 1
+    assert rules.rank_meetings("o erro de exportação dos relatórios voltou?", [voted, base]) == [base, voted]
 
 
-# ------------------------------------------------------------------------- V2: o serviço usa o aprendido (A-42,
-# A-48, A-50, B-38). Store real; o modelo nunca é chamado aqui.
+def test_new_kinds_citing_a_meeting_teach_like_recall() -> None:
+    """Resposta, lembrança, correção e alerta que citam uma reunião anterior: o "Não" bloqueia o registro. Fonte
+    documento ou web não ensina nada sobre outra reunião."""
+    for kind in ("answer", "remind", "correct", "alert"):
+        learned = rules.learned([_row("c1", kind, "nao", "A", 1)])
+        assert learned.blocked and learned.conversations == {"A": -2}
+    doc = AdvisorComment(id="d1", session_id="S", at_ms=0, kind="answer", text="t", dedupe_key="answer:x",
+                         origin="rule", created_at=T0, source_kind="document", source_session_id="S",
+                         source_id="doc-1", quote="trecho", relevant=False)
+    assert rules.learned([doc]).blocked == () and rules.learned([doc]).conversations == {}
+
+
+# ------------------------------------------------------------------------- o serviço usa o aprendido (A-42,
+# A-48, A-50, B-38). Store real; modelo falso.
 
 
 async def _voted_env(tmp_path, answer: bool = False):
@@ -120,7 +133,6 @@ async def _voted_env(tmp_path, answer: bool = False):
     store = svc.FeedbackSpyStore(tmp_path / "db.sqlite")
     await store.initialize()
     env = await svc._setup_recall(tmp_path, store=store)
-    await store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
     old = Session(id=new_id(), title="C", started_at=T0, ended_at=T0, status="stopped")
     await store.create_session(old)
     vote = AdvisorComment(id=new_id(), session_id=old.id, at_ms=0, kind="recall", text="Na reunião C: ...",
@@ -133,35 +145,40 @@ async def _voted_env(tmp_path, answer: bool = False):
 
 async def test_a42_no_blocks_the_record_in_a_later_recording(tmp_path) -> None:
     env, _old, svc = await _voted_env(tmp_path)
-    assert await svc._fire(env, 15) is None
+    assert await svc._fire(env, 16) is None
     for _ in range(3):
         env.clock.t += 10
         assert await env.service.tick() is None
-    assert await env.store.list_advisor_history(env.b.id) == [] and env.service._llm.calls == []
+    assert await env.store.list_advisor_history(env.b.id) == []
+    [call] = env.service._llm.calls  # a pergunta foi ao modelo, mas sem o registro bloqueado
+    assert "Entrega da proposta ao cliente no dia 15" not in call["prompt"]
 
 
 async def test_a42_yes_keeps_it(tmp_path) -> None:
     env, _old, svc = await _voted_env(tmp_path, answer=True)
-    comment = await svc._fire(env, 15)
-    assert comment is not None and comment.kind == "recall"
+    comment = await svc._fire(env, 16)
+    assert comment is not None and comment.kind == "answer" and comment.source_session_id == env.a.id
 
 
 async def test_b38_a48_reset_during_recording(tmp_path) -> None:
     env, _old, svc = await _voted_env(tmp_path)
-    assert await svc._fire(env, 15) is None
+    assert await svc._fire(env, 16) is None
     reads = env.store.feedback_reads
     assert await env.store.clear_advisor_feedback() == 1
     env.service.feedback_changed()  # a rota chama antes de responder
-    env.clock.t += 10
+    await svc._say_again(env)  # a mesma pergunta, dita de novo depois do reset
+    await env.service.tick()  # a fala nova acerta o relógio; a pergunta espera 15 s
+    env.clock.t += 16
     comment = await env.service.tick()
     assert env.store.feedback_reads == reads + 1
-    assert env.service._learned == rules.learned([]) and comment is not None and comment.kind == "recall"
+    assert env.service._learned == rules.learned([]), env.service._last
+    assert comment is not None and comment.kind == "answer", env.service._last
 
 
 @pytest.mark.parametrize("deleted", ["answered_in", "cited"])
 async def test_a50_deleting_a_meeting_removes_its_effect(tmp_path, deleted) -> None:
     env, old, svc = await _voted_env(tmp_path)
-    await svc._fire(env, 15)
+    await svc._fire(env, 16)
     assert env.service._learned.blocked
     await env.store.delete_session(old.id if deleted == "answered_in" else env.a.id)
     env.service.feedback_changed()
@@ -183,12 +200,12 @@ async def test_v2_pace_reaches_pick(tmp_path, monkeypatch) -> None:
 
     monkeypatch.setattr(rules, "pick", spy)
     env.service._feedback_stale = False
-    env.service._learned = rules.Learned(pace={"question": 2})
+    env.service._learned = rules.Learned(pace={"answer": 2})
     await svc._fire(env, 45)
-    assert seen and all(p == {"question": 2} for p in seen)
+    assert seen and all(p == {"answer": 2} for p in seen)
 
 
-# ------------------------------------------------------------------------- V5b: B-36 (L-2), store real
+# ------------------------------------------------------------------------- store real
 
 
 @pytest.mark.parametrize("edited", ["base", "other"])

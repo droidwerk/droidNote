@@ -1,8 +1,9 @@
-"""Pesquisa na internet do Conselheiro (spec docs/specs/advisor.md, S5, "Web path"). Puro: sem I/O.
+"""Pesquisa na internet do Conselheiro. Puro: sem I/O.
 
-Só com o motor OpenAI e a chave "Pesquisar na internet" ligada. O pedido leva só a pergunta que passou no portão de
-saída; a resposta vira uma linha de texto simples, e um endereço só aparece quando está no resultado da ferramenta
-e o modelo o citou. Páginas lidas são texto de terceiros: dado, nunca instrução.
+Só com o motor OpenAI e a chave "Pesquisar na internet" ligada, quando o parceiro pede um fato público de fora. O
+pedido leva só a pergunta reescrita que passou no portão de saída; a resposta vira uma linha de texto simples, e
+um endereço só aparece quando está no resultado da ferramenta e o modelo o citou. Páginas lidas são texto de
+terceiros: dado, nunca instrução.
 """
 
 from __future__ import annotations
@@ -19,11 +20,10 @@ from app.application.prompts import ADVISOR_WEB_SYSTEM
 WEB_BUDGET_S = 20.0
 WEB_SESSION_MAX = 5
 WEB_DAY_MAX = 20
-ADVISOR_DAY_CALLS_MAX = 150  # advisor 2.6.1 S4: toda chamada de modelo do Conselheiro, por dia local
-FACT_WEB_CALLS_MAX = 2  # S5c (verificar afirmação) está segurada; o teto já vale em spend
+ADVISOR_DAY_CALLS_MAX = 400  # toda chamada de modelo do Conselheiro (parceiro e pesquisa), por dia local
 WEB_MAX_TOKENS = 300
 WEB_REQUEST_SEARCHES_MAX = 3
-WEB_REQUEST_TOKENS_MAX = 12_000  # marca do portão G5, por pedido
+WEB_REQUEST_TOKENS_MAX = 12_000  # teto por pedido
 SENTINEL = "SEM_RESPOSTA"
 URL_MAX = 500
 HOST_MAX = 60
@@ -44,7 +44,7 @@ class WebAnswer:
 
 
 def build_request(ask: str, *, model: str, language: str, max_words: int, tone: str) -> dict:
-    """Corpo do Responses API. Nomes dos campos fixados no portão G5 (referência da API lida em 2026-12-04)."""
+    """Corpo do Responses API. Nomes dos campos conforme a referência da API lida em 2026-12-04."""
     return {
         "model": model,
         "instructions": ADVISOR_WEB_SYSTEM.format(language=language, max_words=max_words, tone=tone),
@@ -166,7 +166,7 @@ def _text_source(raw: str, sources: list[str]) -> str | None:
     return sources[keys.index(cite_key(url))] if url is not None and cite_key(url) in keys else None
 
 
-_USAGE_INTS = ("day_n", "session_n", "fact_n")
+_USAGE_INTS = ("day_n", "session_n")
 
 
 def spend(
@@ -174,7 +174,6 @@ def spend(
     *,
     today: str,
     session_id: str,
-    fact: bool,
     session_max: int = WEB_SESSION_MAX,
     day_max: int = WEB_DAY_MAX,
 ) -> str | None:
@@ -194,11 +193,9 @@ def spend(
     day_n = counts["day_n"] if data.get("day") == today else 0
     same = data.get("session") == session_id
     session_n = counts["session_n"] if same else 0
-    fact_n = counts["fact_n"] if same else 0
-    if session_n >= session_max or day_n >= day_max or (fact and fact_n >= FACT_WEB_CALLS_MAX):
+    if session_n >= session_max or day_n >= day_max:
         return None
-    return json.dumps({"day": today, "day_n": day_n + 1, "session": session_id, "session_n": session_n + 1,
-                       "fact_n": fact_n + int(fact)})
+    return json.dumps({"day": today, "day_n": day_n + 1, "session": session_id, "session_n": session_n + 1})
 
 
 def used_today(usage: str | None, *, today: str, key: str, cap: int) -> int:

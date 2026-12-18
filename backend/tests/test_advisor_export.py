@@ -202,31 +202,41 @@ async def test_c57_json_detail_and_hello(client: AsyncClient, app) -> None:
     assert [c["kind"] for c in detail["advisor_comments"]] == ["question"]
 
 
-async def test_c57_quiet_mode_recall_never_exported(client: AsyncClient, app, tmp_path) -> None:
-    """C57: o mesmo vale quando o serviço grava o comentário no modo `quiet` (sem balão)."""
-    from tests.test_advisor_service import TITLE_A as KICKOFF, _events, _fire, _setup_recall
+async def test_partner_kinds_meeting_source_never_exported_document_source_is(client: AsyncClient, app) -> None:
+    """`remind` que cita outra reunião fica fora de toda exportação; `answer` que cita um documento desta mesma
+    gravação sai (com o texto, sem o trecho copiado)."""
+    from app.domain.models import ChatDocument, DocumentChunk
 
     store = app.state.container.store
-    env = await _setup_recall(tmp_path, mode="quiet", store=store)
-    comment = await _fire(env, 15)
-    assert comment is not None and comment.kind == "recall"
-    assert [e["silent"] for e in _events(env.queue)] == [True]
-    assert [c.kind for c in await store.list_advisor_comments(env.b.id)] == ["recall"]
+    _previous, current = await _series(store)
+    _a, cited = await _recall_in(store, current.id)
+    remind = AdvisorComment(**{**cited.__dict__, "id": new_id(), "kind": "remind", "dedupe_key": "remind:s1",
+                               "text": f"Ficou decidido: {RECALL_MARK}"})
+    assert await store.add_advisor_comment(remind, source_text=NOTES_A)
+    doc = ChatDocument(id=new_id(), name="Contrato ZZ.pdf", kind="pdf", size=1, pages=1, chunks=1, chars=1,
+                       created_at=datetime.now(tz=UTC), session_id=current.id)
+    await store.save_document(doc, [DocumentChunk(doc.id, 0, "O prazo de entrega é 20/01. ZZ-DOC-QUOTE")])
+    answer_text = "O contrato fixa a entrega em 20/01."
+    assert await store.add_advisor_comment(AdvisorComment(
+        id=new_id(), session_id=current.id, at_ms=9_000, kind="answer", text=answer_text, dedupe_key="answer:s2",
+        origin="rule", created_at=datetime.now(tz=UTC), worded=True, source_kind="document",
+        source_session_id=current.id, source_id=doc.id, quote="O prazo de entrega é 20/01. ZZ-DOC-QUOTE"))
 
-    def clean(text: str) -> bool:
-        return "Entrega da proposta" not in text and KICKOFF not in text and "dia 15" not in text
-
-    session = await store.get_session(env.b.id)
-    segments = await store.list_segments(env.b.id)
-    comments = await store.list_advisor_comments(env.b.id)
+    session = await store.get_session(current.id)
+    segments = await store.list_segments(current.id)
+    comments = await store.list_advisor_comments(current.id)
+    assert [c.kind for c in comments] == ["recall", "remind", "answer"]
     for parts in ("all", "notes"):
-        md = await SessionService(store).export_markdown(env.b.id, "pt", parts=parts)
+        md = await SessionService(store).export_markdown(current.id, "pt", parts=parts)
         pdf = _pdf_text(export_pdf(session, segments, None, [], "pt", parts=parts, advisor=comments))
         word = _docx_text(export_docx(session, segments, None, [], "pt", parts=parts, advisor=comments))
-        body = (await client.get(f"/sessions/{env.b.id}/export", headers=auth(),
+        body = (await client.get(f"/sessions/{current.id}/export", headers=auth(),
                                  params={"format": "json", "parts": parts})).json()
-        assert body["advisor_comments"] == []
-        assert clean(md) and clean(pdf) and clean(word) and clean(str(body))
+        assert [c["kind"] for c in body["advisor_comments"]] == ["answer"]
+        assert body["advisor_comments"][0]["source"]["title"] == "Contrato ZZ.pdf"
+        for text in (md, pdf, word):
+            assert answer_text in text and "ZZ-DOC-QUOTE" not in text
+        assert _clean(md) and _clean(pdf) and _clean(word) and _clean(str(body))
 
 
 async def test_c57_route_segment_edit_drops_quote(client: AsyncClient, app) -> None:
@@ -360,7 +370,7 @@ FORBIDDEN = (
 
 
 def test_b5_no_forbidden_words() -> None:
-    """B-42 (legal L-10): textos que esta parte põe em backend/app e a nota de build não usam as palavras proibidas.
+    """Textos que esta parte põe em backend/app e a nota de build não usam as palavras proibidas.
     Arquivos sem o assunto antes do 2.6.1 são lidos inteiros; nos outros (que já falam de retenção de áudio),
     o código e as docstrings do 2.6.1 são lidos pelo inspect."""
     import inspect

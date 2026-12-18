@@ -1,12 +1,8 @@
-"""Checagens pagas do Conselheiro na OpenAI (spec docs/specs/advisor.md, S5). Fora da suíte padrão.
+"""Paid Advisor web-search check on OpenAI. Not part of the default suite.
 
-- C72, portão G5: DROIDNOTE_LIVE_OPENAI_WEB=1 OPENAI_API_KEY=... pytest tests/test_live_openai.py -k advisor_web
-  Exatamente três pedidos de pesquisa, perguntas públicas inventadas. Rodou uma vez em 2026-12-04 com o sim do
-  CEO; outra rodada precisa de um sim novo. O teste imprime o corpo de cada pedido.
-- C74, resposta simples na nuvem: DROIDNOTE_LIVE_OPENAI=1 DROIDNOTE_LIVE_OLLAMA=1 OPENAI_API_KEY=...
-  pytest tests/test_live_openai.py -k advisor_outside. NÃO aprovado (Decisões, pergunta 2): não rodar sem o sim.
-
-A chave vem só da variável de ambiente e nunca é impressa.
+DROIDNOTE_LIVE_OPENAI_WEB=1 OPENAI_API_KEY=... pytest tests/test_live_openai.py -k advisor_web
+Exactly three search requests with invented public questions; each run is paid, so run it only when approved.
+The test prints the body of each request. The key comes only from the environment and is never printed.
 """
 
 from __future__ import annotations
@@ -34,7 +30,7 @@ def _engine() -> OpenAIChatEngine:
 
 @pytest.mark.skipif(
     os.environ.get("DROIDNOTE_LIVE_OPENAI_WEB") != "1" or not os.environ.get("OPENAI_API_KEY"),
-    reason="paid web search (gate G5): set DROIDNOTE_LIVE_OPENAI_WEB=1 and OPENAI_API_KEY",
+    reason="paid web search: set DROIDNOTE_LIVE_OPENAI_WEB=1 and OPENAI_API_KEY",
 )
 async def test_advisor_web_three_requests() -> None:
     engine = _engine()
@@ -56,14 +52,3 @@ async def test_advisor_web_three_requests() -> None:
         assert (usage.get("total_tokens") or 0) <= web.WEB_REQUEST_TOKENS_MAX
         answered += got is not None
     assert answered >= 2
-
-
-@pytest.mark.skipif(
-    os.environ.get("DROIDNOTE_LIVE_OPENAI") != "1" or not os.environ.get("OPENAI_API_KEY"),
-    reason="paid OpenAI check (C74, not approved): set DROIDNOTE_LIVE_OPENAI=1 and OPENAI_API_KEY",
-)
-async def test_advisor_outside_eval_openai() -> None:
-    from tests.test_live_ollama import advisor_outside_eval
-
-    engine = _engine()
-    await advisor_outside_eval(engine, engine.model)

@@ -343,7 +343,7 @@ class ChatService:
         # Só manda `images` quando há imagem: motores antigos não conhecem o argumento.
         extra: dict[str, object] = {"images": [item.data for item in images]} if images else {}
         if live and getattr(self._llm, "is_cloud", False):
-            extra["reasoning"] = "low"  # CEO 2026-12-11: o chat ao vivo pensa um pouco antes (+1 a 3 s)
+            extra["reasoning"] = "low"  # o chat ao vivo pensa um pouco antes (+1 a 3 s)
         parts: list[str] = []
 
         def reply(content: str, interrupted: bool = False) -> ChatMessage:

@@ -11,6 +11,20 @@ notes on GitHub are built from them.
 
 ## [Unreleased]
 
+### Added
+- "Quick help" in Ask, in the recording bubble and on the recording screen. One click and the Advisor looks at the moment: if someone asked you something, it gives you an answer you can say; if a fact is missing, it brings it back, with the source.
+
+### Changed
+- The Advisor now works as your partner in the meeting. When someone asks you something, it suggests your answer within seconds, using the conversation, the meeting's documents and your earlier meetings. When you can't remember something ("what was the deadline again?"), it brings back the fact. When a number, date or deadline said in the meeting doesn't match a written source, it shows what the source says. It is built to talk about the fact, not about the person who said it. Otherwise it stays quiet.
+- The Advisor no longer answers small talk, greetings or questions about the meaning of everyday words, never repeats what was just said, and never shows an answer that only says it found nothing.
+- Searching the internet, when you turn it on, is now meant only for public facts from outside your meetings, such as a law, a standard or a product version. Small talk is never searched. The search receives only a rewritten question: names from your people list and amounts are not sent, but a company, client or project name may go along.
+- New Advisor comment types: "An answer for you", "You may need this", "Check this fact" and "Worth a look". In the bubble over the call, "Check this fact" shows only its title; the full text stays in the main window. Comments from earlier versions stay as they were.
+- With the Advisor on, these also go to OpenAI, outside Brazil: up to 6 excerpts of your earlier meetings on the same subject, with the date of the meeting, a short summary of the meeting in progress and up to 5 open tasks of the series, without who owns them. Names from your people list and amounts are replaced by codes; the title, folder and speakers of the earlier meetings are not sent. PRIVACY.md lists everything that goes. The Advisor makes more calls than before, so it costs more on your own OpenAI key.
+
+### Removed
+- The "What do I say now?" button. "Quick help" replaces it.
+- The fixed notices "A question was left unanswered" and the answer to an unanswered question taken only from the internet.
+
 ## [2.7.0] — 2026-12-11
 
 ### Added

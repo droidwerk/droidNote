@@ -154,7 +154,7 @@ async def test_c44_copy_follows_segment(tmp_path) -> None:
     await store.save_segment(replace(seg, text="E quem valida o pedido?"))
     assert await _keys(store, s.id) == [f"suggestion:{other.id}", "time:10"]
 
-    # B-6 (legal L-2): uma sugestão por linha-base na reunião.
+    # Uma sugestão por linha-base na reunião.
     assert await store.add_advisor_comment(_comment(s.id, f"suggestion:{other.id}", kind="suggestion")) is False
 
 
@@ -762,3 +762,103 @@ async def test_b5_table_list_unchanged(tmp_path) -> None:
     with sqlite3.connect(store._path) as db:
         names = sorted(row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"))
     assert names == TABLES_260
+
+
+# ------------------------------------------------------------------ espécies novas e fonte de documento
+
+
+@pytest.mark.parametrize("kind", ["answer", "remind", "correct", "alert", "question", "recall", "fact", "outside",
+                                  "suggestion"])
+async def test_stored_kinds_list_vote_and_delete(tmp_path, kind) -> None:
+    """Espécies de hoje e de versões antigas: gravam, listam, aceitam Sim/Não e apagam."""
+    store = await _store(tmp_path)
+    s = await _session(store)
+    comment = _comment(s.id, f"{kind}:1", kind=kind, text="O prazo do contrato é 20/01.")
+    assert await store.add_advisor_comment(comment)
+    assert [c.kind for c in await store.list_advisor_comments(s.id)] == [kind]
+    assert await store.set_advisor_relevance(s.id, comment.id, False)
+    assert [c.relevant for c in await store.list_advisor_comments(s.id)] == [False]
+    assert await store.delete_advisor_comment(s.id, comment.id)
+    assert await store.list_advisor_comments(s.id) == []
+
+
+async def test_unknown_kind_refused(tmp_path) -> None:
+    store = await _store(tmp_path)
+    s = await _session(store)
+    with pytest.raises(ValueError, match="advisor kind"):
+        await store.add_advisor_comment(_comment(s.id, "mood:1", kind="mood"))
+
+
+async def _document(store: SqliteStore, *, session_id: str | None = None, chat_id: str | None = None,
+                    name: str = "Contrato de fornecimento.pdf"):
+    from app.domain.models import ChatDocument, DocumentChunk
+
+    doc = ChatDocument(id=new_id(), name=name, kind="pdf", size=1, pages=1, chunks=1, chars=1,
+                       created_at=datetime.now(tz=UTC), chat_id=chat_id, session_id=session_id)
+    await store.save_document(doc, [DocumentChunk(doc.id, 0, "Multa de 2% por atraso na entrega.")])
+    return doc
+
+
+def _doc_comment(session_id: str, doc_id: str, key: str = "answer:s1", **extra) -> AdvisorComment:
+    return replace(_comment(session_id, key, kind="answer", text="A multa por atraso é de 2%."),
+                   source_kind="document", source_session_id=session_id, source_id=doc_id,
+                   quote="Multa de 2% por atraso na entrega. " * 10, **extra)
+
+
+async def test_document_source_insert_read_and_quote_cap(tmp_path) -> None:
+    store = await _store(tmp_path)
+    s = await _session(store)
+    doc = await _document(store, session_id=s.id)
+    assert await store.add_advisor_comment(_doc_comment(s.id, doc.id))  # sem source_text: não compara texto
+    [read] = await store.list_advisor_comments(s.id)
+    assert (read.source_kind, read.source_id, read.source_session_id) == ("document", doc.id, s.id)
+    assert read.source_title == "Contrato de fornecimento.pdf" and read.source_started_at is None
+    assert read.source_ms is None and len(read.quote) == 200
+
+
+async def test_document_source_from_chat_focused_on_session(tmp_path) -> None:
+    from app.domain.models import Chat
+
+    store = await _store(tmp_path)
+    s = await _session(store)
+    now = datetime.now(tz=UTC)
+    await store.save_chat(Chat(id=new_id(), title="Chat", created_at=now, updated_at=now, focus_session_id=s.id))
+    [chat] = await store.list_chats()
+    doc = await _document(store, chat_id=chat.id)
+    assert await store.add_advisor_comment(_doc_comment(s.id, doc.id))
+    other = await _session(store, "Outra")
+    other_doc = await _document(store, session_id=other.id)
+    assert not await store.add_advisor_comment(_doc_comment(s.id, other_doc.id, key="answer:s2"))
+    assert not await store.add_advisor_comment(_doc_comment(s.id, "missing-doc", key="answer:s3"))
+    assert [c.source_id for c in await store.list_advisor_comments(s.id)] == [doc.id]
+
+
+async def test_document_source_must_be_own_session(tmp_path) -> None:
+    store = await _store(tmp_path)
+    s = await _session(store)
+    other = await _session(store, "Outra")
+    doc = await _document(store, session_id=other.id)
+    with pytest.raises(ValueError, match="advisor source"):
+        await store.add_advisor_comment(replace(_doc_comment(s.id, doc.id), source_session_id=other.id))
+    with pytest.raises(ValueError, match="advisor source"):
+        await store.add_advisor_comment(replace(_doc_comment(s.id, doc.id), source_id=None))
+
+
+async def test_document_delete_keeps_comment_without_title_or_quote(tmp_path) -> None:
+    from app.domain.models import Chat
+
+    store = await _store(tmp_path)
+    s = await _session(store)
+    doc = await _document(store, session_id=s.id)
+    now = datetime.now(tz=UTC)
+    await store.save_chat(Chat(id=new_id(), title="Chat", created_at=now, updated_at=now, focus_session_id=s.id))
+    [chat] = await store.list_chats()
+    chat_doc = await _document(store, chat_id=chat.id, name="Orçamento.xlsx")
+    assert await store.add_advisor_comment(_doc_comment(s.id, doc.id))
+    assert await store.add_advisor_comment(_doc_comment(s.id, chat_doc.id, key="answer:s2"))
+
+    assert await store.delete_document(doc.id)
+    await store.delete_chat(chat.id)
+    comments = await store.list_advisor_comments(s.id)
+    assert [(c.kind, c.source_kind, c.source_title, c.quote) for c in comments] == [
+        ("answer", "document", None, None), ("answer", "document", None, None)]

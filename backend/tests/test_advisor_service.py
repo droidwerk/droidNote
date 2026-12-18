@@ -1,4 +1,5 @@
-"""Conselheiro S2, serviço (spec docs/specs/advisor.md: C22 a C26). Captura, briefing e relógio falsos."""
+"""Conselheiro, serviço: modos, portões, tarefas abertas, avisos fixos, busca nas outras reuniões e status.
+Captura, briefing e relógio falsos; modelo falso."""
 
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ QUOTE = "E quem valida o schema do pedido antes disso?"
 
 
 async def _openai(store) -> FakeLlm:
-    """Advisor 2.6.1 (CEO D4): o Conselheiro só roda com OpenAI, chave e aviso aceito."""
+    """O Conselheiro só roda com OpenAI, chave e aviso aceito."""
     await store.set_setting("asr_api_key", "sk-test-invented")
     await store.set_setting("openai_disclaimer_accepted", "1")
     return FakeLlm(provider="openai")
@@ -78,7 +79,7 @@ async def _setup(tmp_path, *, mode="auto", capture_mode="meeting", brief=None, l
     await store.initialize()
     now = datetime.now(tz=UTC)
     session = Session(id=new_id(), title="Reunião", started_at=now, ended_at=None, status="recording",
-                      capture_mode=capture_mode)
+                      capture_mode=capture_mode, language="pt")
     await store.create_session(session)
     for text, start, end in lines:
         await store.add_segment(TranscriptSegment(id=new_id(), session_id=session.id, start_ms=start, end_ms=end,
@@ -103,7 +104,7 @@ async def _fire(env, seconds: float = 0) -> object:
 
 
 def _events(queue, *, status: bool = False) -> list[dict]:
-    """Eventos de comentário; `status=True`: só os de status (o tique publica um quando o status muda, V6)."""
+    """Eventos de comentário; `status=True`: só os de status (o tique publica um quando o status muda)."""
     out = []
     while not queue.empty():
         event = queue.get_nowait()
@@ -126,10 +127,17 @@ async def test_c22_off_and_ask_do_nothing(tmp_path, mode) -> None:
 # ------------------------------------------------------------------------- C23
 
 
+def _ending(env) -> None:
+    """Fim marcado daqui a 5 minutos: o aviso de tempo é o comentário fixo do tique."""
+    env.capture.planned_end = datetime.now(tz=UTC) + timedelta(minutes=5)
+
+
 async def test_c23_auto_stores_once_and_publishes(tmp_path) -> None:
     env = await _setup(tmp_path)
-    comment = await _fire(env, 45)
-    assert comment is not None and comment.kind == "question" and comment.origin == "rule"
+    await env.service.tick()
+    _ending(env)
+    comment = await env.service.tick()
+    assert comment is not None and comment.kind == "time" and comment.origin == "rule"
     events = _events(env.queue)
     assert len(events) == 1 and events[0]["silent"] is False and events[0]["comment"]["id"] == comment.id
     assert "dedupe_key" not in events[0]["comment"]
@@ -140,7 +148,8 @@ async def test_c23_auto_stores_once_and_publishes(tmp_path) -> None:
 
 async def test_c23_quiet_is_silent(tmp_path) -> None:
     env = await _setup(tmp_path, mode="quiet")
-    assert await _fire(env, 45) is not None
+    _ending(env)
+    assert await env.service.tick() is not None
     assert _events(env.queue)[0]["silent"] is True
 
 
@@ -175,12 +184,13 @@ def test_c24_no_emotion() -> None:
 async def test_c25_no_text_in_logs_or_diagnostics(tmp_path, caplog) -> None:
     caplog.set_level(logging.DEBUG)
     env = await _setup(tmp_path)
-    assert await _fire(env, 45) is not None
+    _ending(env)
+    assert await env.service.tick() is not None
     # Só o logger "droidnote" tem handler (core/logging.py); o DEBUG do aiosqlite mostra os parâmetros do SQL
     # e não chega ao backend.log.
     records = [r for r in caplog.records if r.name.startswith("droidnote")]
     assert not any("schema do pedido" in r.getMessage() for r in records)
-    assert any("kind=question" in r.getMessage() for r in records)
+    assert any("kind=time" in r.getMessage() for r in records)
     assert not logging.getLogger("aiosqlite").handlers
 
     from app.application.diagnostics import write_diagnostic_zip
@@ -281,9 +291,11 @@ async def test_check_now_skips_speech_kinds_while_asr_busy(tmp_path) -> None:
     await env.service.check_now()  # marca o relógio
     env.capture.busy = True
     env.clock.t += 45
-    assert await env.service.check_now() == []
+    calls = len(env.llm.calls)
+    assert await env.service.check_now() == [] and len(env.llm.calls) == calls  # sem consulta com ASR atrasado
     env.capture.busy = False
-    assert [c.kind for c in await env.service.check_now()] == ["question"]
+    await env.service.check_now()
+    assert len(env.llm.calls) == calls + 1
 
 
 async def test_run_survives_errors(tmp_path, monkeypatch) -> None:
@@ -303,7 +315,7 @@ async def test_run_survives_errors(tmp_path, monkeypatch) -> None:
     assert len(calls) == 2
 
 
-# ================================================================ S4: C55 (busca nos registros)
+# ================================================================ C55: registros de outras reuniões no parceiro
 
 from app.application.advisor_recall import AdvisorRecall
 from app.domain.models import Summary
@@ -311,7 +323,8 @@ from app.domain.models import Summary
 NOTES_A = "## Decisões\n- **Entrega da proposta ao cliente no dia 15**\n"
 ASK = "A entrega da proposta ao cliente ficou para qual dia?"
 TITLE_A = "ZZ-TITLE-A Kickoff"
-CHECK_YES = '{"escolha": 1, "motivo": "mesmo_assunto"}'
+CITED = json.dumps({"acao": "responder", "texto": "A entrega ficou para o dia 15, decidido antes.",
+                    "fontes": ["reuniao1"], "pesquisa": "", "estado": {}})
 
 
 class SpyRecall(AdvisorRecall):
@@ -349,7 +362,7 @@ async def _setup_recall(tmp_path, *, mode="auto", lines=((ASK, 5000, 10000, "pt"
         store.reads = {}
         await store.initialize()
     past = datetime.now(tz=UTC) - timedelta(days=3)
-    a = Session(id=new_id(), title=TITLE_A, started_at=past, ended_at=past, status="stopped")
+    a = Session(id=new_id(), title=TITLE_A, started_at=past, ended_at=past, status="stopped", language="pt")
     await store.create_session(a)
     await store.save_summary(Summary(id=new_id(), session_id=a.id, highlights=[],
                                      decisions=["Entrega da proposta ao cliente no dia 15"], action_items=[],
@@ -366,12 +379,20 @@ async def _setup_recall(tmp_path, *, mode="auto", lines=((ASK, 5000, 10000, "pt"
     clock = Clock()
     recall = SpyRecall(store, fail=fail)
     llm = await _openai(store)
-    llm.answers = [CHECK_YES]  # 2.6.1 V3b: recall e fact só com o "sim" da checagem
+    llm.answers = [CITED]
     service = AdvisorService(store, bus, capture, FakeBrief(), ui_language=lambda: "pt", clock=clock, recall=recall,
                              llm=llm)
     queue = await bus.subscribe()
     return SimpleNamespace(store=store, capture=capture, clock=clock, service=service, queue=queue, a=a, b=b,
                            recall=recall, llm=llm)
+
+
+async def _say_again(env, text: str = ASK) -> None:
+    """A mesma pergunta numa fala nova da gravação B, 5 s depois da última."""
+    last = (await env.store.list_segments(env.b.id))[-1]
+    await env.store.add_segment(TranscriptSegment(id=new_id(), session_id=env.b.id, start_ms=last.end_ms + 1000,
+                                                  end_ms=last.end_ms + 5000, text=text, speaker_cluster="v1",
+                                                  source="loopback", language="pt"))
 
 
 async def _rows(store) -> int:
@@ -384,10 +405,8 @@ async def _rows(store) -> int:
 async def test_c55_recall_tick_stores_and_publishes_once(tmp_path, caplog) -> None:
     caplog.set_level(logging.DEBUG)
     env = await _setup_recall(tmp_path)
-    # Desde o advisor 2.6.1 (R3a) o recall não segura a pergunta: sem estas espécies, só o recall conta aqui.
-    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside"]')
-    comment = await _fire(env, 15)
-    assert comment is not None and comment.kind == "recall"
+    comment = await _fire(env, 16)  # pergunta ao grupo sem resposta há 15 s
+    assert comment is not None and comment.kind == "answer"
     assert comment.source_kind == "decision" and comment.source_session_id == env.a.id
     assert comment.quote == "Entrega da proposta ao cliente no dia 15"
     [event] = _events(env.queue)
@@ -400,47 +419,45 @@ async def test_c55_recall_tick_stores_and_publishes_once(tmp_path, caplog) -> No
     records = [r for r in caplog.records if r.name.startswith("droidnote")]
     for secret in (ASK, "Entrega da proposta", "ZZ-TITLE-A", NOTES_A.strip()):
         assert not any(secret in r.getMessage() for r in records)
-    assert any("kind=recall" in r.getMessage() for r in records)
-    # S5: o serviço ganha `llm` (C24 trocado pelo C62 e C64); sem llm, o recall não chama modelo nenhum.
+    assert any("kind=answer" in r.getMessage() for r in records)
 
 
 async def test_c55_kinds_off_modes_busy_and_failure(tmp_path) -> None:
     env = await _setup_recall(tmp_path / "off")
-    await env.store.set_setting("advisor_kinds_off", '["talk_time", "recall", "fact"]')
-    await _fire(env, 15)
-    assert env.recall.calls == []
+    await env.store.set_setting("advisor_kinds_off", '["answer", "remind", "correct", "alert"]')
+    await _fire(env, 16)
+    assert env.recall.calls == [] and env.llm.calls == []
     for mode in ("off", "ask"):
         env = await _setup_recall(tmp_path / mode, mode=mode)
-        await _fire(env, 15)
+        await _fire(env, 16)
         assert env.recall.calls == []
     env = await _setup_recall(tmp_path / "busy")
     env.capture.busy = True
-    await _fire(env, 15)
+    await _fire(env, 16)
     assert env.recall.calls == []
     env = await _setup_recall(tmp_path / "fail", fail=True)
-    await env.store.set_setting("advisor_kinds_off", '["question", "outside"]')  # 2.6.1 S5.5: a de fora sai aos 15 s
-    assert await _fire(env, 15) is None
+    assert await _fire(env, 16) is None  # busca falhou: a consulta sai sem <reunioes> e a fonte citada não existe
     assert len(env.recall.calls) == 1 and await env.store.list_advisor_history(env.b.id) == []
+    assert env.service._last["code"] == "partner:source"
 
 
-async def test_c55a_source_deleted_between_lookup_and_store(tmp_path) -> None:
+async def test_c55a_source_deleted_while_the_model_writes(tmp_path) -> None:
     env = await _setup_recall(tmp_path)
-    await env.service.tick()  # busca (a pergunta ainda é nova demais para comentar)
-    assert len(env.recall.calls) == 1
-    await env.store.delete_session(env.a.id)
-    env.clock.t += 15
-    assert await env.service.tick() is None
+
+    async def delete_source() -> None:
+        await env.store.delete_session(env.a.id)
+
+    env.llm.on_call = delete_source
+    assert await _fire(env, 16) is None
     assert await _rows(env.store) == 0 and _events(env.queue) == []
-    env.clock.t += 10
-    await env.service.tick()
-    assert len(env.recall.calls) == 2
+    assert env.service._last["code"] == "partner:stored"
 
 
 async def test_c55b_rename_reaches_event(tmp_path) -> None:
     env = await _setup_recall(tmp_path)
     await env.service.tick()
     await env.store.update_session(replace(env.a, title="Kickoff renomeado"))
-    env.clock.t += 15
+    env.clock.t += 16
     assert await env.service.tick() is not None
     assert _events(env.queue)[0]["comment"]["source"]["title"] == "Kickoff renomeado"
 
@@ -449,8 +466,8 @@ async def test_c55c_one_read_per_tick(tmp_path) -> None:
     lines = ((ASK, 1000, 4000, "pt"), ("O treinamento da equipe comercial ficou para quando?", 5000, 8000, "pt"),
              ("a entrega da proposta ao cliente ficou para o dia 20 então", 9000, 10000, "pt"))
     env = await _setup_recall(tmp_path, lines=lines)
-    await env.service.tick()
-    assert len(env.recall.calls) == 3
+    await env.service.tick()  # a afirmação com número é a única consulta deste tique
+    assert len(env.recall.calls) == 1 and len(env.llm.calls) == 1
     assert env.store.reads == {"sessions": 1, "minutes": 1, "tasks": 1}
 
 
@@ -460,23 +477,17 @@ async def test_c55d_ask_mode_check_now_looks_up(tmp_path) -> None:
     assert env.recall.calls == []
     env.clock.t += 1
     first = await env.service.check_now()
-    assert [c.kind for c in first] == ["recall"] and first[0].source_title == TITLE_A
+    assert [c.kind for c in first] == ["answer"] and first[0].source_title == TITLE_A
     assert first[0].origin == "asked" and len(env.recall.calls) == 1
-    await env.service.check_now()
-    assert len(env.recall.calls) == 1
+    assert await env.service.check_now() == []  # a mesma resposta já mostrada: repetição
+    assert len(env.recall.calls) == 2
 
 
 async def test_c55e_check_now_while_busy(tmp_path) -> None:
     env = await _setup_recall(tmp_path, mode="ask")
     env.capture.busy = True
     assert [c.kind for c in await env.service.check_now()] == []
-    assert env.recall.calls == []
-
-
-async def test_c55f_language_gate(tmp_path) -> None:
-    env = await _setup_recall(tmp_path, lines=((ASK, 5000, 10000, "de"),))
-    await _fire(env, 15)
-    assert env.recall.calls == [] and await _rows(env.store) == 0
+    assert env.recall.calls == [] and env.llm.calls == []
 
 
 async def test_c55g_trashed_between_insert_and_read(tmp_path, monkeypatch) -> None:
@@ -489,13 +500,13 @@ async def test_c55g_trashed_between_insert_and_read(tmp_path, monkeypatch) -> No
         return await joined(session_id)
 
     monkeypatch.setattr(env.store, "list_advisor_comments", trash_first)
-    env.clock.t += 15
+    env.clock.t += 16
     assert await env.service.tick() is None
     assert _events(env.queue) == []
-    assert [c.kind for c in await env.store.list_advisor_history(env.b.id)] == ["recall"]
+    assert [c.kind for c in await env.store.list_advisor_history(env.b.id)] == ["answer"]
 
 
-# ================================================ advisor 2.6.1 V1 (ai.md A-2, A-4; backend.md B-27)
+# ================================================ só com OpenAI, chave e aviso aceito
 
 
 class FeedbackSpyStore(CountingStore):
@@ -549,10 +560,9 @@ async def test_b4_status_idle(tmp_path) -> None:
     status = await env.service.status()
     assert set(status) == {"available", "web", "last", "counts", "caps"}
     assert status["available"] == "needs_openai" and status["web"] == "off" and status["last"] is None
-    keys = {"check", "suggest", "addressed", "outside", "web_session", "web_day", "day"}
+    keys = {"partner", "web_session", "web_day", "day"}
     assert status["counts"] == dict.fromkeys(keys, 0)
-    assert status["caps"] == {"check": 20, "suggest": 60, "addressed": 30, "outside": 5, "web_session": 5, "web_day": 20,
-                              "day": 150}
+    assert status["caps"] == {"partner": 120, "web_session": 5, "web_day": 20, "day": 400}
 
 
 async def test_b4_status_day_counts_fail_closed(tmp_path) -> None:
@@ -563,7 +573,7 @@ async def test_b4_status_day_counts_fail_closed(tmp_path) -> None:
     counts = (await env.service.status())["counts"]
     assert counts["day"] == 7 and counts["web_day"] == 0
     await env.store.set_setting("advisor_usage", "x")
-    assert (await env.service.status())["counts"]["day"] == 150
+    assert (await env.service.status())["counts"]["day"] == 400
 
 
 async def test_b4_status_event_only_on_change(tmp_path) -> None:
@@ -597,20 +607,22 @@ async def test_b4_feedback_changed_reloads(tmp_path) -> None:
 async def test_b4_pause_keeps_recording_state(tmp_path) -> None:
     env = await _setup(tmp_path)
     await env.service.tick()
-    env.service._check_calls, env.service._last = 3, {"kind": "recall", "code": "shown", "at_ms": 1}
+    env.service._partner_calls, env.service._last = 3, {"kind": "partner", "code": "shown", "at_ms": 1}
+    env.service._state = {"assunto": "lote"}
     env.capture.state.paused = True
     await env.service.tick()
     env.capture.state.paused = False
     await env.service.tick()
     status = await env.service.status()
-    assert status["counts"]["check"] == 3 and status["last"]["code"] == "shown"
+    assert status["counts"]["partner"] == 3 and status["last"]["code"] == "shown"
+    assert env.service._state == {"assunto": "lote"}  # a pausa não apaga o estado da reunião
     other = Session(id=new_id(), title="Outra", started_at=datetime.now(tz=UTC), ended_at=None, status="recording",
                     capture_mode="meeting")
     await env.store.create_session(other)
     env.capture.state.session_id = other.id
     await env.service.tick()
     status = await env.service.status()
-    assert status["counts"]["check"] == 0 and status["last"] is None
+    assert status["counts"]["partner"] == 0 and status["last"] is None and env.service._state == {}
 
 
 def test_b4_comment_out_has_relevant() -> None:
@@ -622,14 +634,16 @@ def test_b4_comment_out_has_relevant() -> None:
     assert advisor_module.comment_out(replace(row, relevant=None))["relevant"] is None
 
 
-# ================================================ advisor 2.6.1 V2 (ai.md A-28)
+# ================================================ teto antigo guardado não vale
 
 
 async def test_a28_stored_advisor_max_is_ignored(tmp_path) -> None:
     lines = ((ASK, 5000, 10000, "pt"), ("Quem valida o schema do pedido antes da entrega?", 12000, 16000, "pt"))
     env = await _setup_recall(tmp_path, lines=lines)
     await env.store.set_setting("advisor_max", "3")
-    await env.store.set_setting("advisor_kinds_off", '["talk_time", "outside"]')
+    # A pergunta mais nova vai primeiro (schema), depois a da entrega, que cita a reunião anterior.
+    env.llm.answers = [json.dumps({"acao": "responder", "fontes": ["conversa"],
+                                   "texto": "A equipe de dados valida o schema antes da entrega."}), CITED]
     task = TaskItem(id="T1", text="Enviar o contrato assinado ao jurídico", created_at=datetime.now(tz=UTC))
     await env.store.save_task(task)
     env.service._brief = FakeBrief([task])
@@ -641,28 +655,35 @@ async def test_a28_stored_advisor_max_is_ignored(tmp_path) -> None:
             if comment.kind == "task":  # o fim marcado chega depois: o aviso de tempo é o quarto
                 env.capture.planned_end = datetime.now(tz=UTC) + timedelta(minutes=5)
         env.clock.t += 35
-    assert sorted(kinds) == ["question", "recall", "task", "time"]
+    assert len(kinds) > 3 and {"answer", "task", "time"} <= set(kinds)
 
 
-# ================================================ advisor 2.6.1 V6 (ai.md A-40): o status depois de cada desfecho
+# ------------------------------------------- CP3: um código que dura vai ao status uma vez, não a cada tique
+
+
+
+
+# ================================================ o status depois de cada desfecho
 
 
 def _a40_cases():
     from tests import test_advisor_outside as out
 
-    named = "A Marina Prado aprovou o orçamento do Arquivo Norte?"
     no_cite = json.loads((Path(__file__).parent / "fixtures" / "advisor_web" / "cite_other_host.json")
                          .read_text("utf-8"))["payload"]
+    say = json.dumps({"acao": "responder", "texto": "O limite do índice depende do plano contratado.",
+                      "fontes": ["conversa"]})
+    search = json.dumps({"acao": "pesquisar", "pesquisa": "Qual o limite de tamanho de índice no plano gratuito?"})
     return {
-        "gate_name": ({"lines": ((named, 5000, 10000, "loopback"),)}, "gate:"),
-        "capped_web_day": ({"path": "web"}, "capped:web_day"),
-        "timeout": ({}, "timeout"),
-        "no_cite": ({"path": "web", "payloads": (no_cite,)}, "filtered:no_cite"),
-        "shown": ({}, "shown"),
+        "capped_web_day": ({"path": "web", "answers": (search,)}, "capped:web_day"),
+        "timeout": ({"answers": (say,)}, "timeout"),
+        "no_cite": ({"path": "web", "payloads": (no_cite,), "answers": (search,)}, "web:no_cite"),
+        "silent": ({"answers": (json.dumps({"acao": "silencio"}),)}, "partner:silent"),
+        "shown": ({"answers": (say,)}, "shown"),
     }, out
 
 
-@pytest.mark.parametrize("case", ["gate_name", "capped_web_day", "timeout", "no_cite", "shown"])
+@pytest.mark.parametrize("case", ["capped_web_day", "timeout", "no_cite", "silent", "shown"])
 async def test_a40_status_after_each_outcome(tmp_path, monkeypatch, case) -> None:
     from app.application import advisor_web
     from app.schemas.api import AdvisorStatusOut
@@ -671,60 +692,42 @@ async def test_a40_status_after_each_outcome(tmp_path, monkeypatch, case) -> Non
     kw, code = cases[case]
     env = await out._setup(tmp_path, **kw)
     person = await env.store.create_person("Marina Prado")
-    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "suggestion"]')
     if case == "capped_web_day":
         today = datetime.now(tz=UTC).astimezone().date().isoformat()
         await env.store.set_setting("advisor_web_usage", json.dumps({"day": today, "day_n": advisor_web.WEB_DAY_MAX}))
     if case == "timeout":
-        monkeypatch.setattr(advisor_module, "OUTSIDE_BUDGET_S", 0.01)
+        monkeypatch.setattr(advisor_module, "PARTNER_BUDGET_S", 0.01)
         env.llm.delay = 1.0
     await out._fire(env, 20)
     [*_, event] = _events(env.queue, status=True)
     status = event["status"]
-    assert status["last"]["code"].startswith(code) and set(status["last"]) == {"kind", "code", "at_ms"}
+    assert status["last"]["code"] == code and status["last"]["kind"] == "partner"
+    assert set(status["last"]) == {"kind", "code", "at_ms"}
     hello = AdvisorStatusOut.model_validate(await env.service.status()).model_dump()
     assert hello == status
     dumped = json.dumps(status, ensure_ascii=False)
     for banned in ("Arquivo Norte", "depende do plano", "http", "example", "ZZ-TITLE-MARK", "Marina", person.id):
         assert banned not in dumped, banned
-    assert status["counts"]["outside"] == len(env.llm.calls) + len(env.web.calls)
+    assert status["counts"]["partner"] == len(env.llm.calls)
     assert status["counts"]["web_session"] == len(env.web.calls)
     assert status["counts"]["day"] == len(env.llm.calls) + len(env.web.calls)
 
 
-# ------------------------------------------- CP3: um código que dura vai ao status uma vez, não a cada tique
+# ------------------------------------------- um código que dura vai ao status uma vez, não a cada tique
 
 
-async def test_cp3_lasting_suggest_code_one_status_event(tmp_path) -> None:
-    words = " ".join(f"palavra{i}" for i in range(130))
-    env = await _setup(tmp_path, lines=((words, 200_000, 250_000),))
-    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "outside", "task", "time"]')
-    env.service._ui_language = lambda: "de"  # língua fora do modelo: skipped:lang em todo tique
-    assert (await env.service.status())["last"] is None  # o hello: a base do primeiro evento (B-17)
-    for _ in range(6):
-        await env.service.tick()
-        env.clock.t += 10
-    codes = [e["status"]["last"]["code"] for e in _events(env.queue, status=True) if e["status"]["last"]]
-    assert codes == ["skipped:lang"]
-    assert env.llm.calls == []
-
-    env.service._ui_language = lambda: "pt"  # o código muda: o status muda de novo
-    env.service._lang = "pt"
-    await env.service.tick()
-    later = [e["status"]["last"]["code"] for e in _events(env.queue, status=True)]
-    assert later and later[-1] != "skipped:lang"
-
-
-async def test_cp3_held_question_one_status_event(tmp_path) -> None:
+async def test_cp3_lasting_code_one_status_event(tmp_path) -> None:
     from tests import test_advisor_outside as out
 
-    env = await out._setup(tmp_path, lines=(("A Marina Prado aprovou o limite do plano novo?", 5000, 10000,
-                                             "loopback"),))
-    await env.store.create_person("Marina Prado")
-    await env.store.set_setting("advisor_kinds_off", '["talk_time", "question", "suggestion"]')
-    assert (await env.service.status())["last"] is None  # o hello
+    env = await out._setup(tmp_path, active=1, lines=(("Você pode confirmar o prazo de entrega do contrato?", 5000,
+                                                        10000, "loopback"),))
+    assert (await env.service.status())["last"] is None  # o hello: a base do primeiro evento
     for _ in range(6):
         await env.service.tick()
-        env.clock.t += 10
+        env.clock.t += 5
     codes = [e["status"]["last"]["code"] for e in _events(env.queue, status=True) if e["status"]["last"]]
-    assert codes == ["gate:name"] and env.llm.calls == [] and env.web.calls == []
+    assert codes == ["skipped:chat_active"] and env.llm.calls == []
+    env.chat.active = 0  # o código muda: o status muda de novo
+    await env.service.tick()
+    later = [e["status"]["last"]["code"] for e in _events(env.queue, status=True)]
+    assert later and later[-1] != "skipped:chat_active" and len(env.llm.calls) == 1

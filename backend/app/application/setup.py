@@ -55,7 +55,7 @@ async def advisor_mode(store: SessionRepository) -> str:
 
 
 async def advisor_available(store: SessionRepository, provider: str) -> str:
-    """Advisor 2.6.1 (CEO D4): "ok" | "needs_openai" | "needs_key" | "needs_notice". Único chamador de
+    """Disponibilidade do Conselheiro: "ok" | "needs_openai" | "needs_key" | "needs_notice". Único chamador de
     rules.availability; o modo gravado não muda quando o motor muda."""
     key = (await store.get_setting("asr_api_key") or "").strip()
     accepted = await store.get_setting("openai_disclaimer_accepted") == "1"
@@ -66,14 +66,27 @@ ADVISOR_KINDS_OFF_DEFAULT = ("talk_time",)
 ADVISOR_BALLOON_VALUES = (0, 10, 15, 30)
 
 
+# Espécie de versão anterior -> as de hoje que herdam a escolha dela (ligada ou desligada).
+_KINDS_RENAMED = {"suggestion": ("answer", "alert"), "recall": ("remind",), "fact": ("correct",),
+                  "outside": (), "question": ()}
+
+
+def current_kinds(kinds: list) -> set[str]:
+    """Troca ids antigos pelos de hoje; o que não é espécie desta versão cai. Aplicar de novo dá o mesmo."""
+    return {new for kind in kinds if isinstance(kind, str)
+            for new in _KINDS_RENAMED.get(kind, (kind,)) if new in ADVISOR_KINDS}
+
+
 async def advisor_kinds(store: SessionRepository) -> list[str]:
-    """Espécies ligadas: as desta versão menos as que a pessoa desligou (o store guarda as desligadas)."""
+    """Espécies ligadas: as desta versão menos as que a pessoa desligou (o store guarda as desligadas, inclusive
+    com ids antigos: são lidos pela tabela acima, sem regravar)."""
     try:
         off = json.loads(await store.get_setting("advisor_kinds_off") or "null")
     except ValueError:
         off = None
     if not isinstance(off, list):
         off = list(ADVISOR_KINDS_OFF_DEFAULT)
+    off = current_kinds(off)
     return [kind for kind in ADVISOR_KINDS if kind not in off]
 
 
@@ -91,7 +104,7 @@ ADVISOR_LENGTHS = ("short", "normal")
 
 
 async def advisor_style(store: SessionRepository) -> tuple[str, str, str]:
-    """(instruções, tom, tamanho) da resposta de fora (S5). Valor guardado fora da lista volta ao padrão."""
+    """(instruções, tom, tamanho) da resposta do Conselheiro. Valor guardado fora da lista volta ao padrão."""
     tone = await store.get_setting("advisor_tone")
     length = await store.get_setting("advisor_length")
     return (
@@ -679,8 +692,9 @@ class SetupService:
         if payload.advisor_mode is not None:
             await self._store.set_setting("advisor_mode", payload.advisor_mode)
         if payload.advisor_kinds is not None:
-            # O store guarda as desligadas: uma espécie nova chega no padrão dela.
-            off = [kind for kind in ADVISOR_KINDS if kind not in payload.advisor_kinds]
+            # O store guarda as desligadas, só com ids de hoje: uma espécie nova chega no padrão dela.
+            on = current_kinds(payload.advisor_kinds)
+            off = [kind for kind in ADVISOR_KINDS if kind not in on]
             await self._store.set_setting("advisor_kinds_off", json.dumps(off))
         if payload.advisor_balloon_s is not None:
             await self._store.set_setting("advisor_balloon_s", str(payload.advisor_balloon_s))

@@ -93,14 +93,16 @@ class TranscriptSegment:
     speaker_locked: bool = False
 
 
-# Espécies de comentário do Conselheiro (S2, S4). Lista fixa: o store recusa outra.
-ADVISOR_KINDS = (
-    "task", "time", "question", "talk_time", "recall", "fact", "outside", "suggestion",
-)
+# Espécies que o Conselheiro produz e que a tela de ajustes lista, nesta ordem.
+ADVISOR_KINDS = ("answer", "remind", "correct", "alert", "task", "time", "talk_time")
+# O que o store aceita: as de hoje e as que versões antigas gravaram (ainda listam, exportam e apagam).
+ADVISOR_STORED_KINDS = (*ADVISOR_KINDS, "question", "recall", "fact", "outside", "suggestion")
 # Teto do texto guardado: abertura do modelo + citação de 600 caracteres. Um só lugar.
 ADVISOR_TEXT_MAX = 800
 ADVISOR_ORIGINS = ("rule", "asked")
-ADVISOR_SOURCE_KINDS = ("decision", "minutes", "task", "segment", "web")
+ADVISOR_SOURCE_KINDS = ("decision", "minutes", "task", "segment", "web", "document")
+# Trecho guardado de um documento citado.
+ADVISOR_DOC_QUOTE_MAX = 200
 
 
 @dataclass(frozen=True)

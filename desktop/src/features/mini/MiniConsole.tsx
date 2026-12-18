@@ -12,7 +12,7 @@ import { copyConsent } from "../consent/consent";
 import { AdvisorBalloon } from "../advisor/AdvisorBalloon";
 import { AdvisorList } from "../advisor/AdvisorList";
 import { LiveAsk } from "../advisor/LiveAsk";
-import { availableFrom, capsuleComments, modeFrom, NEED_LINE, shownMode, type AdvisorMode } from "../advisor/advisorRules";
+import { availableFrom, capsuleComments, inCapsule, modeFrom, NEED_LINE, shownMode, type AdvisorMode } from "../advisor/advisorRules";
 import { useAdvisorComments } from "../advisor/useAdvisorComments";
 
 interface Line {
@@ -75,11 +75,11 @@ export function MiniConsole() {
   const advisorShown = shownMode(advisorMode, true);
   const advisorLive = useAdvisorComments(advisorShown, capture?.recording ? capture.session_id ?? null : null);
   const advisorOnEvent = advisorLive.onEvent;
-  // A bolha fica sobre a chamada: sugestão não entra em nada daqui (CEO D10), nem cartão, nem lista, nem contagem.
+  // A bolha fica sobre a chamada: só os tipos de inCapsule entram aqui (cartão, lista e contagem).
   const advisor = {
     ...advisorLive,
     comments: capsuleComments(advisorLive.comments),
-    balloon: advisorLive.balloon?.kind === "suggestion" ? null : advisorLive.balloon,
+    balloon: advisorLive.balloon && inCapsule(advisorLive.balloon.kind) ? advisorLive.balloon : null,
   };
   const tail = useRef<HTMLOListElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -587,7 +587,7 @@ export function MiniConsole() {
             ) : null}
             {pane === "ask" ? (
               <>
-                {advisor.comments.length ? <AdvisorList compact comments={advisor.comments} /> : null}
+                {advisor.comments.length ? <AdvisorList compact capsule comments={advisor.comments} /> : null}
                 <LiveAsk
                   key={sessionId ?? "none"}
                   sessionId={sessionId}
